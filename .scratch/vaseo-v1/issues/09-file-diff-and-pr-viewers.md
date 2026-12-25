@@ -14,3 +14,5 @@ What exactly does each viewer do in version 1?
 2. **Diff:** unified or side by side, what is compared (uncommitted, branch against base, one commit), moving between files and hunks, sending lines to an agent.
 3. **PR:** checks, reviews and comments shown, and how a failing check is opened.
 4. patteo can already create a pull request. Keep that, or remove it to match the version 1 scope?
+
+5. **Searching file contents (`Space s g`):** Paseo has no call for this. Choose between running `rg` in a terminal tab on the host, a small helper on each host, or leaving it out of version 1.

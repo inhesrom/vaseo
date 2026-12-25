@@ -24,3 +24,5 @@ Work in this order, and stop at the first step that cannot be made to work:
 4. Connect to the daemon, then test on the iPhone.
 
 If step 1 or 2 fails, go straight to Web route verdict with streaming as the expected answer. Details: `../research/opentui-in-the-browser.md`.
+
+Use `@getpaseo/client` 0.22.4. Before connecting, ask the user to approve any `daemon.hostnames`, allowed-origin or `tailscale serve` change the test page needs, and note the version the running daemon reports. Load WebAssembly from bytes, because the daemon serves `.wasm` with the wrong type.

@@ -42,6 +42,7 @@ A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1:
 <!-- one line per resolved ticket: gist, then link -->
 
 - [OpenTUI in the browser](issues/02-opentui-in-the-browser.md): possible, by moving a community fork's WebAssembly layer onto OpenTUI 0.9.19. React support and iPhone are unproven, upstream has no plans to help, and vaseo would maintain the layer.
+- [Paseo client surface](issues/03-paseo-client-surface.md): the user's daemon version supports everything in version 1 except searching inside files, though about half the calls are unsupported by Paseo. Pin client 0.22.4. Each host needs its own HTTPS address and must allow the page's origin. Forced archiving can delete uncommitted work.
 - [Browser input limits](issues/04-browser-input-limits.md): only plain keys and Space sequences work everywhere, so `Ctrl`, `Alt` and `Shift+Enter` bindings can only be extras. Copying needs HTTPS and usually a tap. The phone composer should be a real text box, because dictation breaks keystroke input.
 
 ## Not yet specified
@@ -49,7 +50,7 @@ A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1:
 - **Working offline and reconnecting:** what stays readable when a host drops, and how the UI shows it. Depends on the web route.
 - **Notifications:** how a waiting agent gets attention (terminal bell, desktop notification, browser push). Browser options depend on the web route.
 - **Performance targets:** startup time, typing delay and long-conversation limits. Needs numbers from the proof.
-- **Staying in step with Paseo:** how version differences between vaseo and each daemon are detected and shown.
+- **Staying in step with Paseo:** vaseo should check capability flags rather than version numbers. Still open: the oldest daemon supported, and what the user sees when a feature is missing.
 - **Distribution:** how vaseo is installed and updated on each machine, and how the web files reach each daemon.
 - **Test strategy:** how the two clients are checked for matching behaviour.
 - **Build sequence:** the order of milestones after the spec is locked.

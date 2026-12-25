@@ -17,3 +17,5 @@ Build a small logic prototype and push it through awkward cases:
 3. Which mode does each tab type open in, and is mode remembered per tab?
 4. Can one agent or terminal be visible in two splits?
 5. How does a split layout collapse to one pane on a narrow screen and come back?
+
+6. When a terminal is open on two devices, which one sets its size, and what does the other show? The daemon keeps one size per terminal (`../research/paseo-client-surface.md`, section 6).
