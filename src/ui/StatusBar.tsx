@@ -4,19 +4,22 @@ import { useActiveHost, useSession, useUi } from "../stores/context";
 import { changesKey } from "../stores/session";
 import type { UiState } from "../stores/ui";
 import { useTheme, type Theme } from "../theme/theme";
+import { keyLabel } from "../keyboard/keys";
 import { checkKind } from "./explorer/pr-model";
 import { workspaceBranch, workspaceLabel } from "./sidebar/model";
 import { truncate } from "./text";
 import { useSelectedWorkspace } from "./workspace/use-workspace";
 
-export type Mode = "NORMAL" | "INSERT" | "TERMINAL";
+export type Mode = "NORMAL" | "INSERT" | "TERMINAL" | "VISUAL" | "SPACE" | "COMMAND";
 
 /** What typed keys mean right now. */
-export function modeOf(s: Pick<UiState, "focus" | "modal">): Mode {
-  if (s.modal) return "NORMAL";
+export function modeOf(s: Pick<UiState, "focus" | "modal" | "visual" | "pendingKeys">): Mode {
+  if (s.modal) return s.modal.kind === "prompt" ? "COMMAND" : "NORMAL";
+  if (s.visual) return "VISUAL";
+  if (s.pendingKeys.includes("space")) return "SPACE";
   return s.focus === "composer" || s.focus === "btw" ? "INSERT" : s.focus === "terminal" ? "TERMINAL" : "NORMAL";
 }
-const modeColor = (m: Mode, t: Theme) => (m === "INSERT" ? t.success : m === "TERMINAL" ? t.term : t.info);
+const modeColor = (m: Mode, t: Theme) => (m === "INSERT" ? t.success : m === "TERMINAL" ? t.term : m === "VISUAL" || m === "SPACE" || m === "COMMAND" ? t.accent : t.info);
 
 /** One line: the mode, where you are, what changed, who is waiting, and the host. */
 export function StatusBar() {
@@ -25,6 +28,9 @@ export function StatusBar() {
   const host = useActiveHost();
   const { hostId, workspace, tabs } = useSelectedWorkspace();
   const mode = useUi(modeOf);
+  const typed = useUi((s) => s.pendingKeys);
+  const search = useUi((s) => s.search);
+  const visual = useUi((s) => s.visual);
   const pr = useSession((s) => (hostId && workspace ? s.changes[changesKey(hostId, workspace.id)]?.pr : null));
   const agents = host ? Object.values(host.agents).filter((a) => !a.archivedAt) : [];
   const waiting = agents.filter((a) => a.pendingPermissions?.length).length;
@@ -66,6 +72,9 @@ export function StatusBar() {
         {running && width >= 80 ? <span fg={t.info}>{`   ● ${running} running`}</span> : null}
       </text>
       <text wrapMode="none">
+        {visual ? <span fg={t.accent}>{`${Math.abs(visual.anchor - visual.cursor) + 1} lines · y copies  `}</span> : null}
+        {typed.length && !typed.includes("space") ? <span fg={t.accent}>{`${typed.map(keyLabel).join("")}  `}</span> : null}
+        {search && width >= 60 ? <span fg={t.muted}>{`/${truncate(search.query, 20)} ${search.at ?? "none"}  `}</span> : null}
         {problem ? <span fg={c?.status === "connecting" ? t.warning : t.error}>{`${problem}  `}</span> : null}
         {share !== null && width >= 100 ? (
           <>

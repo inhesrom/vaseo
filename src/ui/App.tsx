@@ -12,6 +12,13 @@ import { RenameWorkspaceModal } from "./modals/RenameWorkspaceModal";
 import { ArchiveWorkspaceModal } from "./modals/ArchiveWorkspaceModal";
 import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
 import { NewAgentModal } from "./modals/NewAgentModal";
+import { JumpModal } from "./modals/JumpModal";
+import { NewWorktreeModal } from "./modals/NewWorktreeModal";
+import { IS_WEB } from "#platform";
+import { PasswordModal } from "./modals/PasswordModal";
+import { PromptModal } from "./modals/PromptModal";
+import { KeyPopup } from "./KeyPopup";
+import { VisualLayer } from "./VisualLayer";
 import { PermissionsModal } from "./modals/PermissionsModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { ConfirmModal, HelpModal, ModeModal, ModelModal, PaletteModal, AgentsModal, ThinkingModal } from "./modals/simple";
@@ -102,6 +109,7 @@ export function App() {
   const [explorerWidthOverride, setExplorerWidth] = useState<number>();
 
   usePermissionToasts();
+  usePasswordPrompt();
 
   const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
@@ -152,7 +160,7 @@ export function App() {
                 : <><Rail height={bodyHeight} />{detail}</>}
           </box>
         </ErrorBoundary>
-        <ErrorBoundary label="Dialog"><ModalLayer /></ErrorBoundary>
+        <Dialogs />
         <Toaster />
       </box>
     );
@@ -184,11 +192,25 @@ export function App() {
         </box>
       </box>
       <StatusBar />
-      <ErrorBoundary label="Dialog">
-        <ModalLayer />
-      </ErrorBoundary>
+      <VisualLayer />
+      <KeyPopup />
+      <Dialogs />
       <Toaster />
     </box>
+  );
+}
+
+/** The open dialog. One that fails closes and says so, instead of blocking the next one. */
+function Dialogs() {
+  const { ui } = useApp();
+  const kind = useUi((s) => s.modal?.kind);
+  return (
+    <ErrorBoundary label="Dialog" resetKey={kind ?? "none"} onError={(e) => {
+      ui.actions.closeModal();
+      ui.actions.toast(`That dialog failed: ${e.message}`, "error", 8000);
+    }}>
+      <ModalLayer />
+    </ErrorBoundary>
   );
 }
 
@@ -227,6 +249,16 @@ function ModalLayer() {
       return <SidebarMenu hostId={modal.hostId} target={modal.target} x={modal.x} y={modal.y} />;
     case "mode":
       return <ModeModal />;
+    case "jump":
+      return <JumpModal only={modal.only} />;
+    case "prompt":
+      return <PromptModal prompt={modal.prompt} />;
+    case "password":
+      return <PasswordModal hostId={modal.hostId} refused={modal.refused} />;
+    case "text":
+      return null; // the page shows it, as text you can select (src/web/copy-sheet.ts)
+    case "newWorktree":
+      return <NewWorktreeModal />;
     case "model":
       return <ModelModal />;
     case "thinking":
@@ -245,8 +277,6 @@ function useConfirmAction() {
   const { ui, store, runtimes } = useApp();
   const forgetWorkspace = (hostId: string, workspaceId: string) => {
     if (store.getState().activeHostId === hostId && ui.getState().selectedWorkspace[hostId] === workspaceId) {
-      ui.actions.setDiffPath(null);
-      ui.actions.setFilePath(null);
       ui.actions.setFocus(ui.getState().sidebarVisible ? "sidebar" : "main");
     }
     ui.actions.forgetWorkspace(hostId, workspaceId);
@@ -277,12 +307,17 @@ function useConfirmAction() {
         if (!runtime) throw new Error("Host unavailable");
         await runtime.killTerminal(terminalId);
       } else if (modal.action === "workspace.archive") {
-        const { hostId, workspaceId } = modal.payload as { hostId: string; workspaceId: string };
+        const { hostId, workspaceId, checked } = modal.payload as { hostId: string; workspaceId: string; checked?: boolean };
         const runtime = runtimes.get(hostId);
         if (!runtime) throw new Error("Host unavailable");
-        await runtime.archiveWorkspace(workspaceId);
+        const risk = checked ? null : await runtime.archiveRisk?.(workspaceId);
+        if (risk) {
+          ui.actions.openModal({ kind: "confirm", title: "Unsaved work here", body: `This worktree has ${risk}. vaseo never forces an archive, but Paseo may still remove the folder. Archive anyway?`, confirmLabel: "Archive anyway", action: "workspace.archive", payload: { hostId, workspaceId, checked: true } });
+          return;
+        }
+        const { kept } = (await runtime.archiveWorkspace(workspaceId)) ?? {};
         forgetWorkspace(hostId, workspaceId);
-        ui.actions.toast("Workspace archived", "success");
+        ui.actions.toast(kept ? `Archived. Its folder was kept: ${kept}` : "Workspace archived", "success", kept ? 10000 : undefined);
       } else if (modal.action === "project.remove") {
         const { hostId, projectId } = modal.payload as { hostId: string; projectId: string };
         const runtime = runtimes.get(hostId);
@@ -301,6 +336,20 @@ function useConfirmAction() {
       ui.actions.toast(err instanceof Error ? err.message : String(err), "error", 6000);
     }
   };
+}
+
+/** Asks for a host's password when it refuses without one. The web client has a form of its own. */
+function usePasswordPrompt() {
+  const { ui } = useApp();
+  const hostId = useSession((s) => s.activeHostId);
+  const error = useSession((s) => {
+    const c = hostId ? s.hosts[hostId]?.connection : undefined;
+    return c?.status === "disconnected" ? (c.error ?? "") : "";
+  });
+  useEffect(() => {
+    if (IS_WEB || !hostId || !/password/i.test(error) || ui.getState().modal) return;
+    ui.actions.openModal({ kind: "password", hostId, refused: /incorrect/i.test(error) });
+  }, [hostId, error]);
 }
 
 /** A toast the first time each permission request shows up (the status bar keeps the count). */

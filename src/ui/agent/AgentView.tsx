@@ -1,6 +1,7 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
-import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { commandContext, viewShouldIgnore } from "../../keyboard/dispatch";
+import { TOUCH } from "../../util/touch";
 import { useEffect, useRef, useState } from "react";
 import { useApp, useSession, useSettings } from "../../stores/context";
 import { Skeleton, WorkingLine } from "../motion/Motion";
@@ -9,6 +10,9 @@ import { tabsKey } from "../../stores/ui";
 import { useSyntaxStyle } from "../../theme/syntax";
 import { useTheme } from "../../theme/theme";
 import { useLeafIsFocused } from "../workspace/leaf-context";
+import { matchingLines } from "../workspace/find-line";
+import { scrollKeys } from "../workspace/scroll-keys";
+import { useMotions } from "../../keyboard/motions";
 import { GUTTER, TimelineItem } from "./TimelineItem";
 import { buildBlocks, summarize, type Block } from "./blocks";
 import type { TimelineEntry } from "../../paseo/timeline";
@@ -27,6 +31,17 @@ function workingLabel(entries: TimelineEntry[]): string {
   if (last?.type === "tool_call" && last.status === "running") return "Running tools…";
   if (last?.type === "assistant_message") return "Writing…";
   return "Working…";
+}
+
+const blockId = (key: string) => `block-${key}`;
+
+/** The words in a block, for searching. */
+function blockText(b: Block): string {
+  const of = (e: TimelineEntry) => {
+    const it = e.item as { text?: string; message?: string; name?: string; detail?: unknown };
+    return [it.text, it.message, it.name, it.detail ? JSON.stringify(it.detail).slice(0, 4000) : ""].filter(Boolean).join(" ");
+  };
+  return (b.kind === "activity" ? b.shown.map(of).join(" ") : of(b.entry)).replace(/\n/g, " ");
 }
 
 /** Thin vertical guide on the left of an activity group. */
@@ -74,25 +89,49 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     if (!isActive()) return;
     const sb = scrollRef.current;
     if (!sb) return;
-    const page = Math.max(1, height - 2);
-    if (k.name === "j" || k.name === "down") return sb.scrollBy(1);
-    if (k.name === "k" || k.name === "up") return sb.scrollBy(-1);
-    if (k.ctrl && k.name === "d") return sb.scrollBy(Math.floor(page / 2));
-    if (k.ctrl && k.name === "u") return sb.scrollBy(-Math.floor(page / 2));
-    if (k.name === "pagedown" || k.name === "space") return sb.scrollBy(page);
-    if (k.name === "pageup") return sb.scrollBy(-page);
-    if (k.name === "g" && k.shift) return sb.scrollTo(sb.scrollHeight);
-    if (k.name === "end") return sb.scrollTo(sb.scrollHeight);
-    if (k.name === "g" || k.name === "home") {
+    if (k.name === "home") {
       // At the top already: page in older history.
       if (sb.scrollTop <= 0) void runtimes.get(hostId)?.loadOlder(agentId);
       return sb.scrollTo(0);
     }
+    if (scrollKeys(k, sb, height)) return;
     if (k.name === "e") {
       setGroupToggles({});
       return setExpandAll((v) => !v);
     }
     if (k.name === "r") return setShowThoughts((v) => !v);
+  });
+
+  // Blocks as last drawn, for moving between messages and searching.
+  const drawn = useRef<Block[]>([]);
+  const found = useRef(-1);
+  const goTo = (key: string) => {
+    const sb = scrollRef.current;
+    const at = sb?.content.findDescendantById(blockId(key));
+    if (sb && at) sb.scrollTo(Math.max(0, at.y - sb.content.y - 1));
+  };
+  useMotions({
+    box: () => scrollRef.current,
+    message: (d) => {
+      const sb = scrollRef.current;
+      if (!sb) return;
+      const tops = drawn.current.filter((b) => b.kind === "user").flatMap((b) => {
+        const at = sb.content.findDescendantById(blockId(b.key));
+        return at ? [Math.max(0, at.y - sb.content.y - 1)] : [];
+      });
+      const at = d > 0 ? tops.findIndex((x) => x > sb.scrollTop) : tops.findLastIndex((x) => x < sb.scrollTop);
+      if (at < 0) return d > 0 ? sb.scrollTo(sb.scrollHeight) : sb.scrollTo(0);
+      sb.scrollTo(tops[Math.max(0, Math.min(tops.length - 1, at + d - Math.sign(d)))]!);
+    },
+    find: (q, d) => {
+      const hits = matchingLines(drawn.current.map(blockText), q);
+      if (!hits.length) return null;
+      let i = d > 0 ? hits.findIndex((h) => h > found.current) : hits.findLastIndex((h) => h < found.current);
+      if (i < 0) i = d > 0 ? 0 : hits.length - 1;
+      found.current = hits[i]!;
+      goTo(drawn.current[hits[i]!]!.key);
+      return `${i + 1}/${hits.length}`;
+    },
   });
 
   if (!timeline || timeline.loading) {
@@ -118,6 +157,7 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
   const turnStartedAt = agent?.activeTurn?.startedAt ? Date.parse(agent.activeTurn.startedAt) : undefined;
   const error = timeline.lastError ?? agent?.lastError ?? null;
   const blocks = buildBlocks(timeline.entries, { running, expandAll, toggled: groupToggles });
+  drawn.current = blocks;
   // Activity sits one level deeper than the answer: GUTTER + "│ " guide.
   const activityWidth = Math.max(10, innerWidth - GUTTER - 2);
   const lastAnswerKey = [...blocks].reverse().find((b) => b.kind === "answer")?.key;
@@ -163,7 +203,14 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
         </box>
       ) : null}
       {blocks.map((b, i) => (
-        <box key={b.key} flexShrink={0} marginTop={i === 0 ? 0 : 1} flexDirection="column">
+        <box key={b.key} id={blockId(b.key)} flexShrink={0} marginTop={i === 0 ? 0 : 1} flexDirection="column" onMouseDown={(e) => {
+          if (e.button !== 2 || b.kind === "activity") return;
+          e.stopPropagation();
+          const text = (b.entry.item as { text?: string }).text?.trim();
+          if (!text) return;
+          if (TOUCH) ui.actions.openModal({ kind: "text", text });
+          else commandContext()?.copy?.(text);
+        }}>
           {b.kind !== "activity" ? (
             renderEntry(b.entry, innerWidth, running && b.key === lastAnswerKey && i === blocks.length - 1)
           ) : (

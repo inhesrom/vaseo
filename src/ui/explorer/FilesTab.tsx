@@ -2,9 +2,9 @@
  * Files tab: the workspace's directory tree (folders first, lazily listed through the
  * daemon), with git change markers. Enter opens a file in the main pane.
  */
-import { TOUCH } from "../../util/touch";
+import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/react";
+import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyChanges } from "../../paseo/changes";
 import { emptyFiles, parentDir } from "../../paseo/files";
@@ -22,6 +22,7 @@ const EMPTY_CHANGES = emptyChanges();
 const POLL_MS = 6000;
 
 export function FilesTab({ hostId, workspaceId, width, height }: { hostId: string; workspaceId: string; width: number; height: number }) {
+  const dims = useTerminalDimensions();
   const t = useTheme();
   const { ui, runtimes } = useApp();
   const key = changesKey(hostId, workspaceId);
@@ -75,6 +76,7 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
     if (!row || row.kind === "note") return;
     if (row.kind === "directory") return expand(row, !isOpen(row.path));
     ui.actions.setFilePath(row.path);
+    if (TOUCH && dims.width < COMPACT_COLS && ui.getState().panelOpen) ui.actions.togglePanel();
     ui.actions.setFocus("main");
   };
 

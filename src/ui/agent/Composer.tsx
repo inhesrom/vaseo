@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { BAR } from "../soft";
+import { composerHandle } from "./composer-handle";
 import { useFocusLeaf, useLeafFocused } from "../workspace/leaf-context";
 import { truncate } from "../text";
 import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, type SlashCommand } from "./slash";
@@ -16,15 +17,6 @@ import { browseHistory, shouldBrowse, type Browse } from "./history";
 const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
 
 /** Lets the global Ctrl+C know whether to clear the composer instead of quitting. */
-/** What the app (and the global key handler) can ask the open composer to do. */
-export const composerHandle = {
-  hasText: () => false,
-  clear: () => {},
-  /** Inserts text at the cursor; used when a terminal sends ⌘V as a key instead of pasting. */
-  insert: (_text: string) => {},
-  /** A screenshot on the clipboard, for the next message; false outside the composer. */
-  attachImage: (_image: { data: string; mimeType: string }) => false,
-};
 
 /** Used until the pane passes its own cap (half the body height). */
 export const COMPOSER_MAX_LINES = 8;
@@ -313,7 +305,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   if (TOUCH) {
     return (
       <box height={2} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "model" })}>
-        <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{truncate(left, width - 2)}</text>
+        <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{truncate([model.split("/").pop(), agent?.thinkingOptionId && agent.thinkingOptionId !== "default" ? agent.thinkingOptionId : null, mode].filter(Boolean).join(" · "), width - 2)}</text>
       </box>
     );
   }

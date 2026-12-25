@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { AppRoot, createAppState } from "../src/app-root";
-import { composerHandle } from "../src/ui/agent/Composer";
+import { composerHandle } from "../src/ui/agent/composer-handle";
 import { createSessionStore } from "../src/stores/session";
 import { createUiStore } from "../src/stores/ui";
 import { createSettingsStore } from "../src/stores/settings";

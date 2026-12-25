@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startWebServer } from "../src/web-server";
@@ -7,6 +7,8 @@ import { startWebServer } from "../src/web-server";
 const dir = mkdtempSync(join(tmpdir(), "vaseo-web-"));
 writeFileSync(join(dir, "index.html"), "<p>hello</p>");
 writeFileSync(join(dir, "..", "outside.txt"), "secret");
+mkdirSync(join(dir, "assets/typescript"), { recursive: true });
+writeFileSync(join(dir, "assets/typescript/highlights.scm"), "(x)");
 let seen: Record<string, string | null> = {};
 const daemon = Bun.serve({
   port: 0,
@@ -37,7 +39,8 @@ test("serves the client, and nothing outside its folder", async () => {
   const page = await at("/");
   expect(await page.text()).toBe("<p>hello</p>");
   expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-  for (const p of ["/%2e%2e/outside.txt", "/..%2foutside.txt", "/.env", "/nope.js", "/a/b"]) expect((await at(p)).status).toBe(404);
+  expect(await (await at("/assets/typescript/highlights.scm")).text()).toBe("(x)");
+  for (const p of ["/assets/../../outside.txt", "/assets/..%2f..%2foutside.txt", "/assets/typescript/../../../outside.txt", "/%2e%2e/outside.txt", "/..%2foutside.txt", "/.env", "/nope.js", "/a/b"]) expect((await at(p)).status).toBe(404);
 });
 
 test("the daemon sees the browser's Host, Origin and protocols, and messages pass both ways", async () => {

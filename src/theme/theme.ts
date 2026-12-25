@@ -67,3 +67,17 @@ export function withTransparency(theme: Theme, transparent: boolean): Theme {
 
 export const ThemeContext = createContext<Theme>(catppuccinMocha);
 export const useTheme = () => useContext(ThemeContext);
+
+const TOKENS = Object.keys(catppuccinMocha).filter((k) => k !== "name") as (keyof Theme)[];
+/** A theme that came from another device: every token must be a colour, or it is refused. */
+export function sanitizeTheme(raw: unknown): Theme | null {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== "object" || typeof r.name !== "string" || !r.name || r.name.length > 80) return null;
+  const out: Record<string, string> = { name: r.name };
+  for (const k of TOKENS) {
+    const v = r[k];
+    if (typeof v !== "string" || !/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return null;
+    out[k] = v;
+  }
+  return out as unknown as Theme;
+}

@@ -3,15 +3,18 @@ import { createRoot } from "@opentui/react";
 import { parseArgs } from "node:util";
 import { normalizeHostInput } from "./config/hosts";
 import { claimHerdrRightClicks, startHerdrReporter } from "./integrations/herdr";
+import { startSync } from "./sync";
 import { persistUiState } from "./stores/persist";
 import { AppRoot, createAppState } from "./app-root";
 import pkg from "../package.json";
+import { offerTailscale } from "./tailscale";
 import { detectLocalDaemonUrl } from "./config/hosts";
 
 const { values, positionals } = parseArgs({
   options: {
     host: { type: "string" },
     port: { type: "string" },
+    tailscale: { type: "string" },
     opaque: { type: "boolean" },
     theme: { type: "string" },
     help: { type: "boolean", short: "h" },
@@ -27,15 +30,15 @@ if (values.version) {
 
 if (values.help) {
   console.log(`Usage: vaseo [options]
-       vaseo web [--port 8099] [--host <host:port>]
+       vaseo web [--port 8099] [--host <host:port>] [--tailscale <https port>]
 
   --host <host:port | ws://…>   also connect to another daemon
   --theme <name>                 start with a theme (e.g. gruvbox-dark, github-dark, tokyo-night)
   --version                      print the version and exit
   --opaque                       paint the theme background instead of keeping the terminal's (translucent) one
 
-vaseo web serves the browser version on this machine only. To reach it from your tailnet:
-  tailscale serve --bg --https=8444 http://127.0.0.1:<port>
+vaseo web serves the browser version on this machine only. To reach it from your
+tailnet, add --tailscale 8444; it shows the command and asks before changing anything.
 
 Settings: ~/.config/vaseo/config.json · press , in the app`);
   process.exit(0);
@@ -46,6 +49,7 @@ if (positionals[0] === "web") {
   const daemon = values.host ? normalizeHostInput(values.host) : detectLocalDaemonUrl();
   const server = startWebServer({ port: Number(values.port ?? 8099), daemon });
   console.log(`vaseo web: http://127.0.0.1:${server.port}/  (daemon ${daemon})`);
+  if (values.tailscale) await offerTailscale(Number(values.tailscale), server.port!);
   await new Promise(() => {});
 } else if (positionals.length) {
   console.error(`Unknown command: ${positionals.join(" ")}. Try: vaseo --help`);
@@ -63,6 +67,7 @@ const state = createAppState({
 });
 state.runtimes.start(extraHost?.id);
 const stopPersist = persistUiState(state.ui);
+const stopSync = startSync(state);
 const stopHerdr = startHerdrReporter(state.store);
 claimHerdrRightClicks();
 
@@ -70,6 +75,7 @@ const renderer = await createCliRenderer({ exitOnCtrlC: false, backgroundColor: 
 renderer.on("destroy", () => {
   stopPersist();
   stopHerdr?.();
+  stopSync();
   state.settings.actions.flush();
   void state.runtimes.disposeAll().finally(() => process.exit(0));
 });

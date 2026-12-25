@@ -21,6 +21,10 @@ export function createSettingsStore(initial: Settings, customThemes: Theme[] = [
       store.setState((s) => ({ settings: { ...s.settings, ...patch } }));
       save();
     },
+    /** Themes from another device; they live in the sync file, not in this device's themes folder. */
+    setCustomThemes(customThemes: Theme[]) {
+      store.setState({ customThemes });
+    },
     flush() {
       if (timer) {
         clearTimeout(timer);

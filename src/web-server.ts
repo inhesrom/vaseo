@@ -56,9 +56,9 @@ export function startWebServer({ port, daemon, dir = findWebDir() ?? undefined }
         return server.upgrade(req, { data: { headers, protocols, waiting: [] }, headers: reply }) ? undefined : new Response("Expected a WebSocket", { status: 426 });
       }
       if (req.method !== "GET" && req.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-      // Only files directly inside the build folder: no subfolders, no "..".
+      // Only files directly inside the build folder: or in assets/<language>/, and never "..".
       const name = pathname === "/" ? "index.html" : pathname.slice(1);
-      if (!/^[\w.-]+$/.test(name) || name.startsWith(".")) return new Response("Not found", { status: 404 });
+      if (!/^(assets\/\w+\/)?\w[\w.-]*$/.test(name)) return new Response("Not found", { status: 404 });
       const file = Bun.file(join(dir, name));
       if (!(await file.exists())) return new Response("Not found", { status: 404 });
       const etag = `"${file.lastModified}-${file.size}"`;

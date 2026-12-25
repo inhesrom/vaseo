@@ -2,9 +2,9 @@
  * Changes tab: the files that differ — by default the branch against its base (what the
  * PR contains), switchable to uncommitted or all. Enter opens one file's diff.
  */
-import { TOUCH } from "../../util/touch";
+import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/react";
+import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { CHANGES_MODES, effectiveMode, emptyChanges, type ChangesMode } from "../../paseo/changes";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
@@ -25,6 +25,7 @@ export function modeLabel(mode: ChangesMode, baseRef: string | null | undefined)
 }
 
 export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: string; workspaceId: string; width: number; height: number }) {
+  const dims = useTerminalDimensions();
   const t = useTheme();
   const { ui, runtimes } = useApp();
   const key = changesKey(hostId, workspaceId);
@@ -54,6 +55,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
     const target = path ?? live.current.files[Math.min(cursorRef.current, live.current.files.length - 1)]?.path;
     if (!target) return;
     ui.actions.setDiffPath(target);
+    if (TOUCH && dims.width < COMPACT_COLS && ui.getState().panelOpen) ui.actions.togglePanel();
     ui.actions.setFocus("main");
   };
   const cycleMode = () => {

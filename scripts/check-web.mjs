@@ -27,14 +27,14 @@ async function open(name, options) {
   await page.waitForTimeout(500);
   const ev = (f, a) => page.evaluate(f, a);
   const text = () => ev(() => Array.from({ length: vaseo.term.rows }, (_, y) => vaseo.term.buffer.active.getLine(y)?.translateToString(true) ?? "").join("\n"));
-  const find = (s, dx = 1.5) => ev(([s, dx]) => {
+  const find = (s, dx = 1.5, cols = 999) => ev(([s, dx, cols]) => {
     const { term } = vaseo, r = document.querySelector("#term canvas").getBoundingClientRect();
     for (let y = 0; y < term.rows; y++) {
-      const x = (term.buffer.active.getLine(y)?.translateToString(true) ?? "").indexOf(s);
+      const x = (term.buffer.active.getLine(y)?.translateToString(true) ?? "").slice(0, cols).indexOf(s);
       if (x >= 0) return [r.left + ((x + dx) * r.width) / term.cols, r.top + ((y + 0.5) * r.height) / term.rows];
     }
     return null;
-  }, [s, dx]);
+  }, [s, dx, cols]);
   const shot = async (n) => { if (SHOTS) { await page.waitForTimeout(250); await page.screenshot({ path: `${SHOTS}/${name}-${n}.png` }); } };
   return { page, errors, ev, text, find, shot, wait: (t) => page.waitForTimeout(t), ui: (k) => ev((k) => vaseo.state.ui.getState()[k], k) };
 }
@@ -50,8 +50,18 @@ async function touch(name, width, height, panes) {
   const nav = async (id) => { await t.page.tap(`#nav [data-id=${id}]`); await t.wait(300); };
   const pane = () => t.ev(() => vaseoTouch.pane());
   await t.shot("chat");
+  await t.page.focus("#msg"); await t.page.fill("#msg", "look at @luhn"); await t.wait(200);
+  expect(`${name}: @ suggests files`, await t.ev(() => [...document.querySelectorAll("#hints button")].map((b) => b.textContent)), ["luhn.ts"]);
+  await t.page.tap("#hints button"); expect(`${name}: and fills one in`, await t.page.inputValue("#msg"), "look at @src/checkout/luhn.ts ");
+  await t.page.fill("#msg", "/fo"); await t.wait(100); expect(`${name}: / suggests commands`, await t.ev(() => document.querySelector("#hints button")?.textContent), "/fork"); await t.shot("hints");
+  await t.page.setInputFiles("#images", { name: "a.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a", "hex") }); await t.wait(150);
+  expect(`${name}: an image is attached`, await t.ev(() => Object.values(vaseo.state.ui.getState().images)[0]?.map((i) => i.mimeType)), ["image/png"]); await t.page.tap("#attach");
+  await t.page.fill("#msg", ""); await t.ev(() => document.activeElement.blur()); await t.wait(150);
   await t.page.fill("#msg", "hello by touch"); await t.page.tap("#send"); await t.wait(1100);
   expect(`${name}: message sent and shown`, (await t.text()).includes("hello by touch"));
+  await t.ev(() => document.activeElement.blur()); await t.wait(200); await tapText("hello by touch", 700);
+  expect(`${name}: long press shows a message as text`, await t.ev(() => [document.getElementById("copy").open, document.getElementById("copy-text").textContent]), [true, "hello by touch"]); await t.shot("copy");
+  await t.page.tap("#copy-close"); await t.wait(150); expect(`${name}: and closes`, await t.ui("modal"), null);
   const before = await t.text(); await swipe(width * 0.7, height * 0.25, width * 0.7, height * 0.55);
   expect(`${name}: swipe scrolls`, (await t.text()) !== before);
   await t.ev(() => document.activeElement.blur()); await t.wait(150);
@@ -82,7 +92,7 @@ async function touch(name, width, height, panes) {
     expect(`${name}: the tab arrow shows the next hidden tab`, [!!at, (await active()) !== from], [true, true]);
   }
   if (panes === 2) {
-    const cols = () => t.ev(() => vaseo.term.cols), arrow = async (s) => { const at = await t.find(s, 0.5); if (at) await tap(...at); return !!at; };
+    const cols = () => t.ev(() => vaseo.term.cols), arrow = async (s) => { const at = await t.find(s, 0.5, s === "‹" ? 60 : 5); if (at) await tap(...at); return !!at; };
     expect(`${name}: the arrow collapses the sidebar`, [await arrow("‹"), await t.ui("sidebarVisible")], [true, false]); await t.shot("collapsed");
     expect(`${name}: status marks still switch workspace`, [await arrow("○"), await t.ev(() => vaseo.state.ui.getState().selectedWorkspace.demo), await t.ui("sidebarVisible")], [true, "w-rate", false]);
     expect(`${name}: the arrow opens it again`, [await arrow("›"), await t.ui("sidebarVisible")], [true, true]);
@@ -102,6 +112,13 @@ await d.shot("chat"); { const at = await d.find("‹", 0.5); await d.page.mouse.
   const back = await d.find("›", 0.5); await d.page.mouse.click(...back); await d.wait(300); expect("desktop: and opens it", await d.ui("sidebarVisible")); }
 expect("desktop: no touch controls", await d.ev(() => document.body.classList.contains("touch")), false); expect("desktop: no page errors", d.errors, []);
 async function t0(x) { return x.text(); }
+const spec = (...keys) => (async () => { for (const k of keys) await d.page.keyboard.press(k); await d.wait(300); })();
+await spec("Space"); expect("desktop: Space shows the keys", (await d.text()).includes("waiting for a key")); await d.shot("space");
+await spec("w", "v"); expect("desktop: Space w v splits", await d.ev(() => vaseo.state.ui.getState().layouts["demo:w-checkout"].root.type), "split");
+await spec("3", "g", "t"); await spec("Control+w", "h"); await d.wait(200); await d.shot("split");
+await spec("Space", "g", "d"); await spec("Enter"); await d.wait(300); await d.shot("diff"); expect("desktop: a diff opens in the focused split", !!(await d.ui("diffPath")));
+await spec("Space", "Space"); await d.shot("jump"); await spec("Escape"); await spec("Space", "g", "w"); await d.shot("worktree"); await spec("Escape"); await spec("Space", "g", "p"); await d.shot("pr");
+expect("desktop: still no page errors", d.errors, []);
 await d.page.context().close();
 await touch("folded", 382, 580, 1);
 await touch("open-landscape", 951, 585, 2);

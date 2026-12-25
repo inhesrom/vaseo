@@ -3,6 +3,7 @@ import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
+import { useMotions } from "../../keyboard/motions";
 import type { PrComment } from "../../paseo/changes";
 import { emptyChanges } from "../../paseo/changes";
 import { useApp, useSession } from "../../stores/context";
@@ -55,6 +56,7 @@ export function PrView({ hostId, workspaceId, width, height }: { hostId: string;
     if ((k.name === "return" || k.name === "c") && state.prLoaded && !state.pr && state.checkout?.isGit !== false) runCommand("pr.create");
   });
 
+  useMotions({ box: () => scrollRef.current });
   const wide = Math.min(width - 1, 100);
   return (
     <scrollbox ref={scrollRef} width={width} height={height} scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>

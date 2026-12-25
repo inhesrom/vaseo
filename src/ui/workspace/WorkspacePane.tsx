@@ -1,6 +1,7 @@
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { count } from "../../keyboard/motions";
 import { useApp, useUi } from "../../stores/context";
 import { layoutOf, tabsKey } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
@@ -17,7 +18,7 @@ const NONE: string[] = [];
 /** The selected workspace's splits, and the keys that act on tabs. */
 export function WorkspacePane({ width, height }: { width: number; height: number }) {
   const t = useTheme();
-  const { ui, store, runtimes } = useApp();
+  const { ui, store } = useApp();
   const { host, workspace, key, tabs, agents } = useSelectedWorkspace();
   const agentsLoaded = !!host?.loaded.agents;
   const pickerOpen = useUi((s) => s.pickerOpen);
@@ -54,23 +55,20 @@ export function WorkspacePane({ width, height }: { width: number; height: number
     };
     const now = u.tabs[key];
     const pickerVisible = u.pickerOpen || (now?.tabs.length ?? 0) === 0;
-    const kind = now?.active && !pickerVisible ? L.parseTab(now.active).kind : null;
 
-    // Tab switching works in both modes.
-    const digit = /^[1-9]$/.test(k.name) ? Number(k.name) - 1 : -1;
-    if (digit >= 0 && (k.meta || k.option || !pickerVisible)) return tab((s) => T.selectTabIndex(s, digit));
-    if (kind !== "diff") {
-      // In a diff these step through the changed files.
-      if (k.name === "]" || (k.ctrl && k.name === "pagedown")) return tab((s) => T.cycleTab(s, 1));
-      if (k.name === "[" || (k.ctrl && k.name === "pageup")) return tab((s) => T.cycleTab(s, -1));
+    if (k.meta || k.option) {
+      // Alt+3 for the third tab, where the system leaves Alt alone.
+      const digit = /^[1-9]$/.test(k.name) ? Number(k.name) - 1 : -1;
+      if (digit >= 0) return tab((s) => T.selectTabIndex(s, digit));
     }
+    if (k.ctrl && k.name === "pagedown") return tab((s) => T.cycleTab(s, 1));
+    if (k.ctrl && k.name === "pageup") return tab((s) => T.cycleTab(s, -1));
     if (k.name === "`") return tab(T.previousTab);
-    if (k.ctrl && k.name === "w") return ui.actions.closeTab(key);
 
     if (pickerVisible) {
       const list = pickerChoices(store.getState().hosts[hostId], wsId);
-      if (k.name === "j" || k.name === "down") return setPickerCursor(Math.min(list.length - 1, cursorRef.current + 1));
-      if (k.name === "k" || k.name === "up") return setPickerCursor(Math.max(0, cursorRef.current - 1));
+      if (k.name === "j" || k.name === "down") return setPickerCursor(Math.min(list.length - 1, cursorRef.current + count()));
+      if (k.name === "k" || k.name === "up") return setPickerCursor(Math.max(0, cursorRef.current - count()));
       if ((k.name === "return" || k.name === "enter") && list[cursorRef.current]) return ui.actions.showTab(key, list[cursorRef.current]!);
       if (k.name === "escape") {
         if (now?.tabs.length) return ui.actions.setPickerOpen(false);
@@ -78,17 +76,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
       }
       return;
     }
-    if (k.name === "o" || k.name === "+") return ui.actions.setPickerOpen(true);
     if (k.name === "x") return ui.actions.closeTab(key);
-    // Esc means "stop this turn" in the conversation; pane switching is Tab's job.
-    if (k.name === "escape" && kind === "agent") {
-      const agentId = now!.active!;
-      if (store.getState().hosts[hostId]?.agents[agentId]?.status === "running") {
-        void runtimes.get(hostId)!.cancel(agentId).catch((err: unknown) => {
-          ui.actions.toast(`Not stopped: ${err instanceof Error ? err.message : String(err)}`, "error", 5000);
-        });
-      }
-    }
   });
 
   if (!workspace || !host || !key || !layout) {

@@ -1,4 +1,8 @@
+import { KeyEvent } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
+import { grepFiles, type CommandCtx } from "./keyboard/commands";
+import { focusedMotions } from "./keyboard/motions";
+import { IS_WEB } from "#platform";
 import { useEffect, useLayoutEffect, useMemo } from "react";
 import { useStore } from "zustand";
 import type { HostConfig, HostsFile } from "./config/hosts";
@@ -13,7 +17,7 @@ import { createUiStore } from "./stores/ui";
 import { ThemeContext, withTransparency } from "./theme/theme";
 import { findTheme } from "./theme/themes";
 import { App } from "./ui/App";
-import { composerHandle } from "./ui/agent/Composer";
+import { composerHandle } from "./ui/agent/composer-handle";
 import { setMotionFrozen } from "./ui/motion/clock";
 import { copyForUser, isPasteKey, readClipboard } from "./util/clipboard";
 import { readClipboardImage } from "./util/clipboard-image";
@@ -45,14 +49,29 @@ export function AppRoot({ state, onQuit }: { state: AppContextValue; onQuit?: ()
   const renderer = useRenderer();
   const s = useStore(state.settings, (x) => x.settings);
   const custom = useStore(state.settings, (x) => x.customThemes);
-  const theme = useMemo(() => withTransparency(findTheme(s.theme, custom), s.transparent), [s.theme, s.transparent, custom]);
+  const theme = useMemo(() => withTransparency(findTheme(s.theme, custom), s.transparent && !IS_WEB), [s.theme, s.transparent, custom]);
 
   useEffect(() => {
-    renderer.setBackgroundColor(s.transparent ? "transparent" : theme.bg);
+    renderer.setBackgroundColor(s.transparent && !IS_WEB ? "transparent" : theme.bg);
   }, [theme, s.transparent]);
   useEffect(() => setMotionFrozen(s.reduceMotion), [s.reduceMotion]);
   useEffect(() => {
-    installDispatcher({ ...state, quit: onQuit ?? (() => renderer.destroy()) });
+    const copied = (message: string) => state.ui.actions.toast(message, "info", 1400);
+    const ctx: CommandCtx = {
+      ...state,
+      quit: onQuit ?? (() => renderer.destroy()),
+      renderer,
+      copy: (text) =>
+        void copyForUser(text, (t) => renderer.copyToClipboardOSC52(t)).then((ok) =>
+          ok ? copied(`Copied ${text.split("\n").length} line${text.includes("\n") ? "s" : ""}`) : state.ui.actions.toast("Could not copy here", "error"),
+        ),
+      press: (name) => {
+        renderer.keyInput.emit("keypress", new KeyEvent({ name, ctrl: false, meta: false, shift: false, option: false, sequence: "", number: false, raw: "", eventType: "press", source: "raw" }));
+      },
+      grep: (text) => void grepFiles(ctx, text),
+      goToLine: (line) => focusedMotions(state.ui.getState()).box?.()?.scrollTo(Math.max(0, line - 1)),
+    };
+    installDispatcher(ctx);
   }, []);
   // Global keys live here, not in App: `useLayoutEffect` runs before the children's
   // `useEffect`, so the dispatcher sees a key before the focused view does. Otherwise a

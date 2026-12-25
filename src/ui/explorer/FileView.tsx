@@ -8,11 +8,13 @@ import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FileContent } from "../../paseo/files";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
-import { useApp } from "../../stores/context";
+import { useApp, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
+import { findLine } from "../workspace/find-line";
+import { useMotions } from "../../keyboard/motions";
 
 const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
@@ -56,6 +58,23 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
   });
 
   const cols = useMemo(() => (content?.kind === "text" ? fileColumns(content.text) : null), [content]);
+  const found = useRef(-1);
+  const [hit, setHit] = useState(-1);
+  const searching = useUi((s) => !!s.search);
+  useEffect(() => {
+    found.current = -1;
+    setHit(-1);
+  }, [path]);
+  const source = useMemo(() => (content?.kind === "text" ? cols!.code.split("\n") : []), [content]);
+  useMotions({
+    box: () => scrollRef.current,
+    gutter: cols ? String(cols.lines).length + 3 : 0,
+    find: (q, d) => {
+      const at = findLine(source, q, d, found, scrollRef.current);
+      setHit(at ? found.current : -1);
+      return at;
+    },
+  });
   const inner = Math.max(10, width - 1);
   const meta =
     content?.kind === "text" ? `${cols!.lines} lines · ${formatSize(content.size)}${content.truncated ? " · truncated" : ""}`
@@ -78,13 +97,14 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
           <box flexShrink={0}><text fg={t.muted}>{`${content.kind === "image" ? "Image" : "Binary file"} — not shown in the terminal`}</text></box>
         ) : (
           <box flexDirection="row" flexShrink={0}>
+            {searching && hit >= 0 ? <box position="absolute" left={0} top={hit} width={inner} height={1} backgroundColor={t.element} /> : null}
             <box flexShrink={0} paddingRight={1}><text fg={t.subtle} wrapMode="none">{cols!.gutter}</text></box>
             <text fg={t.text} wrapMode="none">{cols!.code}</text>
           </box>
         )}
       </scrollbox>
-      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.setDiffPath(null); ui.actions.setFilePath(null); ui.actions.openPanel(ui.getState().panelTab); } }}>
-        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "j/k scroll · g/G top/bottom · esc back to files"}</text>
+      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.openPanel(ui.getState().panelTab); } }}>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "/ search · v copy · gg G top bottom · esc close"}</text>
       </box>
     </box>
   );

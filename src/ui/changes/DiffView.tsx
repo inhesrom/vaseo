@@ -13,6 +13,8 @@ import { useTheme } from "../../theme/theme";
 import { truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
+import { findLine } from "../workspace/find-line";
+import { useMotions } from "../../keyboard/motions";
 import { mixHex } from "../../theme/color";
 import { fileGlyph, hunkHeader, numberedLines, prBadge } from "./model";
 import { cleanCode, clipTokens, syntaxRole, tokenColor } from "./syntax";
@@ -47,10 +49,16 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
       ui.actions.setDiffPath(null);
       return ui.actions.setFocus(ui.getState().panelOpen ? "panel" : "main");
     }
-    if (k.name === "]") return step(1);
-    if (k.name === "[") return step(-1);
   });
 
+  // Where each change starts, in lines from the top.
+  const starts: number[] = [];
+  const texts: string[] = [];
+  for (const h of file?.hunks ?? []) {
+    starts.push(texts.length);
+    texts.push("", ...h.lines.map((l) => l.content));
+  }
+  const found = useRef(-1);
   const inner = Math.max(10, width - 1);
   // Added and removed code is a tinted row, not a +/- prefix. Tints blend with the solid
   // overlay colour: the theme's own background may be transparent.
@@ -59,6 +67,19 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   const maxNo = file ? Math.max(1, ...file.hunks.flatMap((h) => [h.oldStart + h.oldCount, h.newStart + h.newCount])) : 1;
   const gutterW = String(maxNo).length;
   const codeW = Math.max(4, inner - gutterW - 2);
+  useMotions({
+    box: () => scrollRef.current,
+    gutter: gutterW + 2,
+    file: step,
+    hunk: (d) => {
+      const sb = scrollRef.current;
+      if (!sb || !starts.length) return;
+      const at = d > 0 ? starts.findIndex((x) => x > sb.scrollTop) : starts.findLastIndex((x) => x < sb.scrollTop);
+      const to = at < 0 ? (d > 0 ? starts.length - 1 : 0) : at + d - Math.sign(d);
+      sb.scrollTo(starts[Math.max(0, Math.min(starts.length - 1, to))]!);
+    },
+    find: (q, d) => findLine(texts, q, d, found, scrollRef.current),
+  });
   const highlight = !!file && file.hunks.reduce((n, h) => n + h.lines.length, 0) <= HIGHLIGHT_LINE_LIMIT;
   /** One code line as coloured spans (daemon tokens), or plain text when there are none. */
   const code = (line: { type: string; content: string; tokens?: { text: string; style: string | null }[] }, width: number) => {
@@ -132,8 +153,8 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
           body
         )}
       </scrollbox>
-      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.setDiffPath(null); ui.actions.setFilePath(null); ui.actions.openPanel(ui.getState().panelTab); } }}>
-        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "j/k · [ ] file · esc back · P PR"}</text>
+      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.openPanel(ui.getState().panelTab); } }}>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "]c [c change · ]f [f file · / search · v copy · esc close"}</text>
       </box>
     </box>
   );

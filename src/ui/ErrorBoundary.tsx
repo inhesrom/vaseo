@@ -3,7 +3,7 @@ import { log } from "../log";
 import { catppuccinMocha } from "../theme/theme";
 
 /** Contains render errors to one pane instead of killing the app. Resets when `resetKey` changes. */
-export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string; label?: string }, { error: Error | null }> {
+export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string; label?: string; onError?: (error: Error) => void }, { error: Error | null }> {
   state = { error: null as Error | null };
 
   static getDerivedStateFromError(error: Error) {
@@ -12,6 +12,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
 
   componentDidCatch(error: Error) {
     log.error({ err: String(error), stack: error.stack, pane: this.props.label }, "render error");
+    this.props.onError?.(error);
   }
 
   componentDidUpdate(prev: { resetKey?: string }) {
@@ -20,6 +21,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
 
   render() {
     if (!this.state.error) return this.props.children;
+    if (this.props.onError) return null;
     return (
       <box flexDirection="column" padding={1}>
         <text fg={catppuccinMocha.error}>{`✗ ${this.props.label ?? "This view"} crashed: ${this.state.error.message}`}</text>

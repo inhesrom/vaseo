@@ -4,9 +4,11 @@
  */
 import { createPaseoApi, type PaseoAgent, type PaseoAgentCreateOptions, type PaseoApi } from "@getpaseo/client";
 import { DaemonClient, type TerminalStreamEvent } from "@getpaseo/client/internal/daemon-client";
+import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import type { HostConfig } from "../config/hosts";
 import { log } from "../log";
+import type { SyncFile } from "../sync";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
 import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
@@ -34,7 +36,11 @@ type PaseoClient = PaseoApi & {
 type ClientConfig = Omit<ConstructorParameters<typeof DaemonClient>[0], "clientId" | "clientType"> & { clientId?: string };
 
 function createClient(config: ClientConfig): PaseoClient {
-  const daemon = new DaemonClient({ ...config, clientId: config.clientId ?? `vaseo-${crypto.randomUUID()}`, clientType: "cli" });
+  const daemon = new DaemonClient({
+    ...config,
+    // Without this a newer daemon archives over its own warnings.
+    capabilities: { [CLIENT_CAPS.workspaceArchiveWarnings]: true, ...config.capabilities },
+    clientId: config.clientId ?? `vaseo-${crypto.randomUUID()}`, clientType: "cli" });
   const api = createPaseoApi(daemon);
   return {
     ...api,
@@ -313,10 +319,58 @@ export class HostRuntime {
     return this.api.agents.ref(agentId).archive();
   }
 
-  async archiveWorkspace(workspaceId: string) {
+  /**
+   * Archives a workspace. It never forces: on older daemons that deletes uncommitted work without
+   * asking, and on newer ones it overrides the warnings. Returns the folder when it was kept.
+   */
+  async archiveWorkspace(workspaceId: string): Promise<{ kept?: string }> {
     const result = await this.api.workspaces.ref(workspaceId).archive();
     if (result.error) throw new Error(result.error);
+    if (!result.archivedAt) {
+      const why = result.warnings?.map((w) => w.message).filter(Boolean).join(" ");
+      throw new Error(`Not archived. ${why || "The host refused without saying why."}`);
+    }
     this.store.actions.removeWorkspace(this.id, workspaceId);
+    return { kept: (result as { directoryLeftBehind?: { path: string } }).directoryLeftBehind?.path };
+  }
+
+  /** What archiving could lose, in words; null when there is nothing (or it can't be told). */
+  async archiveRisk(workspaceId: string): Promise<string | null> {
+    const ws = this.store.getState().hosts[this.id]?.workspaces[workspaceId];
+    const cwd = this.workspaceCwd(workspaceId);
+    // Archiving a plain checkout leaves its folder alone.
+    if (!cwd || ws?.workspaceKind !== "worktree") return null;
+    try {
+      const s = (await this.api.daemon.getCheckoutStatus(cwd)) as { isGit?: boolean; isDirty?: boolean | null; hasRemote?: boolean; aheadOfOrigin?: number | null; aheadBehind?: { ahead?: number } | null };
+      if (!s.isGit) return null;
+      const unpushed = s.aheadOfOrigin ?? s.aheadBehind?.ahead ?? 0;
+      const parts = [s.isDirty ? "uncommitted changes" : "", unpushed > 0 ? `${unpushed} commit${unpushed === 1 ? "" : "s"} that may not be pushed` : ""].filter(Boolean);
+      return parts.length ? parts.join(" and ") : null;
+    } catch {
+      return "work that could not be checked, because the host did not answer";
+    }
+  }
+
+  /** Branches to start from, most recent first, and the project's default one. */
+  async branches(cwd: string): Promise<{ branches: string[]; default?: string }> {
+    const [list, status] = await Promise.all([
+      this.api.daemon.getBranchSuggestions({ cwd, limit: 200 }).catch(() => null),
+      this.api.daemon.getCheckoutStatus(cwd).catch(() => null),
+    ]);
+    const base = (status as { baseRef?: string | null } | null)?.baseRef ?? undefined;
+    const branches = list?.branches ?? [];
+    return { branches, default: base ?? ["main", "master"].find((b) => branches.includes(b)) };
+  }
+
+  /** Cuts a worktree, and starts an agent in it when there is a first message. */
+  async createWorktree(input: { projectId: string; cwd: string; base?: string; branch?: string; message?: string; agent?: { provider: string; modeId?: string } }): Promise<{ workspaceId: string; agentId?: string }> {
+    const workspace = await this.api.workspaces.create({
+      source: { kind: "worktree", projectId: input.projectId, cwd: input.cwd, action: "branch-off", ...(input.base ? { refName: input.base } : {}), ...(input.branch ? { branchName: input.branch } : {}) },
+      ...(input.message ? { firstAgentContext: { prompt: input.message } } : {}),
+    });
+    if (!input.agent || !input.message) return { workspaceId: workspace.id };
+    const agent = await workspace.agents.create({ config: { provider: input.agent.provider, ...(input.agent.modeId ? { modeId: input.agent.modeId } : {}) }, prompt: input.message });
+    return { workspaceId: workspace.id, agentId: agent.id };
   }
 
   /** Renames a workspace (its tab title); null goes back to the daemon's own name. */
@@ -356,9 +410,9 @@ export class HostRuntime {
     return { agents, serverId: api.daemon.getLastServerInfoMessage()?.serverId };
   }
 
-  async createTerminal(workspaceId: string, command?: string): Promise<string> {
-    const handle = await this.api.workspaces.ref(workspaceId).terminals.create({ command });
-    this.store.actions.addTerminal(this.id, { id: handle.id, workspaceId, name: handle.current()?.name ?? "Terminal" });
+  async createTerminal(workspaceId: string, command?: string, args?: string[], name?: string): Promise<string> {
+    const handle = await this.api.workspaces.ref(workspaceId).terminals.create({ command, args, name });
+    this.store.actions.addTerminal(this.id, { id: handle.id, workspaceId, name: name ?? handle.current()?.name ?? "Terminal" });
     return handle.id;
   }
 
@@ -499,6 +553,35 @@ export class HostRuntime {
     } catch (err) {
       return { items: [], error: errorText(err) };
     }
+  }
+
+  /** The settings file in the home folder of this host's user. */
+  syncFile(): SyncFile {
+    const daemon = () => this.api.daemon;
+    const cwd = "~";
+    const [dir, name] = [".config/vaseo", "sync.json"];
+    return {
+      read: async () => {
+        const parent = await daemon().listDirectory(cwd, dir).catch(() => null);
+        if (!parent?.entries.some((e) => e.name === name)) return null;
+        const f = await daemon().readFile(cwd, `${dir}/${name}`);
+        return { text: new TextDecoder().decode(f.bytes), modifiedAt: f.modifiedAt, revision: f.revision };
+      },
+      write: async (content, over) => {
+        let base = over;
+        if (!base) {
+          await daemon().createFileEntry({ cwd, parentPath: ".", name: ".config", kind: "directory" }).catch(() => {});
+          await daemon().createFileEntry({ cwd, parentPath: ".config", name: "vaseo", kind: "directory" }).catch(() => {});
+          const made = await daemon().createFileEntry({ cwd, parentPath: dir, name, kind: "file" });
+          if (!made.success) return false; // another device made it first
+          const f = await daemon().readFile(cwd, `${dir}/${name}`);
+          base = { modifiedAt: f.modifiedAt, revision: f.revision };
+        }
+        const res = await daemon().writeFile({ cwd, path: `${dir}/${name}`, content, expectedModifiedAt: base.modifiedAt, expectedRevision: base.revision });
+        if (res.status === "error") throw new Error(res.error);
+        return res.status === "written";
+      },
+    };
   }
 
   /** Lists one directory of the workspace ("" is the root) into the Files tab's cache. */

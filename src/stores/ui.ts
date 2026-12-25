@@ -44,6 +44,11 @@ export type Modal =
   | { kind: "sidebarMenu"; hostId: string; target: SidebarMenuTarget; /** Screen cell the menu opens at. */ x: number; y: number }
   | { kind: "openIn"; hostId: string; workspaceId: string }
   | { kind: "renameWorkspace"; hostId: string; workspaceId: string }
+  | { kind: "jump"; only?: "files" | "tabs" }
+  | { kind: "prompt"; prompt: ":" | "/" | "grep" }
+  | { kind: "newWorktree" }
+  | { kind: "password"; hostId: string; refused: boolean }
+  | { kind: "text"; text: string }
   | { kind: "model" }
   | { kind: "mode" }
   | { kind: "thinking" }
@@ -78,6 +83,11 @@ export interface UiState {
   pickerOpen: boolean;
   modal: Modal | null;
   toasts: Toast[];
+  /** Keys typed so far of a count or sequence, as they are written in key settings. */
+  pendingKeys: string[];
+  visual: VisualState | null;
+  /** Last thing searched for with /, and where it is up to ("3/12"). */
+  search: { query: string; at: string | null } | null;
   /** Unsent composer text per agent, so switching tabs keeps drafts. */
   drafts: Record<string, string>;
   /** Prompts sent from the composer, newest first; Up in an empty box walks them. */
@@ -105,6 +115,12 @@ export interface UiState {
   hiddenWorkspaces: Record<string, true>;
   /** Show the hidden workspaces again (dimmed). */
   showHiddenWorkspaces: boolean;
+}
+
+/** Lines selected in Visual mode, counted from the top of the content. */
+export interface VisualState {
+  anchor: number;
+  cursor: number;
 }
 
 export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${workspaceId}`;
@@ -166,6 +182,9 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     pickerOpen: false,
     modal: null,
     toasts: [],
+    pendingKeys: [],
+    visual: null,
+    search: null,
     drafts: {},
     history: [],
     panelOpen: false,
@@ -186,7 +205,9 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     store.setState((s) => {
       const part = typeof change === "function" ? change(s) : change;
       if (part === s) return s;
-      return { ...part, ...viewers({ ...s, ...part }) };
+      // A selection belongs to what it was made in.
+      const left = s.visual && !("visual" in part) && (("focus" in part && part.focus !== s.focus) || "tabs" in part || "selectedWorkspace" in part || !!part.modal);
+      return { ...part, ...(left ? { visual: null } : {}), ...viewers({ ...s, ...part }) };
     });
   /** Changes one workspace's splits; an unchanged layout does not notify. */
   const change = (key: string | null, fn: (l: L.Layout) => L.Layout, extra: Partial<UiState> = {}) =>
@@ -374,6 +395,9 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const { [key]: _, ...closedTabs } = s.closedTabs;
         return { closedTabs };
       }),
+    setPendingKeys: (pendingKeys: string[]) => set((s) => (s.pendingKeys.join(" ") === pendingKeys.join(" ") ? s : { pendingKeys })),
+    setVisual: (visual: VisualState | null) => set({ visual }),
+    setSearch: (search: UiState["search"]) => set({ search }),
     setPickerOpen: (pickerOpen: boolean) => set({ pickerOpen }),
   };
   return Object.assign(store, { actions });

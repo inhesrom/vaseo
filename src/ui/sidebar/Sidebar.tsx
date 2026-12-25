@@ -1,4 +1,5 @@
 import { useKeyboard } from "@opentui/react";
+import { count } from "../../keyboard/motions";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
 import { TextAttributes, type MouseEvent } from "@opentui/core";
@@ -110,10 +111,10 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
         return;
       case "j":
       case "down":
-        return move(1);
+        return move(count());
       case "k":
       case "up":
-        return move(-1);
+        return move(-count());
       case "pagedown":
         return move(Math.max(1, Math.floor(listHeight / 2)));
       case "pageup":
@@ -137,8 +138,6 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       case "return":
       case "enter":
         return row && activate(row, true);
-      case "space":
-        return row && activate(row, false);
       case "l":
       case "right":
         if (row?.kind === "project") return ui.actions.toggleCollapsed(row.key, false);

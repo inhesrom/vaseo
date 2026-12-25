@@ -19,6 +19,21 @@ export function demo(): AppContextValue {
   const base = (state.runtimes as unknown as { get: () => object }).get();
   const runtime = {
     ...base,
+    mentionFiles: async () => ["src/checkout/card-field.tsx", "src/checkout/luhn.ts", "src/checkout/brands.ts", "src/index.tsx", "docs/checkout.md", "package.json"],
+    providers: async () => ({ entries: [] }),
+    branches: async () => ({ branches: ["main", "develop"], default: "main" }),
+    createWorktree: async () => {
+      throw new Error("The demo has no projects on disk");
+    },
+    archiveRisk: async () => "uncommitted changes",
+    archiveWorkspace: async () => ({}),
+    loadPrTimeline: async () => ({
+      items: [
+        { id: "1", author: "mira", body: "Does this accept spaces while typing?", at: Date.now() - 7_200_000, where: "src/checkout/card-field.tsx:12" },
+        { id: "2", author: "claude", body: "Yes. `digits` strips them before the check runs.", at: Date.now() - 3_600_000 },
+        { id: "3", author: "mira", body: "Good. Looks right to me.", at: Date.now() - 1_800_000, verdict: "approved" },
+      ],
+    }),
     send: async (agentId: string, text: string) => {
       say(agentId, { type: "user_message", text });
       setTimeout(() => say(agentId, { type: "assistant_message", text: `Demo reply. You sent ${text.length} characters:\n\n> ${text}` }), 600);
