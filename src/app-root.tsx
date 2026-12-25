@@ -20,7 +20,7 @@ import { readClipboardImage } from "./util/clipboard-image";
 import { watchSelection } from "./ui/clipboard-selection";
 
 export interface AppStateOptions {
-  /** Persist settings/state/hosts to ~/.config/patteo (off for tests and scripts). */
+  /** Persist settings/state/hosts to ~/.config/vaseo (off for tests and scripts). */
   persist?: boolean;
   hostsFile?: HostsFile;
   extraHost?: HostConfig;

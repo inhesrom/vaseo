@@ -2,6 +2,7 @@
  * One file's contents in the main pane (opened from the Files tab). Plain text with a
  * line-number gutter; large files are cut at a size cap, binary files say so.
  */
+import { TOUCH } from "../../util/touch";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -92,8 +93,8 @@ export function FileView({ hostId, workspaceId, width, height }: { hostId: strin
           </box>
         )}
       </scrollbox>
-      <box height={1} flexShrink={0}>
-        <text fg={t.subtle} wrapMode="none">{"j/k scroll · g/G top/bottom · esc back to files"}</text>
+      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.setDiffPath(null); ui.actions.setFilePath(null); ui.actions.openPanel(ui.getState().panelTab); } }}>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "j/k scroll · g/G top/bottom · esc back to files"}</text>
       </box>
     </box>
   );

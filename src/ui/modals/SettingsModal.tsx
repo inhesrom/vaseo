@@ -109,7 +109,7 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
       .filter((c) => c.keys.length)
       .map((c) => ({ id: c.id, label: c.title, value: c.keys.map(keyLabel).join("  "), hint: c.id })),
     about: [
-      { id: "version", label: "patteo", value: String((pkg as { version?: string }).version ?? "dev") },
+      { id: "version", label: "vaseo", value: String((pkg as { version?: string }).version ?? "dev") },
       { id: "daemon", label: "Daemon", value: activeHost && hosts[activeHost]?.serverVersion ? `v${hosts[activeHost]!.serverVersion}` : "unknown", hint: activeHost ? hosts[activeHost]?.config.url : undefined },
       { id: "config", label: "Settings file", value: truncate(SETTINGS_FILE, 60) },
       { id: "themes", label: "Custom themes", value: truncate(`${CONFIG_DIR}/themes/*.json`, 60), hint: `${custom.length} loaded` },

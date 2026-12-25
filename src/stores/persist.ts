@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR } from "../config/paths";
 import { log } from "../log";

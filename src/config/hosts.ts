@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "#platform";
 import { dirname, join } from "node:path";
+import { pageDaemon } from "#platform";
 import { HOSTS_FILE, PASEO_HOME } from "./paths";
 
 export interface HostConfig {
@@ -55,6 +56,8 @@ export function normalizeHostInput(input: string): string {
 }
 
 export function defaultHostsFile(): HostsFile {
+  const page = pageDaemon();
+  if (page) return { defaultHostId: "page", hosts: [{ id: "page", ...page }] };
   return { defaultHostId: "local", hosts: [{ id: "local", label: "local", url: detectLocalDaemonUrl() }] };
 }
 

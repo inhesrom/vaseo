@@ -4,6 +4,8 @@
  * answer that really is a PNG.
  */
 
+import { readImage } from "#platform";
+
 export interface ClipboardImage {
   /** base64, as the daemon wants it */
   data: string;
@@ -39,7 +41,7 @@ export function clipboardImageCommands(platform: string): string[][] {
 const WINDOWS_SCRIPT =
   "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; " +
   "$i=[System.Windows.Forms.Clipboard]::GetImage(); " +
-  "if ($i) { $p=Join-Path $env:TEMP 'patteo-clip.png'; $i.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); Write-Output $p }";
+  "if ($i) { $p=Join-Path $env:TEMP 'vaseo-clip.png'; $i.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); Write-Output $p }";
 
 /** `«data PNGf<hex>»` → bytes; the AppleScript form of the PNG flavour. */
 export function applescriptPng(out: Uint8Array | null | undefined): Uint8Array | null {
@@ -74,6 +76,7 @@ export async function readClipboardImage(
     }
   },
 ): Promise<ClipboardImage | null> {
+  if (readImage) return pngImage(await readImage());
   for (const argv of clipboardImageCommands(platform)) {
     const out = await run(argv);
     if (!out || !out.length) continue;

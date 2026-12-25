@@ -7,6 +7,7 @@ import { useApp, useSession } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { toolBody, toolSummary } from "../agent/tool-format";
 import { truncate } from "../text";
+import { TOUCH } from "../../util/touch";
 import { Overlay } from "./Overlay";
 import { parseQuestions } from "./question-model";
 import { QuestionForm } from "./QuestionForm";
@@ -72,7 +73,7 @@ export function PermissionsModal() {
       if (a) return void respond({ behavior: a.behavior, selectedActionId: a.id } as AgentPermissionResponse, a.label);
     }
     if (k.name === "y" || k.name === "return") return void respond({ behavior: "allow" }, "Allowed");
-    if (k.name === "n") return void respond({ behavior: "deny", message: "Denied from patteo" }, "Denied");
+    if (k.name === "n") return void respond({ behavior: "deny", message: "Denied from vaseo" }, "Denied");
   });
 
   const inner = Math.min(76, width - 4) - 4;
@@ -102,7 +103,7 @@ export function PermissionsModal() {
   const summary = asTool ? toolSummary(asTool as never) : null;
   const body = asTool ? toolBody(asTool as never, 8) : [];
   return (
-    <Overlay title={`Permission ${index + 1}/${pending.length}`} width={76} height={Math.min(24, 12 + body.length)} footer={busy ? "sending…" : "←→ switch · esc later"}>
+    <Overlay title={`Permission ${index + 1}/${pending.length}`} width={76} height={Math.min(24, (TOUCH ? 18 : 12) + body.length)} footer={busy ? "sending…" : "←→ switch · esc later"}>
       <text fg={t.subtle} wrapMode="none">{truncate(`from ${cur.agentTitle}`, inner)}</text>
       <box height={1} />
       <text fg={t.warning} attributes={TextAttributes.BOLD}>{truncate(r.title || `${r.name} wants to run`, inner)}</text>
@@ -119,19 +120,20 @@ export function PermissionsModal() {
         </box>
       ) : null}
       <box flexGrow={1} />
-      <text wrapMode="none">
-        {actions.length ? (
-          actions.map((a, i) => (
-            <span key={a.id} fg={a.behavior === "allow" ? t.success : t.error}>{`${i + 1} ${a.label}   `}</span>
-          ))
-        ) : (
-          <>
-            <span fg={t.success} attributes={TextAttributes.BOLD}>{"y Allow"}</span>
-            <span>{"     "}</span>
-            <span fg={t.error} attributes={TextAttributes.BOLD}>{"n Deny"}</span>
-          </>
-        )}
-      </text>
+      <box flexDirection="row" flexWrap="wrap" flexShrink={0} columnGap={2} rowGap={1}>
+        {(actions.length
+          ? actions.map((a, i) => ({ id: a.id, text: `${i + 1} ${a.label}`, allow: a.behavior === "allow", go: () => respond({ behavior: a.behavior, selectedActionId: a.id } as AgentPermissionResponse, a.label) }))
+          : [
+              { id: "y", text: "y Allow", allow: true, go: () => respond({ behavior: "allow" }, "Allowed") },
+              { id: "n", text: "n Deny", allow: false, go: () => respond({ behavior: "deny", message: "Denied from vaseo" }, "Denied") },
+            ]
+        ).map((b) => (
+          <box key={b.id} height={TOUCH ? 3 : 1} paddingLeft={TOUCH ? 2 : 1} paddingRight={TOUCH ? 2 : 1} justifyContent="center" backgroundColor={b.allow ? t.success : t.element}
+            onMouseDown={(e) => { if (e.button === 0) void b.go(); }}>
+            <text fg={b.allow ? t.bg : t.error} attributes={TextAttributes.BOLD} wrapMode="none">{b.text}</text>
+          </box>
+        ))}
+      </box>
     </Overlay>
   );
 }

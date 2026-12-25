@@ -1,3 +1,4 @@
+import { TOUCH } from "../../util/touch";
 import { useKeyboard } from "@opentui/react";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { useEffect, useRef, useState } from "react";
@@ -120,7 +121,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
   // Border (2) + horizontal padding (2).
   const inner = Math.max(10, width - 4);
   const branch = workspace ? workspaceBranch(workspace) : null;
-  const title = workspace ? truncate(workspaceLabel(workspace), Math.max(10, width - 8)) : "patteo";
+  const title = workspace ? truncate(workspaceLabel(workspace), Math.max(10, width - 8)) : "vaseo";
   const meta = workspace ? [workspace.projectDisplayName, branch && `⑂ ${branch}`].filter(Boolean).join(" · ") : "";
   const frame = (children: React.ReactNode) => (
     <box
@@ -180,7 +181,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
           ui.actions.setPickerOpen(true);
         }}
       />
-      <box height={1} flexShrink={0} />
+      {TOUCH ? null : <box height={1} flexShrink={0} />}
       <box flexGrow={1} flexDirection="column" overflow="hidden">
         {showPicker ? (
           <AgentPicker

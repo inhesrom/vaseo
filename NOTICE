@@ -1,3 +1,12 @@
+vaseo
+Copyright 2026 Ian Hersom
+
+vaseo is derived from patteo (https://github.com/achintya-7/patteo), Apache License 2.0. It has been
+renamed and changed; the original notice follows. The browser build of OpenTUI in vendor/opentui-web
+includes changes from https://github.com/BLamy/opentui (MIT).
+
+---
+
 patteo
 Copyright 2026 Achintya
 

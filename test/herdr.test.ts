@@ -22,13 +22,13 @@ describe("summarizeAgents", () => {
   });
 });
 
-test("herdrEnv only inside a herdr pane, and PATTEO_HERDR=0 opts out", () => {
+test("herdrEnv only inside a herdr pane, and VASEO_HERDR=0 opts out", () => {
   const inside = { HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2", HERDR_BIN_PATH: "/bin/herdr" };
   expect(herdrEnv(inside)).toEqual({ paneId: "w1:p2", bin: "/bin/herdr" });
   expect(herdrEnv({})).toBeNull();
   expect(herdrEnv({ ...inside, HERDR_ENV: "0" })).toBeNull();
   expect(herdrEnv({ ...inside, HERDR_PANE_ID: undefined })).toBeNull();
-  expect(herdrEnv({ ...inside, PATTEO_HERDR: "0" })).toBeNull();
+  expect(herdrEnv({ ...inside, VASEO_HERDR: "0" })).toBeNull();
 });
 
 function rig(opts: { failFirst?: number } = {}) {
@@ -77,7 +77,7 @@ describe("herdr reporter", () => {
     const blocked = r.calls[2]!;
     expect(blocked.slice(0, 3)).toEqual(["pane", "report-agent", "w1:p1"]);
     expect(blocked[blocked.indexOf("--message") + 1]).toBe("1 Paseo agent waiting for you");
-    expect(blocked[blocked.indexOf("--source") + 1]).toBe("patteo");
+    expect(blocked[blocked.indexOf("--source") + 1]).toBe("vaseo");
     const seqs = r.calls.map(seqOf);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
     expect(new Set(seqs).size).toBe(3);
@@ -132,7 +132,7 @@ describe("herdr reporter", () => {
   });
 });
 
-test("in herdr, patteo asks for the pane's right-clicks; opt-out leaves herdr's menu", async () => {
+test("in herdr, vaseo asks for the pane's right-clicks; opt-out leaves herdr's menu", async () => {
   const calls: string[][] = [];
   const io: HerdrIo = { run: async (_b, args) => void calls.push(args), runSync: () => {}, now: () => 1 };
   expect(herdrRightClickArgs("w1:p2")).toEqual(["pane", "input", "w1:p2", "--right-click", "pane"]);

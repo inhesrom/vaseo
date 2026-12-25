@@ -6,33 +6,50 @@ import { claimHerdrRightClicks, startHerdrReporter } from "./integrations/herdr"
 import { persistUiState } from "./stores/persist";
 import { AppRoot, createAppState } from "./app-root";
 import pkg from "../package.json";
+import { detectLocalDaemonUrl } from "./config/hosts";
 
-const { values } = parseArgs({
+const { values, positionals } = parseArgs({
   options: {
     host: { type: "string" },
+    port: { type: "string" },
     opaque: { type: "boolean" },
     theme: { type: "string" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
   },
-  allowPositionals: false,
+  allowPositionals: true,
 });
 
 if (values.version) {
-  console.log(`patteo ${pkg.version}`);
+  console.log(`vaseo ${pkg.version}`);
   process.exit(0);
 }
 
 if (values.help) {
-  console.log(`Usage: patteo [options]
+  console.log(`Usage: vaseo [options]
+       vaseo web [--port 8099] [--host <host:port>]
 
   --host <host:port | ws://…>   also connect to another daemon
   --theme <name>                 start with a theme (e.g. gruvbox-dark, github-dark, tokyo-night)
   --version                      print the version and exit
   --opaque                       paint the theme background instead of keeping the terminal's (translucent) one
 
-Settings: ~/.config/patteo/config.json · press , in the app`);
+vaseo web serves the browser version on this machine only. To reach it from your tailnet:
+  tailscale serve --bg --https=8444 http://127.0.0.1:<port>
+
+Settings: ~/.config/vaseo/config.json · press , in the app`);
   process.exit(0);
+}
+
+if (positionals[0] === "web") {
+  const { startWebServer } = await import("./web-server");
+  const daemon = values.host ? normalizeHostInput(values.host) : detectLocalDaemonUrl();
+  const server = startWebServer({ port: Number(values.port ?? 8099), daemon });
+  console.log(`vaseo web: http://127.0.0.1:${server.port}/  (daemon ${daemon})`);
+  await new Promise(() => {});
+} else if (positionals.length) {
+  console.error(`Unknown command: ${positionals.join(" ")}. Try: vaseo --help`);
+  process.exit(1);
 }
 
 const extraHost = values.host ? { id: "cli", label: values.host, url: normalizeHostInput(values.host) } : undefined;
@@ -40,7 +57,7 @@ const state = createAppState({
   persist: true,
   extraHost,
   settings: {
-    ...(values.opaque || process.env.PATTEO_OPAQUE === "1" ? { transparent: false } : {}),
+    ...(values.opaque || process.env.VASEO_OPAQUE === "1" ? { transparent: false } : {}),
     ...(values.theme ? { theme: values.theme } : {}),
   },
 });

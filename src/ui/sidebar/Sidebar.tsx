@@ -12,6 +12,7 @@ import { padEnd, truncate } from "../text";
 import { placeRows, scrollToShow, type PlacedRow } from "./layout";
 import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
 import type { SidebarMenuTarget } from "../../stores/ui";
+import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { hideWorkspace, setFavourite, type WorkspaceCtx } from "./workspace-actions";
 
 export const SIDEBAR_MAX_WIDTH = 38;
@@ -171,6 +172,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       bottomTitleAlignment="right"
       paddingLeft={1}
       paddingRight={1}
+      onMouseScroll={(e) => TOUCH && ui.actions.setCursor(moveCursor(rowsRef.current, ui.getState().cursor ?? cursor, e.scroll?.direction === "up" ? -1 : 1))}
     >
       <HostHeader width={inner} />
       <box height={1} flexShrink={0} />
@@ -200,7 +202,8 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
               if (e.button === 2) return openMenu(p.row, e.x, e.y);
               if (e.button !== 0) return;
               ui.actions.setFocus("sidebar");
-              activate(p.row, false);
+              activate(p.row, TOUCH);
+              if (TOUCH && p.row.kind === "workspace" && width < COMPACT_COLS && ui.getState().sidebarVisible) ui.actions.toggleSidebar();
             }}
           />
         ))
@@ -253,7 +256,7 @@ function Row(props: {
     return (
       <>
         {gap}
-        <box height={1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+        <box height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
           <text>
             <span fg={t.subtle}>{`${caret} `}</span>
             <span fg={empty ? t.subtle : t.muted} attributes={empty ? TextAttributes.NONE : TextAttributes.BOLD}>
@@ -277,7 +280,7 @@ function Row(props: {
   const warn = row.agents.permissions > 0 ? `⚠ ${row.agents.permissions} waiting` : "";
   const textWidth = Math.max(4, width - 4 - (row.pinned ? 2 : 0));
   return (
-    <box flexDirection="column" flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+    <box flexDirection="column" height={TOUCH ? 3 : 2} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
       <text>
         <span fg={t.accent}>{bar}</span>
         <span>{" "}</span>

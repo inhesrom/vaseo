@@ -12,8 +12,8 @@ import { appLaunchArgs, launchApp } from "../src/util/open-app";
 import { branchUrl, githubRepoFromProjectKey, openTargets } from "../src/ui/workspace/open-in-model";
 
 const workspace = (extra: Record<string, unknown> = {}) =>
-  ({ id: "w1", title: "patteo", name: "patteo", workspaceDirectory: "/code/patteo", projectRootPath: "/code/patteo",
-     forge: "github", project: { projectKey: "remote:github.com/acme/patteo", checkout: { currentBranch: "feat/x" } },
+  ({ id: "w1", title: "vaseo", name: "vaseo", workspaceDirectory: "/code/vaseo", projectRootPath: "/code/vaseo",
+     forge: "github", project: { projectKey: "remote:github.com/acme/vaseo", checkout: { currentBranch: "feat/x" } },
      githubRuntime: { pullRequest: null }, ...extra }) as never;
 
 describe("open-in targets", () => {
@@ -25,14 +25,14 @@ describe("open-in targets", () => {
       ["finder", "Finder"],
       ["github", "Branch feat/x on GitHub"],
     ]);
-    expect(t[0]!.value).toBe("/code/patteo");
-    expect(t[3]!.value).toBe("https://github.com/acme/patteo/tree/feat/x");
+    expect(t[0]!.value).toBe("/code/vaseo");
+    expect(t[3]!.value).toBe("https://github.com/acme/vaseo/tree/feat/x");
     expect(t.every((x) => x.kind === (x.id === "github" ? "url" : "path"))).toBe(true);
   });
 
   test("an open pull request wins over the branch page; slashes in a branch stay slashes", () => {
-    const pr = openTargets({ platform: "darwin", local: true, workspace: workspace({ githubRuntime: { pullRequest: { url: "https://github.com/acme/patteo/pull/7", number: 7 } } }) });
-    expect(pr.at(-1)).toMatchObject({ id: "github", label: "Pull request #7 on GitHub", value: "https://github.com/acme/patteo/pull/7" });
+    const pr = openTargets({ platform: "darwin", local: true, workspace: workspace({ githubRuntime: { pullRequest: { url: "https://github.com/acme/vaseo/pull/7", number: 7 } } }) });
+    expect(pr.at(-1)).toMatchObject({ id: "github", label: "Pull request #7 on GitHub", value: "https://github.com/acme/vaseo/pull/7" });
     expect(branchUrl({ host: "github.com", owner: "a", repo: "b" }, "feat/a b")).toBe("https://github.com/a/b/tree/feat/a%20b");
   });
 
@@ -42,13 +42,13 @@ describe("open-in targets", () => {
   });
 
   test("a non-GitHub forge, or no folder and no repo, offers nothing rather than a wrong link", () => {
-    const gitlab = openTargets({ platform: "darwin", local: true, workspace: workspace({ forge: "gitlab", project: { projectKey: "remote:gitlab.com/acme/patteo", checkout: { currentBranch: "main" } } }) });
+    const gitlab = openTargets({ platform: "darwin", local: true, workspace: workspace({ forge: "gitlab", project: { projectKey: "remote:gitlab.com/acme/vaseo", checkout: { currentBranch: "main" } } }) });
     expect(gitlab.map((x) => x.id)).toEqual(["vscode", "zed", "finder"]);
     expect(openTargets({ platform: "darwin", local: true, workspace: workspace({ forge: null, workspaceDirectory: null, projectRootPath: null, project: { projectKey: null } }) })).toEqual([]);
   });
 
   test("project keys parse to a repo, with a .git suffix dropped", () => {
-    expect(githubRepoFromProjectKey("remote:github.com/acme/patteo.git")).toEqual({ host: "github.com", owner: "acme", repo: "patteo" });
+    expect(githubRepoFromProjectKey("remote:github.com/acme/vaseo.git")).toEqual({ host: "github.com", owner: "acme", repo: "vaseo" });
     expect(githubRepoFromProjectKey("remote:github.com/acme")).toBeNull();
     expect(githubRepoFromProjectKey(null)).toBeNull();
   });
@@ -82,7 +82,7 @@ function withWorkspace(url = "ws://127.0.0.1:6767/ws") {
   const store = createSessionStore();
   store.actions.addHost({ id: "h", label: "h", url });
   store.actions.setActiveHost("h");
-  store.actions.setProjects("h", [{ projectId: "p", projectDisplayName: "patteo" } as never]);
+  store.actions.setProjects("h", [{ projectId: "p", projectDisplayName: "vaseo" } as never]);
   store.actions.setWorkspaces("h", [workspace() as never]);
   const ui = createUiStore();
   ui.actions.selectWorkspace("h", "w1");
@@ -116,7 +116,7 @@ describe("the Open in dialog", () => {
       t.mockInput.pressEnter(); // first row: VS Code
       await Bun.sleep(10);
       // Whatever this platform launches, for the row that was picked.
-      expect(launched).toEqual([appLaunchArgs(process.platform, "vscode", "/code/patteo")]);
+      expect(launched).toEqual([appLaunchArgs(process.platform, "vscode", "/code/vaseo")]);
       expect(s.ui.getState().modal).toBeNull();
       t.renderer.destroy();
     } finally {
@@ -142,7 +142,7 @@ describe("the Open in dialog", () => {
       expect(frame).toContain("remote daemon");
       t.mockInput.pressEnter();
       await Bun.sleep(10);
-      expect(urls).toEqual(["https://github.com/acme/patteo/tree/feat/x"]);
+      expect(urls).toEqual(["https://github.com/acme/vaseo/tree/feat/x"]);
       t.renderer.destroy();
     } finally {
       console.error = origError;

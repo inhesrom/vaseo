@@ -33,7 +33,7 @@ type PaseoClient = PaseoApi & {
 type ClientConfig = Omit<ConstructorParameters<typeof DaemonClient>[0], "clientId" | "clientType"> & { clientId?: string };
 
 function createClient(config: ClientConfig): PaseoClient {
-  const daemon = new DaemonClient({ ...config, clientId: config.clientId ?? `patteo-${crypto.randomUUID()}`, clientType: "cli" });
+  const daemon = new DaemonClient({ ...config, clientId: config.clientId ?? `vaseo-${crypto.randomUUID()}`, clientType: "cli" });
   const api = createPaseoApi(daemon);
   return {
     ...api,
@@ -97,7 +97,7 @@ export class HostRuntime {
     this.client = createClient({
       url: this.config.url,
       password: this.config.password,
-      appVersion: "patteo",
+      appVersion: "vaseo",
       logger: log,
       connectTimeoutMs: 5000,
       reconnect: { enabled: true, baseDelayMs: 500, maxDelayMs: 10_000 },
@@ -356,7 +356,7 @@ export class HostRuntime {
     const api = this.api;
     let pending = this.shells.get(workspaceId);
     if (!pending) {
-      pending = api.workspaces.ref(workspaceId).terminals.create({ command, size, name: "Patteo shell" });
+      pending = api.workspaces.ref(workspaceId).terminals.create({ command, size, name: "Vaseo shell" });
       this.shells.set(workspaceId, pending);
     }
     let shell: PaseoTerminalHandle;

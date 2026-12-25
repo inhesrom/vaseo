@@ -134,7 +134,7 @@ describe("settings and themes", () => {
   });
 
   test("custom themes extend a base theme", () => {
-    const dir = mkdtempSync(join(tmpdir(), "patteo-themes-"));
+    const dir = mkdtempSync(join(tmpdir(), "vaseo-themes-"));
     writeFileSync(join(dir, "mine.json"), JSON.stringify({ extends: "nord", accent: "#ff00ff" }));
     writeFileSync(join(dir, "broken.json"), "{");
     const [mine] = loadCustomThemes(dir);
@@ -499,13 +499,13 @@ describe("add folder", () => {
     console.error = () => {};
     try {
       const { t, ui, calls } = await openModal();
-      for (const ch of "/tmp/patteo-new") t.mockInput.pressKey(ch);
+      for (const ch of "/tmp/vaseo-new") t.mockInput.pressKey(ch);
       await Bun.sleep(20);
       await t.renderOnce();
       t.mockInput.pressEnter();
       await Bun.sleep(30);
       await t.renderOnce();
-      expect(calls).toEqual([{ path: "/tmp/patteo-new", create: false }]);
+      expect(calls).toEqual([{ path: "/tmp/vaseo-new", create: false }]);
       expect(ui.getState().selectedWorkspace.h).toBe("w-new");
       t.renderer.destroy();
     } finally {

@@ -24,6 +24,7 @@ import { closeTab } from "./workspace/tabs-model";
 import { WorkspacePane } from "./workspace/WorkspacePane";
 import { TerminalPane } from "./workspace/TerminalPane";
 import { BtwPane } from "./btw/BtwPane";
+import { COMPACT_COLS, TOUCH } from "../util/touch";
 
 const SIDEBAR_SIZES = { narrow: 28, normal: 38, wide: 48 } as const;
 const MAIN_MIN = 20;
@@ -79,7 +80,8 @@ export function App() {
 
   usePermissionToasts();
 
-  const bodyHeight = Math.max(3, height - 1);
+  const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
+  const viewer = useUi((s) => !!(s.diffPath || s.filePath));
   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
   const layoutChat = (available: number) => {
     const sbWidth = Math.min(SIDEBAR_SIZES[size], sidebarWidth(available) + (SIDEBAR_SIZES[size] - 38));
@@ -112,6 +114,29 @@ export function App() {
       <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={panelCols} height={bodyHeight} />
     </ErrorBoundary>
   ) : null;
+  if (TOUCH) {
+    const compact = width < COMPACT_COLS;
+    const side = compact ? 0 : Math.max(28, Math.floor(width * 0.34));
+    const rest = width - side;
+    const list = <Sidebar height={bodyHeight} width={compact ? width : side} />;
+    const explorer = hostId && workspaceId ? <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={compact ? width : side} height={bodyHeight} /> : null;
+    const detail = terminalOpen
+      ? <TerminalPane key={`${hostId}:${workspaceId}`} hostId={hostId} workspaceId={workspaceId} width={rest} height={bodyHeight} />
+      : <WorkspacePane width={rest} height={bodyHeight} />;
+    return (
+      <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
+        <ErrorBoundary label="Main pane" resetKey={`${hostId}:${workspaceId}:${terminalOpen}`}>
+          <box flexDirection="row" height={bodyHeight}>
+            {compact
+              ? terminalOpen ? detail : panelOpen && explorer && !viewer ? explorer : sidebarVisible ? list : detail
+              : <>{panelOpen && explorer ? explorer : list}{detail}</>}
+          </box>
+        </ErrorBoundary>
+        <ErrorBoundary label="Dialog"><ModalLayer /></ErrorBoundary>
+        <Toaster />
+      </box>
+    );
+  }
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
       <box flexDirection="row" height={bodyHeight}>

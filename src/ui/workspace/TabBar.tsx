@@ -1,6 +1,7 @@
 import type { PaseoAgent } from "@getpaseo/client";
 import { useTheme } from "../../theme/theme";
 import { truncate } from "../text";
+import { TOUCH } from "../../util/touch";
 
 const MAX_LABEL = 28;
 
@@ -41,13 +42,13 @@ export function TabBar(props: {
   const t = useTheme();
   const { tabs, active, agents, width } = props;
   const specs: TabSpec[] = tabs.map((id) => {
-    const label = truncate(agents[id]?.title || "Untitled agent", MAX_LABEL);
+    const label = truncate(agents[id]?.title || "Untitled agent", TOUCH ? Math.max(8, Math.min(MAX_LABEL, width - 16)) : MAX_LABEL);
     return { id, label, width: [...label].length + 4 + 1 };
   });
   const { start, end } = fitTabs(specs, tabs.indexOf(active ?? ""), width - 3);
 
   return (
-    <box height={1} flexShrink={0} flexDirection="row">
+    <box height={TOUCH ? 2 : 1} flexShrink={0} flexDirection="row">
       {start > 0 ? <text fg={t.subtle}>{"‹ "}</text> : null}
       {specs.slice(start, end).map((s) => {
         const agent = agents[s.id];
@@ -55,7 +56,7 @@ export function TabBar(props: {
         const dot = agent?.requiresAttention ? t.warning : agent?.status === "running" ? t.info : null;
         return (
           <box key={s.id} flexDirection="row" marginRight={1} backgroundColor={isActive ? t.raised : undefined} onMouseDown={() => props.onSelect(s.id)}>
-            <text>
+            <text wrapMode="none">
               <span fg={dot ?? t.subtle}>{dot ? " ●" : "  "}</span>
               <span fg={isActive ? t.text : t.subtle}>{` ${s.label} `}</span>
             </text>

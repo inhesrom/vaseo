@@ -1,0 +1,3268 @@
+diff --git a/packages/core/package.json b/packages/core/package.json
+index 47ccae80d..6c0cc079c 100644
+--- a/packages/core/package.json
++++ b/packages/core/package.json
+@@ -13,6 +13,7 @@
+   "type": "module",
+   "imports": {
+     "#opentui/runtime-assets": {
++      "browser": "./src/platform/runtime-assets.browser.ts",
+       "bun": "./src/platform/runtime-assets.bun.ts",
+       "node": "./src/platform/runtime-assets.node.ts",
+       "default": "./src/platform/runtime-assets.node.ts"
+@@ -27,8 +28,12 @@
+     "test:abi": "bun test scripts/native-abi.test.ts",
+     "test:branch-cov": "bun scripts/branch-cov.ts",
+     "prepare:native": "cd ../native && bun run prepare:zig",
++    "prepare:wasm": "cd ../native && sh scripts/prepare-zig-deps.sh",
+     "build:native": "bun run prepare:native && bun scripts/build.ts --native",
+     "build:native:dev": "bun run prepare:native && bun scripts/build.ts --native --dev",
++    "build:wasm": "bun run prepare:wasm && bun scripts/build.ts --wasm",
++    "build:wasm:dev": "bun run prepare:wasm && bun scripts/build.ts --wasm --dev",
++    "test:wasm": "bun test --preload ./src/browser/wasm-test-preload.ts --path-ignore-patterns='src/zig/zig-pkg/**' --path-ignore-patterns='src/tests/audio*.test.ts' --path-ignore-patterns='src/tests/video-renderable.test.ts' --path-ignore-patterns='src/tests/renderer.kitty-transport.test.ts'",
+     "vendor:update:images": "cd ../native && sh src/vendor/update.sh",
+     "vendor:update:zig": "cd ../native && sh src/vendor/update-zig-deps.sh",
+     "test:native": "cd ../native && bun run test",
+@@ -99,6 +104,10 @@
+       "bun": "./src/testing.ts",
+       "import": "./src/testing.ts"
+     },
++    "./browser": {
++      "types": "./src/browser.ts",
++      "import": "./src/browser.ts"
++    },
+     "./runtime-plugin": {
+       "types": "./src/runtime-plugin.ts",
+       "import": "./src/runtime-plugin.ts"
+diff --git a/packages/core/scripts/build.ts b/packages/core/scripts/build.ts
+index d634ed552..9d988a736 100644
+--- a/packages/core/scripts/build.ts
++++ b/packages/core/scripts/build.ts
+@@ -51,6 +51,7 @@ const packageJson: PackageJson = JSON.parse(readFileSync(join(rootDir, "package.
+ const args = process.argv.slice(2)
+ const buildLib = args.find((arg) => arg === "--lib")
+ const buildNative = args.find((arg) => arg === "--native")
++const buildWasm = args.find((arg) => arg === "--wasm")
+ const isDev = args.includes("--dev")
+ const buildAll = args.includes("--all") // Build for all platforms
+ const gpaSafeStats = args.includes("--gpa-safe-stats")
+@@ -66,8 +67,8 @@ const getHostVariant = (): Variant => {
+   return hostVariant
+ }
+ 
+-if (!buildLib && !buildNative) {
+-  console.error("Error: Please specify --lib, --native, or both")
++if (!buildLib && !buildNative && !buildWasm) {
++  console.error("Error: Please specify --lib, --native, --wasm, or a combination")
+   process.exit(1)
+ }
+ 
+@@ -352,6 +353,22 @@ export default module.default
+   }
+ }
+ 
++const wasmArtifactPath = join(nativeRoot, "lib", "wasm32-wasi", "opentui.wasm")
++
++if (buildWasm) {
++  console.log(`Building browser wasm ${isDev ? "dev" : "prod"} artifact...`)
++  const zigArgs = ["build", "-Dwasm=true", `-Doptimize=${isDev ? "Debug" : "ReleaseFast"}`]
++  if (gpaSafeStats) {
++    zigArgs.push("-Dgpa-safe-stats=true")
++  }
++  runCommand("zig", zigArgs, nativeRoot, "Error: Zig wasm build failed")
++  if (!existsSync(wasmArtifactPath)) {
++    console.error(`Error: Browser wasm artifact was not found at ${wasmArtifactPath}`)
++    process.exit(1)
++  }
++  console.log(`Built browser wasm: ${wasmArtifactPath}`)
++}
++
+ if (buildLib) {
+   if (!buildNative)
+     runCommand("bun", ["scripts/native-abi.ts", "--check"], rootDir, "Error: Native ABI metadata is stale")
+@@ -419,6 +436,62 @@ if (buildLib) {
+     transpileEntryPoint(entryPoint, join(distDir, outputFile))
+   }
+ 
++  // The browser bundle loads the native bindings from opentui.wasm and resolves
++  // Node built-ins to browser shims.
++  const { browserShimAliases } = await import("../src/browser/shims/index.ts")
++  const shimAliases = browserShimAliases()
++  const browserShimPlugin: Bun.BunPlugin = {
++    name: "opentui-browser-shims",
++    setup(build) {
++      build.onResolve({ filter: /^(node:)?[a-z_/]+$/ }, (args) => {
++        const alias = shimAliases.find((entry) => entry.find.test(args.path))
++        return alias ? { path: alias.replacement } : undefined
++      })
++    },
++  }
++  const browserBuilds = [
++    await Bun.build({
++      entrypoints: [join(rootDir, "src/browser.ts")],
++      outdir: distDir,
++      target: "browser",
++      format: "esm",
++      splitting: true,
++      sourcemap: "external",
++      conditions: ["browser"],
++      naming: { entry: "[name].[ext]", chunk: "browser-chunks/[name]-[hash].[ext]" },
++      external: [...externalDeps, "*.wasm", "*.scm"],
++      plugins: [browserShimPlugin],
++    }),
++    // Workers cannot resolve bare specifiers, so the tree-sitter worker bundles its dependencies.
++    await Bun.build({
++      entrypoints: [join(rootDir, "src/browser/parser.worker.ts")],
++      outdir: distDir,
++      target: "browser",
++      format: "esm",
++      sourcemap: "external",
++      conditions: ["browser"],
++      naming: { entry: "parser.worker.browser.[ext]" },
++      external: ["*.wasm"],
++      plugins: [browserShimPlugin],
++    }),
++  ]
++  for (const build of browserBuilds) {
++    if (build.success) continue
++    for (const log of build.logs) console.error(log)
++    console.error("Error: Browser bundle build failed")
++    process.exit(1)
++  }
++  copyFileSync(
++    fileURLToPath(import.meta.resolve("web-tree-sitter/tree-sitter.wasm")),
++    join(distDir, "tree-sitter.wasm"),
++  )
++  if (existsSync(wasmArtifactPath)) {
++    copyFileSync(wasmArtifactPath, join(distDir, "opentui.wasm"))
++    console.log("  Copied browser wasm to dist/opentui.wasm")
++  } else {
++    console.warn("  Browser wasm not found; run build:wasm to include dist/opentui.wasm")
++  }
++
+   // Build updater as a separate entry so generator code stays out of the core runtime bundle.
+   runCommand(
+     "bun",
+@@ -450,6 +523,7 @@ if (buildLib) {
+     "dist/index.bun.js",
+     "dist/testing.bun.js",
+     "dist/yoga.bun.js",
++    "dist/browser.js",
+   ]
+   for (const filePath of bundledFiles) {
+     const fullPath = join(rootDir, filePath)
+@@ -559,6 +633,11 @@ if (buildLib) {
+       import: "./testing.js",
+       types: "./testing.d.ts",
+     },
++    "./browser": {
++      types: "./browser.d.ts",
++      import: "./browser.js",
++    },
++    "./browser/opentui.wasm": "./opentui.wasm",
+     "./runtime-plugin": {
+       types: "./runtime-plugin.d.ts",
+       bun: "./runtime-plugin.js",
+diff --git a/packages/core/src/NativeSpanFeed.ts b/packages/core/src/NativeSpanFeed.ts
+index 9e88d0549..3d1f1fc6c 100644
+--- a/packages/core/src/NativeSpanFeed.ts
++++ b/packages/core/src/NativeSpanFeed.ts
+@@ -1,4 +1,4 @@
+-import { toArrayBuffer, type Pointer } from "./platform/ffi.js"
++import { nativeArray, toArrayBuffer, usesWasmFFI, type Pointer } from "./platform/ffi.js"
+ import { resolveRenderLib } from "./zig.js"
+ import { SpanInfoStruct } from "./zig-structs.js"
+ import type { NativeSpanFeedOptions } from "./zig-structs.js"
+@@ -65,7 +65,8 @@ export class NativeSpanFeed {
+   readonly streamPtr: Pointer
+   private readonly lib = resolveRenderLib()
+   private readonly eventHandler: StreamEventHandler
+-  private chunkMap = new Map<Pointer, ArrayBuffer>()
++  // The wasm backend cannot alias native memory, so it records chunk lengths and views spans on demand.
++  private chunkMap = new Map<Pointer, ArrayBuffer | number>()
+   private dataHandlers = new Set<DataHandler>()
+   private errorHandlers = new Set<(code: number) => void>()
+   private drainBuffer: Uint8Array | null = null
+@@ -214,8 +215,7 @@ export class NativeSpanFeed {
+           const chunkLen = toNumber(arg1)
+           if (chunkLen > 0 && arg0) {
+             if (!this.chunkMap.has(arg0)) {
+-              const buffer = toArrayBuffer(arg0, 0, chunkLen)
+-              this.chunkMap.set(arg0, buffer)
++              this.chunkMap.set(arg0, usesWasmFFI ? chunkLen : toArrayBuffer(arg0, 0, chunkLen))
+             }
+           }
+           break
+@@ -278,9 +278,15 @@ export class NativeSpanFeed {
+           if (this.pendingClose || span.len === 0) continue
+ 
+           const buffer = this.chunkMap.get(span.chunkPtr)
+-          if (!buffer || span.offset + span.len > buffer.byteLength) continue
+-
+-          const slice = new Uint8Array(buffer, span.offset, span.len)
++          if (buffer === undefined) continue
++          if (typeof buffer === "number") {
++            if (span.offset + span.len > buffer) continue
++          } else if (span.offset + span.len > buffer.byteLength) continue
++
++          const slice =
++            typeof buffer === "number"
++              ? nativeArray(Uint8Array, span.chunkPtr, span.len, span.offset)
++              : new Uint8Array(buffer, span.offset, span.len)
+ 
+           for (const handler of this.dataHandlers) {
+             try {
+diff --git a/packages/core/src/browser.ts b/packages/core/src/browser.ts
+new file mode 100644
+index 000000000..33a2ef596
+--- /dev/null
++++ b/packages/core/src/browser.ts
+@@ -0,0 +1,64 @@
++// Browser entry point. The native bindings select their FFI backend when they are
++// first evaluated, so this module only imports the wasm loader statically and
++// loads everything that touches the bindings after the wasm is installed.
++import { installNodeGlobals } from "./browser/shims/process.js"
++import { installOpenTUIWasm, type OpenTUIWasmOptions } from "./browser/wasm.js"
++import {
++  setBrowserRuntimeAssets,
++  setDefaultBrowserRuntimeAssets,
++  type BrowserRuntimeAssets,
++} from "./platform/runtime-assets.browser.js"
++import type { BrowserRendererConfig, BrowserTerminalHost } from "./browser/renderer.js"
++import type { CliRenderer } from "./renderer.js"
++import type { RenderLib } from "./zig.js"
++
++export { installOpenTUIWasm, instantiateOpenTUIWasm, type OpenTUIWasmOptions } from "./browser/wasm.js"
++export type { BrowserRendererConfig, BrowserTerminalHost, BrowserTerminalKey } from "./browser/renderer.js"
++
++export { setBrowserRuntimeAssets, type BrowserRuntimeAssets } from "./platform/runtime-assets.browser.js"
++
++export interface BrowserLoadOptions {
++  // Where to load opentui.wasm from. Defaults to the file next to this module.
++  wasm?: OpenTUIWasmOptions["source"]
++  onWrite?: OpenTUIWasmOptions["onWrite"]
++  assets?: BrowserRuntimeAssets
++}
++
++// The published package ships these files next to this module. Hosts that bundle
++// core from source pass their own URLs.
++function defaultWasmSource(): URL {
++  return new URL(/* @vite-ignore */ "./opentui.wasm", import.meta.url)
++}
++
++function defaultAssets(): BrowserRuntimeAssets {
++  return {
++    treeSitterWasm: new URL(/* @vite-ignore */ "./tree-sitter.wasm", import.meta.url).href,
++    treeSitterWorker: new URL(/* @vite-ignore */ "./parser.worker.browser.js", import.meta.url).href,
++    treeSitterAssetBase: new URL("./", import.meta.url).href,
++  }
++}
++
++export async function loadBrowserRenderLib(options: BrowserLoadOptions = {}): Promise<RenderLib> {
++  installNodeGlobals()
++  if (options.assets) setBrowserRuntimeAssets(options.assets)
++  setDefaultBrowserRuntimeAssets(defaultAssets())
++  await installOpenTUIWasm({ source: options.wasm ?? defaultWasmSource(), onWrite: options.onWrite })
++  const { resolveRenderLib } = await import("./zig.js")
++  return resolveRenderLib()
++}
++
++// Resolves to the @opentui/core module, loaded against the wasm bindings.
++export async function loadOpenTUI(options: BrowserLoadOptions = {}): Promise<typeof import("./index.js")> {
++  await loadBrowserRenderLib(options)
++  return import("./index.js")
++}
++
++export async function createBrowserRenderer(
++  host: BrowserTerminalHost,
++  config: BrowserRendererConfig & BrowserLoadOptions = {},
++): Promise<CliRenderer> {
++  const { wasm, onWrite, assets, ...rendererConfig } = config
++  await loadBrowserRenderLib({ wasm, onWrite, assets })
++  const { createBrowserRenderer } = await import("./browser/renderer.js")
++  return createBrowserRenderer(host, rendererConfig)
++}
+diff --git a/packages/core/src/browser/install-globals.ts b/packages/core/src/browser/install-globals.ts
+new file mode 100644
+index 000000000..e9ad0cad3
+--- /dev/null
++++ b/packages/core/src/browser/install-globals.ts
+@@ -0,0 +1,3 @@
++import { installNodeGlobals } from "./shims/process.js"
++
++installNodeGlobals()
+diff --git a/packages/core/src/browser/parser.worker.ts b/packages/core/src/browser/parser.worker.ts
+new file mode 100644
+index 000000000..d4485d943
+--- /dev/null
++++ b/packages/core/src/browser/parser.worker.ts
+@@ -0,0 +1,4 @@
++// Browser entry for the tree-sitter worker. Module evaluation follows import
++// order, so the Node globals exist before the worker's dependencies load.
++import "./install-globals.js"
++import "../lib/tree-sitter/parser.worker.js"
+diff --git a/packages/core/src/browser/renderer.test.ts b/packages/core/src/browser/renderer.test.ts
+new file mode 100644
+index 000000000..8fba6deb8
+--- /dev/null
++++ b/packages/core/src/browser/renderer.test.ts
+@@ -0,0 +1,106 @@
++import { afterEach, describe, expect, test } from "bun:test"
++import { BoxRenderable } from "../renderables/Box.js"
++import { TextRenderable } from "../renderables/Text.js"
++import type { CliRenderer } from "../renderer.js"
++import { createBrowserRenderer, type BrowserTerminalHost } from "./renderer.js"
++
++class FakeHost implements BrowserTerminalHost {
++  output = ""
++  title = ""
++  copied: string[] = []
++  private dataHandlers = new Set<(data: string) => void>()
++  private resizeHandlers = new Set<(size: { cols: number; rows: number }) => void>()
++
++  constructor(private size = { cols: 40, rows: 10 }) {}
++
++  getSize() {
++    return this.size
++  }
++
++  write(data: string) {
++    this.output += data
++  }
++
++  onData(handler: (data: string) => void) {
++    this.dataHandlers.add(handler)
++    return () => this.dataHandlers.delete(handler)
++  }
++
++  onResize(handler: (size: { cols: number; rows: number }) => void) {
++    this.resizeHandlers.add(handler)
++    return () => this.resizeHandlers.delete(handler)
++  }
++
++  setTitle(title: string) {
++    this.title = title
++  }
++
++  copy(text: string) {
++    this.copied.push(text)
++  }
++
++  type(data: string) {
++    for (const handler of this.dataHandlers) handler(data)
++  }
++
++  resize(cols: number, rows: number) {
++    this.size = { cols, rows }
++    for (const handler of this.resizeHandlers) handler(this.size)
++  }
++
++  get listenerCount() {
++    return this.dataHandlers.size + this.resizeHandlers.size
++  }
++}
++
++describe("createBrowserRenderer", () => {
++  let renderer: CliRenderer | undefined
++
++  afterEach(() => {
++    renderer?.destroy()
++    renderer = undefined
++  })
++
++  test("writes rendered frames to the host terminal", async () => {
++    const host = new FakeHost()
++    renderer = await createBrowserRenderer(host)
++    const box = new BoxRenderable(renderer, { border: true, width: 20, height: 3 })
++    box.add(new TextRenderable(renderer, { content: "browser frame" }))
++    renderer.root.add(box)
++    await renderer.idle()
++    renderer.requestRender()
++    await renderer.idle()
++    expect(host.output).toContain("browser frame")
++  })
++
++  test("delivers host input as key events", async () => {
++    const host = new FakeHost()
++    renderer = await createBrowserRenderer(host)
++    const keys: string[] = []
++    renderer.keyInput.on("keypress", (key) => keys.push(key.name))
++    host.type("a")
++    await new Promise((resolve) => setTimeout(resolve, 20))
++    expect(keys).toContain("a")
++  })
++
++  test("follows host resizes and routes title and clipboard to the host", async () => {
++    const host = new FakeHost()
++    renderer = await createBrowserRenderer(host)
++    host.resize(50, 12)
++    expect(renderer.width).toBe(50)
++    expect(renderer.height).toBe(12)
++    renderer.setTerminalTitle("demo")
++    expect(host.title).toBe("demo")
++    expect(renderer.copyToClipboardOSC52("copied")).toBe(true)
++    expect(host.copied).toEqual(["copied"])
++  })
++
++  test("detaches from the host on destroy", async () => {
++    const host = new FakeHost()
++    renderer = await createBrowserRenderer(host)
++    expect(host.listenerCount).toBe(2)
++    renderer.destroy()
++    renderer = undefined
++    expect(host.listenerCount).toBe(0)
++  })
++})
+diff --git a/packages/core/src/browser/renderer.ts b/packages/core/src/browser/renderer.ts
+new file mode 100644
+index 000000000..28d94b728
+--- /dev/null
++++ b/packages/core/src/browser/renderer.ts
+@@ -0,0 +1,118 @@
++import { Readable, Writable } from "node:stream"
++import type { ParsedKey } from "../lib/parse.keypress.js"
++import { CliRenderEvents, createCliRenderer, type CliRenderer, type CliRendererConfig } from "../renderer.js"
++import type { ThemeMode } from "../types.js"
++
++export type BrowserTerminalKey = ParsedKey
++
++// A terminal emulator running in the page, such as ghostty-web or xterm.js.
++export interface BrowserTerminalHost {
++  getSize(): { cols: number; rows: number }
++  write(data: string): void
++  onData(handler: (data: string) => void): () => void
++  onResize(handler: (size: { cols: number; rows: number }) => void): () => void
++  onKey?(handler: (key: ParsedKey) => void): () => void
++  copy?(text: string): void | Promise<void>
++  setTitle?(title: string): void
++  onFocusChange?(handler: (focused: boolean) => void): () => void
++  onThemeModeChange?(handler: (mode: ThemeMode) => void): () => void
++}
++
++export interface BrowserRendererConfig extends Omit<
++  CliRendererConfig,
++  "stdin" | "stdout" | "width" | "height" | "exitSignals" | "exitOnCtrlC" | "bufferedOutput" | "nativeSession"
++> {
++  exitOnCtrlC?: boolean
++}
++
++const FOCUS_IN = "\x1b[I"
++const FOCUS_OUT = "\x1b[O"
++const THEME_DARK = "\x1b[?997;1n"
++const THEME_LIGHT = "\x1b[?997;2n"
++
++class HostOutput extends Writable {
++  readonly isTTY = true
++  columns: number
++  rows: number
++  private readonly decoder = new TextDecoder()
++
++  constructor(private readonly host: BrowserTerminalHost) {
++    super({ decodeStrings: false })
++    const size = host.getSize()
++    this.columns = size.cols
++    this.rows = size.rows
++  }
++
++  override _write(chunk: string | Uint8Array, _encoding: string, callback: (error?: Error | null) => void): void {
++    this.host.write(typeof chunk === "string" ? chunk : this.decoder.decode(chunk, { stream: true }))
++    callback()
++  }
++}
++
++class HostInput extends Readable {
++  readonly isTTY = true
++  isRaw = false
++  private readonly encoder = new TextEncoder()
++
++  setRawMode(mode: boolean): this {
++    this.isRaw = mode
++    return this
++  }
++
++  pushText(data: string): void {
++    this.push(this.encoder.encode(data))
++  }
++
++  override _read(): void {}
++}
++
++export async function createBrowserRenderer(
++  host: BrowserTerminalHost,
++  config: BrowserRendererConfig = {},
++): Promise<CliRenderer> {
++  const stdout = new HostOutput(host)
++  const stdin = new HostInput()
++  const renderer = await createCliRenderer({
++    exitOnCtrlC: false,
++    ...config,
++    stdin: stdin as unknown as NodeJS.ReadStream,
++    stdout: stdout as unknown as NodeJS.WriteStream,
++    width: stdout.columns,
++    height: stdout.rows,
++    remote: config.remote ?? true,
++    exitSignals: [],
++  })
++
++  const unsubscribers = [
++    host.onData((data) => stdin.pushText(data)),
++    host.onResize(({ cols, rows }) => {
++      stdout.columns = cols
++      stdout.rows = rows
++      renderer.resize(cols, rows)
++    }),
++  ]
++  if (host.onKey) unsubscribers.push(host.onKey((key) => renderer._internalKeyInput.processParsedKey(key)))
++  if (host.onFocusChange) {
++    unsubscribers.push(host.onFocusChange((focused) => stdin.pushText(focused ? FOCUS_IN : FOCUS_OUT)))
++  }
++  if (host.onThemeModeChange) {
++    unsubscribers.push(host.onThemeModeChange((mode) => stdin.pushText(mode === "dark" ? THEME_DARK : THEME_LIGHT)))
++  }
++  if (host.setTitle) {
++    const setTitle = host.setTitle.bind(host)
++    renderer.setTerminalTitle = (title: string) => setTitle(title)
++  }
++  if (host.copy) {
++    const copy = host.copy.bind(host)
++    renderer.copyToClipboardOSC52 = (text: string) => {
++      void copy(text)
++      return true
++    }
++  }
++
++  renderer.once(CliRenderEvents.DESTROY, () => {
++    for (const unsubscribe of unsubscribers) unsubscribe()
++  })
++
++  return renderer
++}
+diff --git a/packages/core/src/browser/shims/buffer.ts b/packages/core/src/browser/shims/buffer.ts
+new file mode 100644
+index 000000000..e35da3a34
+--- /dev/null
++++ b/packages/core/src/browser/shims/buffer.ts
+@@ -0,0 +1,33 @@
++const encoder = new TextEncoder()
++
++// The subset of Buffer that core uses: byte views with string conversion.
++class ShimBuffer extends Uint8Array {
++  override toString(encoding: string = "utf8"): string {
++    return new TextDecoder(encoding === "latin1" || encoding === "binary" ? "latin1" : "utf-8").decode(this)
++  }
++}
++
++function from(value: string | ArrayLike<number> | ArrayBuffer, byteOffset?: number, length?: number): ShimBuffer {
++  if (typeof value === "string") return new ShimBuffer(encoder.encode(value))
++  if (value instanceof ArrayBuffer) return new ShimBuffer(value, byteOffset, length)
++  return new ShimBuffer(value)
++}
++
++function concat(chunks: Uint8Array[]): ShimBuffer {
++  const output = new ShimBuffer(chunks.reduce((total, chunk) => total + chunk.byteLength, 0))
++  let offset = 0
++  for (const chunk of chunks) {
++    output.set(chunk, offset)
++    offset += chunk.byteLength
++  }
++  return output
++}
++
++export const Buffer = {
++  alloc: (size: number) => new ShimBuffer(size),
++  concat,
++  from,
++  isBuffer: (value: unknown): value is ShimBuffer => value instanceof ShimBuffer,
++}
++
++export default { Buffer }
+diff --git a/packages/core/src/browser/shims/console.ts b/packages/core/src/browser/shims/console.ts
+new file mode 100644
+index 000000000..63e531c06
+--- /dev/null
++++ b/packages/core/src/browser/shims/console.ts
+@@ -0,0 +1,47 @@
++import { format } from "./util.js"
++
++interface ConsoleStream {
++  write?(value: string): unknown
++}
++
++export class Console {
++  private readonly stdout?: ConsoleStream
++  private readonly stderr?: ConsoleStream
++
++  constructor(options: { stdout?: ConsoleStream; stderr?: ConsoleStream; write?: never } | ConsoleStream = {}) {
++    if (typeof options.write === "function") {
++      this.stdout = options
++      this.stderr = options
++    } else {
++      const streams = options as { stdout?: ConsoleStream; stderr?: ConsoleStream }
++      this.stdout = streams.stdout
++      this.stderr = streams.stderr ?? streams.stdout
++    }
++  }
++
++  log(...args: unknown[]): void {
++    this.stdout?.write?.(format(...args) + "\n")
++  }
++
++  info(...args: unknown[]): void {
++    this.log(...args)
++  }
++
++  debug(...args: unknown[]): void {
++    this.log(...args)
++  }
++
++  warn(...args: unknown[]): void {
++    this.stderr?.write?.(format(...args) + "\n")
++  }
++
++  error(...args: unknown[]): void {
++    this.warn(...args)
++  }
++
++  trace(...args: unknown[]): void {
++    this.warn(...args)
++  }
++}
++
++export default { Console }
+diff --git a/packages/core/src/browser/shims/crypto.ts b/packages/core/src/browser/shims/crypto.ts
+new file mode 100644
+index 000000000..ecf86d4c7
+--- /dev/null
++++ b/packages/core/src/browser/shims/crypto.ts
+@@ -0,0 +1,9 @@
++export function randomBytes(size: number): Uint8Array {
++  return globalThis.crypto.getRandomValues(new Uint8Array(size))
++}
++
++export function randomUUID(): string {
++  return globalThis.crypto.randomUUID()
++}
++
++export default { randomBytes, randomUUID }
+diff --git a/packages/core/src/browser/shims/events.test.ts b/packages/core/src/browser/shims/events.test.ts
+new file mode 100644
+index 000000000..8f062d52a
+--- /dev/null
++++ b/packages/core/src/browser/shims/events.test.ts
+@@ -0,0 +1,49 @@
++import { expect, test } from "bun:test"
++import { EventEmitter } from "./events.js"
++
++test("off and removeListener can each be overridden to call the other", () => {
++  class OffCallsRemove extends EventEmitter {
++    override off(event: string, listener: () => void): this {
++      return this.removeListener(event, listener)
++    }
++  }
++  class RemoveCallsOff extends EventEmitter {
++    override removeListener(event: string, listener: () => void): this {
++      return this.off(event, listener)
++    }
++  }
++  for (const emitter of [new OffCallsRemove(), new RemoveCallsOff()]) {
++    const listener = () => {}
++    emitter.on("change", listener)
++    emitter.off("change", listener)
++    expect(emitter.listenerCount("change")).toBe(0)
++  }
++})
++
++test("once listeners run a single time and prepend runs first", () => {
++  const emitter = new EventEmitter()
++  const calls: string[] = []
++  emitter.once("tick", () => calls.push("once"))
++  emitter.prependListener("tick", () => calls.push("first"))
++  emitter.emit("tick")
++  emitter.emit("tick")
++  expect(calls).toEqual(["first", "once", "first"])
++})
++
++test("subclass methods named like internal helpers do not break listeners", () => {
++  class Container extends EventEmitter {
++    readonly children: string[] = []
++    add(child: string) {
++      this.children.push(child)
++    }
++    remove(child: string) {
++      this.children.splice(this.children.indexOf(child), 1)
++    }
++  }
++  const container = new Container()
++  const listener = () => {}
++  container.on("resize", listener)
++  container.off("resize", listener)
++  expect(container.children).toEqual([])
++  expect(container.listenerCount("resize")).toBe(0)
++})
+diff --git a/packages/core/src/browser/shims/events.ts b/packages/core/src/browser/shims/events.ts
+new file mode 100644
+index 000000000..0cba072c6
+--- /dev/null
++++ b/packages/core/src/browser/shims/events.ts
+@@ -0,0 +1,98 @@
++type Listener = (...args: any[]) => void
++type Entry = { listener: Listener; once: boolean }
++
++export class EventEmitter {
++  readonly #events = new Map<string | symbol, Entry[]>()
++
++  #add(event: string | symbol, listener: Listener, once: boolean, prepend: boolean): this {
++    const entries = this.#events.get(event) ?? []
++    if (prepend) entries.unshift({ listener, once })
++    else entries.push({ listener, once })
++    this.#events.set(event, entries)
++    return this
++  }
++
++  on(event: string | symbol, listener: Listener): this {
++    return this.#add(event, listener, false, false)
++  }
++
++  addListener(event: string | symbol, listener: Listener): this {
++    return this.#add(event, listener, false, false)
++  }
++
++  prependListener(event: string | symbol, listener: Listener): this {
++    return this.#add(event, listener, false, true)
++  }
++
++  once(event: string | symbol, listener: Listener): this {
++    return this.#add(event, listener, true, false)
++  }
++
++  prependOnceListener(event: string | symbol, listener: Listener): this {
++    return this.#add(event, listener, true, true)
++  }
++
++  // Like Node, off() and removeListener() never call each other, so subclasses can override one and call the
++  // other. Helpers are #private so they cannot collide with subclass methods such as Renderable.add().
++  #remove(event: string | symbol, listener: Listener): this {
++    const entries = this.#events.get(event)
++    if (!entries) return this
++    const index = entries.findLastIndex((entry) => entry.listener === listener)
++    if (index !== -1) entries.splice(index, 1)
++    if (entries.length === 0) this.#events.delete(event)
++    return this
++  }
++
++  off(event: string | symbol, listener: Listener): this {
++    return this.#remove(event, listener)
++  }
++
++  removeListener(event: string | symbol, listener: Listener): this {
++    return this.#remove(event, listener)
++  }
++
++  removeAllListeners(event?: string | symbol): this {
++    if (event === undefined) this.#events.clear()
++    else this.#events.delete(event)
++    return this
++  }
++
++  emit(event: string | symbol, ...args: any[]): boolean {
++    const entries = this.#events.get(event)
++    if (!entries || entries.length === 0) {
++      if (event === "error") throw args[0] instanceof Error ? args[0] : new Error(String(args[0]))
++      return false
++    }
++    for (const entry of [...entries]) {
++      if (entry.once) this.#remove(event, entry.listener)
++      entry.listener.apply(this, args)
++    }
++    return true
++  }
++
++  listenerCount(event: string | symbol): number {
++    return this.#events.get(event)?.length ?? 0
++  }
++
++  listeners(event: string | symbol): Listener[] {
++    return (this.#events.get(event) ?? []).map((entry) => entry.listener)
++  }
++
++  rawListeners(event: string | symbol): Listener[] {
++    return this.listeners(event)
++  }
++
++  eventNames(): Array<string | symbol> {
++    return [...this.#events.keys()]
++  }
++
++  setMaxListeners(_count: number): this {
++    return this
++  }
++
++  getMaxListeners(): number {
++    return Infinity
++  }
++}
++
++export default { EventEmitter }
+diff --git a/packages/core/src/browser/shims/fs-promises.ts b/packages/core/src/browser/shims/fs-promises.ts
+new file mode 100644
+index 000000000..702eba9ba
+--- /dev/null
++++ b/packages/core/src/browser/shims/fs-promises.ts
+@@ -0,0 +1,147 @@
++const virtualFiles = new Map<string, Uint8Array>()
++
++function normalizePath(value: string): string {
++  return value.replaceAll("\\", "/")
++}
++
++// Absolute paths are virtual files; only URLs come from the network.
++function isFetchablePath(value: string): boolean {
++  return value.startsWith("http://") || value.startsWith("https://")
++}
++
++function toBytes(value: string | ArrayBuffer | ArrayBufferView): Uint8Array {
++  if (typeof value === "string") {
++    return new TextEncoder().encode(value)
++  }
++
++  if (value instanceof ArrayBuffer) {
++    return new Uint8Array(value)
++  }
++
++  return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
++}
++
++async function fetchBytes(path: string): Promise<Uint8Array> {
++  const response = await fetch(path)
++
++  if (!response.ok) {
++    throw new Error(`Failed to read ${path}: ${response.status} ${response.statusText}`)
++  }
++
++  return new Uint8Array(await response.arrayBuffer())
++}
++
++function getEncoding(encoding?: string | { encoding?: string | null } | null): string | undefined {
++  if (!encoding) {
++    return undefined
++  }
++
++  return typeof encoding === "string" ? encoding : (encoding.encoding ?? undefined)
++}
++
++export async function mkdir(): Promise<void> {}
++
++export async function readFile(
++  path: string | URL,
++  encoding?: string | { encoding?: string | null } | null,
++): Promise<Uint8Array | string> {
++  const normalizedPath = normalizePath(String(path))
++  const cached = virtualFiles.get(normalizedPath)
++  const bytes = cached ?? (isFetchablePath(normalizedPath) ? await fetchBytes(normalizedPath) : undefined)
++
++  if (!bytes) {
++    throw new Error(`ENOENT: no such file or directory, open '${normalizedPath}'`)
++  }
++
++  const resolvedEncoding = getEncoding(encoding)
++  if (resolvedEncoding) {
++    return new TextDecoder(resolvedEncoding).decode(bytes)
++  }
++
++  return bytes
++}
++
++export async function writeFile(path: string | URL, data: string | ArrayBuffer | ArrayBufferView): Promise<void> {
++  virtualFiles.set(normalizePath(String(path)), toBytes(data))
++}
++
++export async function rm(path: string | URL): Promise<void> {
++  const normalizedPath = normalizePath(String(path))
++
++  for (const key of virtualFiles.keys()) {
++    if (key === normalizedPath || key.startsWith(`${normalizedPath}/`)) {
++      virtualFiles.delete(key)
++    }
++  }
++}
++
++export async function readdir(path: string | URL): Promise<string[]> {
++  const normalizedPath = normalizePath(String(path)).replace(/\/+$/, "")
++  const entries = new Set<string>()
++
++  for (const key of virtualFiles.keys()) {
++    if (!key.startsWith(`${normalizedPath}/`)) {
++      continue
++    }
++
++    const relative = key.slice(normalizedPath.length + 1)
++    const segment = relative.split("/", 1)[0]
++    if (segment) {
++      entries.add(segment)
++    }
++  }
++
++  return [...entries]
++}
++
++export async function stat(path: string | URL): Promise<{
++  isDirectory(): boolean
++  isFile(): boolean
++  size: number
++}> {
++  const normalizedPath = normalizePath(String(path)).replace(/\/+$/, "")
++  const file = virtualFiles.get(normalizedPath)
++  const hasChildren = [...virtualFiles.keys()].some((key) => key.startsWith(`${normalizedPath}/`))
++
++  return {
++    isDirectory: () => hasChildren,
++    isFile: () => Boolean(file),
++    size: file?.byteLength ?? 0,
++  }
++}
++
++export async function unlink(path: string | URL): Promise<void> {
++  virtualFiles.delete(normalizePath(String(path)))
++}
++
++export async function rename(from: string | URL, to: string | URL): Promise<void> {
++  const bytes = virtualFiles.get(normalizePath(String(from)))
++  if (!bytes) throw new Error(`ENOENT: no such file or directory, rename '${String(from)}'`)
++  virtualFiles.delete(normalizePath(String(from)))
++  virtualFiles.set(normalizePath(String(to)), bytes)
++}
++
++export async function open(path: string | URL): Promise<never> {
++  throw new Error(`ENOENT: file handles are not available in the browser, open '${String(path)}'`)
++}
++
++export type FileHandle = never
++
++export async function mkdtemp(prefix: string): Promise<string> {
++  return `${normalizePath(prefix)}${crypto.randomUUID()}`
++}
++
++const fsPromises = {
++  mkdir,
++  mkdtemp,
++  open,
++  rename,
++  readFile,
++  readdir,
++  rm,
++  stat,
++  unlink,
++  writeFile,
++}
++
++export default fsPromises
+diff --git a/packages/core/src/browser/shims/fs.ts b/packages/core/src/browser/shims/fs.ts
+new file mode 100644
+index 000000000..848f94ea4
+--- /dev/null
++++ b/packages/core/src/browser/shims/fs.ts
+@@ -0,0 +1,29 @@
++function missing(path: unknown): Error {
++  return Object.assign(new Error(`ENOENT: no such file or directory, '${String(path)}'`), { code: "ENOENT" })
++}
++
++export function existsSync(): boolean {
++  return false
++}
++
++export function readFileSync(path: unknown): never {
++  throw missing(path)
++}
++
++export function statSync(path: unknown): never {
++  throw missing(path)
++}
++
++export function realpathSync(path: string): string {
++  return path
++}
++
++export function writeFileSync(): void {}
++
++export function appendFileSync(): void {}
++
++export function mkdirSync(): void {}
++
++export function rmSync(): void {}
++
++export default { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync }
+diff --git a/packages/core/src/browser/shims/index.ts b/packages/core/src/browser/shims/index.ts
+new file mode 100644
+index 000000000..59d685f59
+--- /dev/null
++++ b/packages/core/src/browser/shims/index.ts
+@@ -0,0 +1,25 @@
++// Browser replacements for the Node built-ins that core imports. Bundlers that
++// build core from source alias each specifier to the file listed here.
++const shims: Record<string, string> = {
++  buffer: "buffer.ts",
++  console: "console.ts",
++  crypto: "crypto.ts",
++  events: "events.ts",
++  fs: "fs.ts",
++  "fs/promises": "fs-promises.ts",
++  module: "module.ts",
++  os: "os.ts",
++  path: "path.ts",
++  process: "process.ts",
++  stream: "stream.ts",
++  string_decoder: "string-decoder.ts",
++  url: "url.ts",
++  util: "util.ts",
++}
++
++export function browserShimAliases(): Array<{ find: RegExp; replacement: string }> {
++  return Object.entries(shims).map(([specifier, file]) => ({
++    find: new RegExp(`^(node:)?${specifier.replace("/", "\\/")}$`),
++    replacement: new URL(`./${file}`, import.meta.url).pathname,
++  }))
++}
+diff --git a/packages/core/src/browser/shims/module.ts b/packages/core/src/browser/shims/module.ts
+new file mode 100644
+index 000000000..9943178a5
+--- /dev/null
++++ b/packages/core/src/browser/shims/module.ts
+@@ -0,0 +1,9 @@
++export function createRequire(): (specifier: string) => never {
++  return (specifier) => {
++    throw new Error(`require(${JSON.stringify(specifier)}) is not available in the browser`)
++  }
++}
++
++export const builtinModules: string[] = []
++
++export default { builtinModules, createRequire }
+diff --git a/packages/core/src/browser/shims/os.ts b/packages/core/src/browser/shims/os.ts
+new file mode 100644
+index 000000000..935a618f4
+--- /dev/null
++++ b/packages/core/src/browser/shims/os.ts
+@@ -0,0 +1,15 @@
++export function homedir(): string {
++  return "/"
++}
++
++export function tmpdir(): string {
++  return "/tmp"
++}
++
++export function platform(): string {
++  return "browser"
++}
++
++export const EOL = "\n"
++
++export default { EOL, homedir, platform, tmpdir }
+diff --git a/packages/core/src/browser/shims/path.ts b/packages/core/src/browser/shims/path.ts
+new file mode 100644
+index 000000000..3341091d2
+--- /dev/null
++++ b/packages/core/src/browser/shims/path.ts
+@@ -0,0 +1,121 @@
++function normalizeSlashes(value: string): string {
++  return value.replaceAll("\\", "/")
++}
++
++function splitSegments(value: string): string[] {
++  return normalizeSlashes(value).split("/").filter(Boolean)
++}
++
++function isUrlLike(value: string): boolean {
++  return /^[a-zA-Z]+:\/\//.test(value)
++}
++
++export function isAbsolute(value: string): boolean {
++  return value.startsWith("/") || /^[A-Za-z]:[\\/]/.test(value) || isUrlLike(value)
++}
++
++export function basename(value: string): string {
++  const normalized = normalizeSlashes(value)
++  const segments = normalized.split("/")
++  return segments[segments.length - 1] ?? ""
++}
++
++export function dirname(value: string): string {
++  const normalized = normalizeSlashes(value)
++  const segments = normalized.split("/")
++  segments.pop()
++
++  if (segments.length === 0) {
++    return "."
++  }
++
++  if (segments.length === 1 && segments[0] === "") {
++    return "/"
++  }
++
++  return segments.join("/") || "."
++}
++
++export function join(...parts: string[]): string {
++  const filtered = parts.filter(Boolean)
++  if (filtered.length === 0) {
++    return "."
++  }
++
++  const first = filtered[0]
++  const prefix = isAbsolute(first) && !isUrlLike(first) ? "/" : ""
++  return `${prefix}${filtered.flatMap(splitSegments).join("/")}` || prefix || "."
++}
++
++export function resolve(...parts: string[]): string {
++  const filtered = parts.filter(Boolean)
++  if (filtered.length === 0) {
++    return "/"
++  }
++
++  const lastAbsoluteIndex = filtered.findLastIndex((part) => isAbsolute(part))
++  const relevantParts = lastAbsoluteIndex === -1 ? filtered : filtered.slice(lastAbsoluteIndex)
++  const first = relevantParts[0] ?? ""
++
++  if (isUrlLike(first)) {
++    const [base, ...rest] = relevantParts
++    const url = new URL(base)
++    const suffix = rest.flatMap(splitSegments).join("/")
++    return suffix ? new URL(suffix, url).href : url.href
++  }
++
++  const prefix = first.startsWith("/") ? "/" : ""
++  const segments: string[] = []
++
++  for (const part of relevantParts) {
++    for (const segment of splitSegments(part)) {
++      if (segment === ".") {
++        continue
++      }
++
++      if (segment === "..") {
++        segments.pop()
++        continue
++      }
++
++      segments.push(segment)
++    }
++  }
++
++  return `${prefix}${segments.join("/")}` || prefix || "."
++}
++
++export function parse(value: string): { root: string; dir: string; base: string; ext: string; name: string } {
++  const base = basename(value)
++  const dir = dirname(value)
++  const extensionIndex = base.lastIndexOf(".")
++  const ext = extensionIndex > 0 ? base.slice(extensionIndex) : ""
++  const name = ext ? base.slice(0, -ext.length) : base
++
++  return {
++    root: isAbsolute(value) && !isUrlLike(value) ? "/" : "",
++    dir,
++    base,
++    ext,
++    name,
++  }
++}
++
++const path = {
++  basename,
++  dirname,
++  isAbsolute,
++  join,
++  parse,
++  posix: {
++    basename,
++    dirname,
++    isAbsolute,
++    join,
++    parse,
++    resolve,
++  },
++  resolve,
++}
++
++export default path
+diff --git a/packages/core/src/browser/shims/process.test.ts b/packages/core/src/browser/shims/process.test.ts
+new file mode 100644
+index 000000000..11183b873
+--- /dev/null
++++ b/packages/core/src/browser/shims/process.test.ts
+@@ -0,0 +1,9 @@
++import { expect, test } from "bun:test"
++import process from "./process"
++
++test("libraries can identify the browser without detecting a Node runtime", () => {
++  expect(process.browser).toBe(true)
++  expect(process.version).toBe("")
++  expect(process.versions.node).toBeUndefined()
++  expect(process.platform).toBe("browser")
++})
+diff --git a/packages/core/src/browser/shims/process.ts b/packages/core/src/browser/shims/process.ts
+new file mode 100644
+index 000000000..ebb1aee5f
+--- /dev/null
++++ b/packages/core/src/browser/shims/process.ts
+@@ -0,0 +1,120 @@
++import { Buffer } from "./buffer.js"
++import { EventEmitter } from "./events.js"
++
++class ProcessStream extends EventEmitter {
++  isTTY = false
++  columns = 80
++  rows = 24
++  fd = -1
++
++  write(_value: unknown, callback?: () => void): boolean {
++    callback?.()
++    return true
++  }
++
++  setRawMode(_value: boolean): this {
++    return this
++  }
++
++  resume(): this {
++    return this
++  }
++
++  pause(): this {
++    return this
++  }
++}
++
++class BrowserProcess extends EventEmitter {
++  readonly browser = true
++  readonly version = ""
++  readonly env: Record<string, string | undefined> = {}
++  readonly platform = "browser"
++  readonly arch = "wasm32"
++  readonly argv: string[] = []
++  readonly versions: Record<string, string> = {}
++  readonly pid = 0
++  readonly stdout = new ProcessStream()
++  readonly stderr = new ProcessStream()
++  readonly stdin = new ProcessStream()
++  exitCode: number | undefined
++
++  cwd(): string {
++    return "/"
++  }
++
++  nextTick(callback: (...args: any[]) => void, ...args: any[]): void {
++    queueMicrotask(() => callback(...args))
++  }
++
++  memoryUsage(): { rss: number; heapTotal: number; heapUsed: number; external: number; arrayBuffers: number } {
++    return { rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 }
++  }
++
++  hrtime = Object.assign(
++    (previous?: [number, number]): [number, number] => {
++      const now = performance.now()
++      const seconds = Math.floor(now / 1000)
++      const nanoseconds = Math.floor((now % 1000) * 1e6)
++      if (!previous) return [seconds, nanoseconds]
++      return [seconds - previous[0], nanoseconds - previous[1]]
++    },
++    { bigint: (): bigint => BigInt(Math.round(performance.now() * 1e6)) },
++  )
++
++  exit(code?: number): never {
++    this.exitCode = code
++    throw new Error(`process.exit(${code ?? 0}) is not supported in the browser`)
++  }
++
++  kill(): boolean {
++    return false
++  }
++}
++
++const browserProcess = new BrowserProcess()
++
++// setImmediate runs callbacks as macrotasks, after pending I/O and microtasks.
++function createImmediateQueue() {
++  const callbacks = new Map<number, () => void>()
++  const channel = new MessageChannel()
++  let nextId = 1
++  channel.port1.onmessage = (event: MessageEvent<number>) => {
++    const callback = callbacks.get(event.data)
++    callbacks.delete(event.data)
++    callback?.()
++  }
++  return {
++    setImmediate(callback: (...args: any[]) => void, ...args: any[]): number {
++      const id = nextId++
++      callbacks.set(id, () => callback(...args))
++      channel.port2.postMessage(id)
++      return id
++    },
++    clearImmediate(id: number): void {
++      callbacks.delete(id)
++    },
++  }
++}
++
++function defineGlobal(name: string, value: unknown): void {
++  if (typeof (globalThis as Record<string, unknown>)[name] === "undefined") {
++    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
++  }
++}
++
++// Core reads `global`, `process`, `Buffer` and `setImmediate` as globals; install them when the page has none.
++export function installNodeGlobals(): void {
++  defineGlobal("global", globalThis)
++  defineGlobal("process", browserProcess)
++  defineGlobal("Buffer", Buffer)
++  if (typeof (globalThis as Record<string, unknown>).setImmediate === "undefined") {
++    const queue = createImmediateQueue()
++    defineGlobal("setImmediate", queue.setImmediate)
++    defineGlobal("clearImmediate", queue.clearImmediate)
++  }
++}
++
++export const env = browserProcess.env
++export const nextTick = browserProcess.nextTick.bind(browserProcess)
++export default browserProcess
+diff --git a/packages/core/src/browser/shims/stream.ts b/packages/core/src/browser/shims/stream.ts
+new file mode 100644
+index 000000000..48c85a3bd
+--- /dev/null
++++ b/packages/core/src/browser/shims/stream.ts
+@@ -0,0 +1,135 @@
++import { EventEmitter } from "./events.js"
++
++type Callback = (error?: Error | null) => void
++type WriteFn = (chunk: any, encoding: string, callback: Callback) => void
++
++// Synchronous streams for browser hosts. Writes complete before write() returns,
++// so these never buffer or need drain.
++export class Stream extends EventEmitter {
++  destroyed = false
++
++  destroy(error?: Error): this {
++    if (this.destroyed) return this
++    this.destroyed = true
++    if (error) this.emit("error", error)
++    this.emit("close")
++    return this
++  }
++}
++
++export interface WritableOptions {
++  decodeStrings?: boolean
++  write?: WriteFn
++}
++
++export class Writable extends Stream {
++  writable = true
++  writableEnded = false
++  writableFinished = false
++  readonly writableNeedDrain = false
++  readonly writableLength = 0
++  readonly writableCorked = 0
++  errored: Error | null = null
++  private readonly writeImpl?: WriteFn
++
++  constructor(options: WritableOptions = {}) {
++    super()
++    this.writeImpl = options.write
++  }
++
++  _write(chunk: any, encoding: string, callback: Callback): void {
++    if (this.writeImpl) this.writeImpl.call(this, chunk, encoding, callback)
++    else callback()
++  }
++
++  write(chunk: any, encoding?: string | Callback, callback?: Callback): boolean {
++    if (typeof encoding === "function") {
++      callback = encoding
++      encoding = undefined
++    }
++    if (!this.writable) {
++      const error = new Error("write after end")
++      callback?.(error)
++      return false
++    }
++    this._write(chunk, encoding ?? "utf8", (error) => {
++      if (error) {
++        this.errored = error
++        this.emit("error", error)
++      }
++      callback?.(error)
++    })
++    return true
++  }
++
++  cork(): void {}
++
++  uncork(): void {}
++
++  end(chunk?: any, encoding?: string | Callback, callback?: Callback): this {
++    if (typeof chunk === "function") callback = chunk
++    else if (chunk !== undefined && chunk !== null) this.write(chunk, encoding as string)
++    if (typeof encoding === "function") callback = encoding
++    this.writable = false
++    this.writableEnded = true
++    this.writableFinished = true
++    this.emit("finish")
++    callback?.()
++    return this
++  }
++
++  override destroy(error?: Error): this {
++    this.writable = false
++    return super.destroy(error)
++  }
++}
++
++export class Readable extends Stream {
++  readable = true
++  private readonly queue: any[] = []
++  private flowing = false
++
++  get readableLength(): number {
++    return this.queue.reduce((total, chunk) => total + (chunk?.length ?? 0), 0)
++  }
++
++  _read(_size?: number): void {}
++
++  push(chunk: any): boolean {
++    if (chunk === null) {
++      this.readable = false
++      this.emit("end")
++      return false
++    }
++    if (this.flowing) this.emit("data", chunk)
++    else this.queue.push(chunk)
++    return true
++  }
++
++  read(_size?: number): any {
++    return this.queue.length > 0 ? this.queue.shift() : null
++  }
++
++  resume(): this {
++    this.flowing = true
++    while (this.flowing && this.queue.length > 0) this.emit("data", this.queue.shift())
++    return this
++  }
++
++  pause(): this {
++    this.flowing = false
++    return this
++  }
++
++  isPaused(): boolean {
++    return !this.flowing
++  }
++
++  setEncoding(_encoding: string): this {
++    return this
++  }
++}
++
++export class PassThrough extends Writable {}
++
++export default { PassThrough, Readable, Stream, Writable }
+diff --git a/packages/core/src/browser/shims/string-decoder.test.ts b/packages/core/src/browser/shims/string-decoder.test.ts
+new file mode 100644
+index 000000000..f75675a01
+--- /dev/null
++++ b/packages/core/src/browser/shims/string-decoder.test.ts
+@@ -0,0 +1,21 @@
++import { expect, test } from "bun:test"
++import { StringDecoder as NodeDecoder } from "node:string_decoder"
++import { StringDecoder } from "./string-decoder"
++
++test("stdout decoding matches Node when Unicode characters cross every byte boundary", () => {
++  const bytes = new TextEncoder().encode("\uFEFF┌ Hello 🌍 漢字 é ┐")
++  for (let split = 0; split <= bytes.length; split++) {
++    const actual = new StringDecoder("utf8")
++    const expected = new NodeDecoder("utf8")
++    expect(actual.write(bytes.subarray(0, split))).toBe(expected.write(bytes.subarray(0, split)))
++    expect(actual.end(bytes.subarray(split))).toBe(expected.end(bytes.subarray(split)))
++  }
++})
++
++test("flushes incomplete bytes and can decode another stream afterward", () => {
++  const actual = new StringDecoder()
++  const expected = new NodeDecoder()
++  expect(actual.write(new Uint8Array([0xf0, 0x9f]))).toBe(expected.write(Buffer.from([0xf0, 0x9f])))
++  expect(actual.end()).toBe(expected.end())
++  expect(actual.end(new Uint8Array([65]))).toBe(expected.end(Buffer.from([65])))
++})
+diff --git a/packages/core/src/browser/shims/string-decoder.ts b/packages/core/src/browser/shims/string-decoder.ts
+new file mode 100644
+index 000000000..e3f3d4b01
+--- /dev/null
++++ b/packages/core/src/browser/shims/string-decoder.ts
+@@ -0,0 +1,23 @@
++// Renderer stdout can split a UTF-8 character between writes. TextDecoder's
++// streaming mode preserves those bytes until the next write or explicit end.
++export class StringDecoder {
++  private readonly decoder: TextDecoder
++
++  constructor(encoding = "utf8") {
++    const normalized = encoding.toLowerCase().replace(/[-_]/g, "")
++    if (normalized !== "utf8" && normalized !== "utf16le" && normalized !== "ucs2") {
++      throw new RangeError(`Unsupported browser StringDecoder encoding: ${encoding}`)
++    }
++    this.decoder = new TextDecoder(normalized === "utf8" ? "utf-8" : "utf-16le", { ignoreBOM: true })
++  }
++
++  write(bytes: Uint8Array): string {
++    return this.decoder.decode(bytes, { stream: true })
++  }
++
++  end(bytes?: Uint8Array): string {
++    return (bytes ? this.write(bytes) : "") + this.decoder.decode()
++  }
++}
++
++export default { StringDecoder }
+diff --git a/packages/core/src/browser/shims/url.ts b/packages/core/src/browser/shims/url.ts
+new file mode 100644
+index 000000000..617e6c2d2
+--- /dev/null
++++ b/packages/core/src/browser/shims/url.ts
+@@ -0,0 +1,13 @@
++export function fileURLToPath(value: string | URL): string {
++  const url = value instanceof URL ? value : new URL(value)
++  return url.protocol === "file:" ? decodeURIComponent(url.pathname) : url.href
++}
++
++export function pathToFileURL(path: string): URL {
++  return new URL(`file://${encodeURI(path)}`)
++}
++
++const { URL: BrowserURL, URLSearchParams } = globalThis
++export { BrowserURL as URL, URLSearchParams }
++
++export default { URL: BrowserURL, URLSearchParams, fileURLToPath, pathToFileURL }
+diff --git a/packages/core/src/browser/shims/util.ts b/packages/core/src/browser/shims/util.ts
+new file mode 100644
+index 000000000..13ebf32dc
+--- /dev/null
++++ b/packages/core/src/browser/shims/util.ts
+@@ -0,0 +1,19 @@
++export function inspect(value: unknown): string {
++  if (typeof value === "string") return value
++  if (value instanceof Error) return value.stack ?? value.message
++  try {
++    return JSON.stringify(value)
++  } catch {
++    return String(value)
++  }
++}
++
++export function format(...args: unknown[]): string {
++  return args.map(inspect).join(" ")
++}
++
++export function parseArgs(): { values: Record<string, unknown>; positionals: string[] } {
++  return { values: {}, positionals: [] }
++}
++
++export default { format, inspect, parseArgs }
+diff --git a/packages/core/src/browser/wasm-test-preload.ts b/packages/core/src/browser/wasm-test-preload.ts
+new file mode 100644
+index 000000000..1732b29be
+--- /dev/null
++++ b/packages/core/src/browser/wasm-test-preload.ts
+@@ -0,0 +1,7 @@
++import { readFileSync } from "node:fs"
++import { fileURLToPath } from "node:url"
++import { installOpenTUIWasm } from "./wasm.js"
++
++// Runs the core test suite against the wasm build: bun test --preload ./src/browser/wasm-test-preload.ts
++const wasmPath = fileURLToPath(new URL("../../../native/lib/wasm32-wasi/opentui.wasm", import.meta.url))
++await installOpenTUIWasm({ source: readFileSync(wasmPath), onWrite: (_fd, bytes) => process.stderr.write(bytes) })
+diff --git a/packages/core/src/browser/wasm.ts b/packages/core/src/browser/wasm.ts
+new file mode 100644
+index 000000000..894b0a020
+--- /dev/null
++++ b/packages/core/src/browser/wasm.ts
+@@ -0,0 +1,118 @@
++import { WASM_FFI_GLOBAL_KEY, type WasmFfiHost } from "../platform/ffi-wasm.js"
++
++export interface OpenTUIWasmOptions {
++  // The compiled opentui.wasm, as a URL, a fetch Response, raw bytes, or a compiled module.
++  source: string | URL | Response | BufferSource | WebAssembly.Module
++  // Receives bytes native code writes to stdout/stderr through WASI.
++  onWrite?: (fd: number, bytes: Uint8Array) => void
++}
++
++const WASI_ESUCCESS = 0
++const WASI_EBADF = 8
++const WASI_ENOSYS = 52
++const WASI_FILETYPE_CHARACTER_DEVICE = 2
++const MA_ERROR = -1
++
++class WasiExit extends Error {
++  constructor(readonly code: number) {
++    super(`OpenTUI wasm exited with code ${code}`)
++  }
++}
++
++async function compile(source: OpenTUIWasmOptions["source"]): Promise<WebAssembly.Module> {
++  if (source instanceof WebAssembly.Module) return source
++  const response = typeof source === "string" || source instanceof URL ? await fetch(source) : source
++  if (response instanceof Response) {
++    if (!response.ok) throw new Error(`Failed to load OpenTUI wasm: ${response.status} ${response.statusText}`)
++    return WebAssembly.compile(await response.arrayBuffer())
++  }
++  return WebAssembly.compile(response)
++}
++
++function createImports(module: WebAssembly.Module, getMemory: () => WebAssembly.Memory, options: OpenTUIWasmOptions) {
++  const view = () => new DataView(getMemory().buffer)
++  const origin = Date.now() - performance.now()
++
++  const wasi: Record<string, (...args: any[]) => number | void> = {
++    clock_res_get(_id: number, out: number) {
++      view().setBigUint64(out, 1000n, true)
++      return WASI_ESUCCESS
++    },
++    clock_time_get(id: number, _precision: bigint, out: number) {
++      const ms = id === 0 ? origin + performance.now() : performance.now()
++      view().setBigUint64(out, BigInt(Math.round(ms * 1_000_000)), true)
++      return WASI_ESUCCESS
++    },
++    random_get(pointer: number, length: number) {
++      const bytes = new Uint8Array(getMemory().buffer, pointer, length)
++      for (let offset = 0; offset < length; offset += 65536) {
++        crypto.getRandomValues(bytes.subarray(offset, offset + 65536))
++      }
++      return WASI_ESUCCESS
++    },
++    fd_write(fd: number, iovs: number, iovsLength: number, written: number) {
++      if (fd !== 1 && fd !== 2) return WASI_EBADF
++      const data = view()
++      let total = 0
++      for (let index = 0; index < iovsLength; index++) {
++        const pointer = data.getUint32(iovs + index * 8, true)
++        const length = data.getUint32(iovs + index * 8 + 4, true)
++        if (length > 0) options.onWrite?.(fd, new Uint8Array(getMemory().buffer, pointer, length).slice())
++        total += length
++      }
++      data.setUint32(written, total, true)
++      return WASI_ESUCCESS
++    },
++    fd_fdstat_get(fd: number, out: number) {
++      if (fd > 2) return WASI_EBADF
++      const data = view()
++      data.setUint8(out, WASI_FILETYPE_CHARACTER_DEVICE)
++      data.setUint16(out + 2, 0, true)
++      data.setBigUint64(out + 8, 0n, true)
++      data.setBigUint64(out + 16, 0n, true)
++      return WASI_ESUCCESS
++    },
++    fd_prestat_get() {
++      return WASI_EBADF
++    },
++    fd_close() {
++      return WASI_ESUCCESS
++    },
++    proc_exit(code: number) {
++      throw new WasiExit(code)
++    },
++  }
++
++  const imports: Record<string, Record<string, (...args: any[]) => number | void>> = {}
++  for (const entry of WebAssembly.Module.imports(module)) {
++    if (entry.kind !== "function") continue
++    const namespace = (imports[entry.module] ??= {})
++    if (entry.module === "wasi_snapshot_preview1") {
++      namespace[entry.name] = wasi[entry.name] ?? (() => WASI_ENOSYS)
++    } else {
++      // Audio device I/O is compiled out of the wasm build; miniaudio calls fail.
++      namespace[entry.name] = () => MA_ERROR
++    }
++  }
++  return imports
++}
++
++export async function instantiateOpenTUIWasm(options: OpenTUIWasmOptions): Promise<WasmFfiHost> {
++  const module = await compile(options.source)
++  let memory: WebAssembly.Memory | undefined
++  const imports = createImports(module, () => memory!, options)
++  const instance = await WebAssembly.instantiate(module, imports)
++  memory = instance.exports.memory as WebAssembly.Memory
++  const initialize = instance.exports._initialize as (() => void) | undefined
++  initialize?.()
++  return { instance }
++}
++
++// Must run before any module that imports the native bindings is evaluated.
++export async function installOpenTUIWasm(options: OpenTUIWasmOptions): Promise<WasmFfiHost> {
++  const existing = (globalThis as Record<string, unknown>)[WASM_FFI_GLOBAL_KEY] as WasmFfiHost | undefined
++  if (existing) return existing
++  const host = await instantiateOpenTUIWasm(options)
++  Object.defineProperty(globalThis, WASM_FFI_GLOBAL_KEY, { value: host, configurable: true })
++  return host
++}
+diff --git a/packages/core/src/lib/buffer-access.ts b/packages/core/src/lib/buffer-access.ts
+index 601345389..498e844ca 100644
+--- a/packages/core/src/lib/buffer-access.ts
++++ b/packages/core/src/lib/buffer-access.ts
+@@ -1,5 +1,5 @@
+ import type { BufferAccess } from "../buffer.js"
+-import { toArrayBuffer } from "../platform/ffi.js"
++import { nativeArray } from "../platform/ffi.js"
+ import type { NativeContextBufferLease, NativeContextHandle, RenderLib } from "../zig.js"
+ 
+ type BufferSnapshot = Omit<NativeContextBufferLease, "handle">
+@@ -39,25 +39,28 @@ export function withLazyBufferAccess<T>(
+     const guard = () => {
+       if (!active) throw new Error("Buffer access scope has ended")
+     }
++    // wasm views detach when linear memory grows; recreate them rather than return an empty view.
++    const live = <T extends ArrayBufferView>(view: T | undefined) => (view && view.byteLength > 0 ? view : undefined)
+     cells = {
+       width: value.width,
+       height: value.height,
+       generation: value.generation,
+       get char() {
+         guard()
+-        return (char ??= new Uint32Array(toArrayBuffer(value.char, 0, value.width * value.height * 4)))
++        return (char = live(char) ?? nativeArray(Uint32Array, value.char, value.width * value.height * 4))
+       },
+       get fg() {
+         guard()
+-        return (fg ??= new Uint16Array(toArrayBuffer(value.fg, 0, value.width * value.height * 8)))
++        return (fg = live(fg) ?? nativeArray(Uint16Array, value.fg, value.width * value.height * 8))
+       },
+       get bg() {
+         guard()
+-        return (bg ??= new Uint16Array(toArrayBuffer(value.bg, 0, value.width * value.height * 8)))
++        return (bg = live(bg) ?? nativeArray(Uint16Array, value.bg, value.width * value.height * 8))
+       },
+       get attributes() {
+         guard()
+-        return (attributes ??= new Uint32Array(toArrayBuffer(value.attributes, 0, value.width * value.height * 4)))
++        return (attributes =
++          live(attributes) ?? nativeArray(Uint32Array, value.attributes, value.width * value.height * 4))
+       },
+     }
+     return cells
+diff --git a/packages/core/src/lib/tree-sitter/client.ts b/packages/core/src/lib/tree-sitter/client.ts
+index e63a0eb02..e0197888f 100644
+--- a/packages/core/src/lib/tree-sitter/client.ts
++++ b/packages/core/src/lib/tree-sitter/client.ts
+@@ -201,7 +201,8 @@ export class TreeSitterClient extends EventEmitter<TreeSitterClientEvents> {
+ 
+     let workerPath = resolveDefaultTreeSitterWorkerPath(new URL("./parser.worker.js", import.meta.url))
+ 
+-    if (!process.env.OTUI_ASSET_ROOT && !existsSync(workerPath)) {
++    // Source checkouts have no built worker. Browser hosts serve the worker by URL.
++    if (!process.env.OTUI_ASSET_ROOT && !isUrl(workerPath) && !existsSync(workerPath)) {
+       workerPath = new URL("./parser.worker.ts", import.meta.url).href
+     }
+ 
+diff --git a/packages/core/src/lib/tree-sitter/parser.worker.ts b/packages/core/src/lib/tree-sitter/parser.worker.ts
+index 82acef05b..df0212163 100644
+--- a/packages/core/src/lib/tree-sitter/parser.worker.ts
++++ b/packages/core/src/lib/tree-sitter/parser.worker.ts
+@@ -241,7 +241,8 @@ class ParserWorker {
+     const normalizedPath = result.filePath.replaceAll("\\", "/")
+ 
+     try {
+-      const language = await Language.load(normalizedPath)
++      // Load from the bytes when we have them: browser workers have no filesystem to load the path from.
++      const language = await Language.load(result.content ?? normalizedPath)
+       return language
+     } catch (error) {
+       console.error(`Error loading language from ${normalizedPath}:`, error)
+diff --git a/packages/core/src/native-handle.test.ts b/packages/core/src/native-handle.test.ts
+index 9b8b9a4ab..40aa7c8aa 100644
+--- a/packages/core/src/native-handle.test.ts
++++ b/packages/core/src/native-handle.test.ts
+@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
+ import { fileURLToPath } from "node:url"
+ import { OptimizedBuffer, ResourceContext } from "./buffer.js"
+ import { RGBA } from "./lib/RGBA.js"
+-import { ptr } from "./platform/ffi.js"
++import { ptr, usesWasmFFI } from "./platform/ffi.js"
+ import { TextBuffer } from "./text-buffer.js"
+ import { TextBufferView } from "./text-buffer-view.js"
+ import { EditBuffer } from "./edit-buffer.js"
+@@ -271,7 +271,8 @@ describe("native handles", () => {
+     }
+   })
+ 
+-  test.each([
++  // wasm builds have no audio device.
++  test.skipIf(usesWasmFFI).each([
+     [
+       "a live Context",
+       "ContextBusy",
+@@ -423,7 +424,8 @@ describe("context diagnostics", () => {
+ })
+ 
+ describe("FFI input views", () => {
+-  test.each([
++  // wasm cannot address JS memory, so callers must pass views.
++  test.skipIf(usesWasmFFI).each([
+     ["packed", (target: OptimizedBuffer, data: Uint8Array | number) => target.drawPackedBuffer(data, 48, 0, 0, 1, 1)],
+     [
+       "supersample",
+diff --git a/packages/core/src/platform/ffi-wasm.test.ts b/packages/core/src/platform/ffi-wasm.test.ts
+new file mode 100644
+index 000000000..e8e7aea48
+--- /dev/null
++++ b/packages/core/src/platform/ffi-wasm.test.ts
+@@ -0,0 +1,62 @@
++import { describe, expect, test } from "bun:test"
++import { existsSync, readFileSync } from "node:fs"
++import { fileURLToPath } from "node:url"
++import { instantiateOpenTUIWasm } from "../browser/wasm.js"
++import { WASM_CALLBACK_SLOTS_EXHAUSTED, WASM_PTR_VALUE, createWasmBackend } from "./ffi-wasm.js"
++
++const wasmPath = fileURLToPath(new URL("../../../native/lib/wasm32-wasi/opentui.wasm", import.meta.url))
++
++describe.skipIf(!existsSync(wasmPath))("wasm FFI backend", () => {
++  const load = async () => createWasmBackend(await instantiateOpenTUIWasm({ source: readFileSync(wasmPath) }))
++
++  test("copies view arguments into linear memory and back after the call", async () => {
++    const backend = await load()
++    const library = backend.dlopen("opentui.wasm", { getBuildOptions: { args: ["ptr"], returns: "void" } })
++    const options = new Uint8Array([0xff, 0xff])
++    library.symbols.getBuildOptions(options)
++    expect([...options]).toEqual([0, 0])
++  })
++
++  test("returns 64-bit integers as bigint", async () => {
++    const backend = await load()
++    const library = backend.dlopen("opentui.wasm", { getArenaAllocatedBytes: { args: [], returns: "u64" } })
++    expect(typeof library.symbols.getArenaAllocatedBytes()).toBe("bigint")
++  })
++
++  test("installs callbacks in reserved function table slots", async () => {
++    const host = await instantiateOpenTUIWasm({ source: readFileSync(wasmPath) })
++    const library = createWasmBackend(host).dlopen("opentui.wasm", {})
++    const calls: unknown[][] = []
++    const callback = library.createCallback((...args: unknown[]) => calls.push(args), {
++      args: ["u64", "u32", "f32", "ptr"],
++      returns: "void",
++    })
++    const table = host.instance.exports.__indirect_function_table as WebAssembly.Table
++    table.get(callback.ptr!)(5n, -1, 1.5, 64)
++    expect(calls).toEqual([[5n, 0xffff_ffff, 1.5, 64]])
++    callback.close()
++    expect(callback.ptr).toBeNull()
++  })
++
++  test("reuses closed callback slots and reports exhaustion", async () => {
++    const backend = await load()
++    const library = backend.dlopen("opentui.wasm", {})
++    const definition = { args: [], returns: "void" }
++    const first = library.createCallback(() => {}, definition)
++    const slot = first.ptr
++    first.close()
++    const reused = library.createCallback(() => {}, definition)
++    expect(reused.ptr).toBe(slot)
++    const open = [reused]
++    expect(() => {
++      for (;;) open.push(library.createCallback(() => {}, definition))
++    }).toThrow(WASM_CALLBACK_SLOTS_EXHAUSTED)
++    for (const callback of open) callback.close()
++  })
++
++  test("ptr() only accepts views of wasm memory", async () => {
++    const backend = await load()
++    expect(() => backend.ptr(new Uint8Array(4))).toThrow(WASM_PTR_VALUE)
++    expect(backend.ptr(new Uint8Array(backend.memory.buffer, 64, 4))).toBe(64)
++  })
++})
+diff --git a/packages/core/src/platform/ffi-wasm.ts b/packages/core/src/platform/ffi-wasm.ts
+new file mode 100644
+index 000000000..4e493ee30
+--- /dev/null
++++ b/packages/core/src/platform/ffi-wasm.ts
+@@ -0,0 +1,359 @@
++// WebAssembly backend for the FFI surface in ffi.ts. Native code runs in a
++// wasm32 instance, so JS views cannot be passed by address. Views are copied
++// into linear memory for the duration of a call and copied back afterwards;
++// every pointer policy in the native ABI borrows views only for the call.
++
++export const WASM_FFI_GLOBAL_KEY = "__OPENTUI_WASM_FFI__"
++
++export interface WasmFfiHost {
++  instance: WebAssembly.Instance
++}
++
++interface WasmExports {
++  memory: WebAssembly.Memory
++  __indirect_function_table: WebAssembly.Table
++  ot_wasm_alloc(len: number): number
++  ot_wasm_free(ptr: number, len: number): void
++  ot_wasm_callback_slots(out: number, capacity: number): number
++  [name: string]: unknown
++}
++
++interface WasmFunctionDefinition {
++  readonly args?: readonly string[]
++  readonly returns?: string
++}
++
++interface WasmCallbackInstance {
++  readonly ptr: number | null
++  readonly threadsafe: boolean
++  close(): void
++}
++
++export interface WasmFfiBackend {
++  dlopen(
++    path: string | URL,
++    symbols: Record<string, WasmFunctionDefinition>,
++  ): {
++    symbols: Record<string, (...args: any[]) => any>
++    createCallback(callback: (...args: any[]) => any, definition: WasmFunctionDefinition): WasmCallbackInstance
++    close(): void
++  }
++  ptr(value: ArrayBufferLike | ArrayBufferView): number
++  suffix: string
++  toArrayBuffer(pointer: number, offset: number | undefined, length: number): ArrayBuffer
++  memory: WebAssembly.Memory
++}
++
++export const WASM_PTR_VALUE = "wasm ptr() only supports views of the OpenTUI wasm memory"
++export const WASM_SCRATCH_EXHAUSTED = "OpenTUI wasm scratch allocation failed"
++export const WASM_CALLBACK_SLOTS_EXHAUSTED = "OpenTUI wasm callback slots are exhausted"
++
++const KIND_NUMBER = 0
++const KIND_U32 = 1
++const KIND_BIGINT = 2
++const KIND_U64 = 3
++const KIND_BOOL = 4
++const KIND_POINTER = 5
++const KIND_VOID = 6
++
++function toKind(type: string | undefined): number {
++  switch (type) {
++    case undefined:
++    case "void":
++      return KIND_VOID
++    case "u32":
++    case "uint32_t":
++      return KIND_U32
++    case "i64":
++    case "int64_t":
++      return KIND_BIGINT
++    case "u64":
++    case "uint64_t":
++      return KIND_U64
++    case "bool":
++      return KIND_BOOL
++    case "ptr":
++    case "pointer":
++    case "buffer":
++    case "cstring":
++    case "function":
++    case "callback":
++      return KIND_POINTER
++    case "napi_env":
++    case "napi_value":
++      throw new Error(`Unsupported FFIType for wasm: ${type}`)
++    default:
++      return KIND_NUMBER
++  }
++}
++
++function toValType(type: string | undefined): number | null {
++  switch (toKind(type)) {
++    case KIND_VOID:
++      return null
++    case KIND_BIGINT:
++    case KIND_U64:
++      return 0x7e
++    default:
++      if (type === "f32" || type === "float") return 0x7d
++      if (type === "f64" || type === "double") return 0x7c
++      return 0x7f
++  }
++}
++
++const SCRATCH_INITIAL_BYTES = 64 * 1024
++const SCRATCH_ALIGN = 16
++
++interface PendingCopy {
++  view: Uint8Array
++  address: number
++}
++
++export function createWasmBackend(host: WasmFfiHost): WasmFfiBackend {
++  const exports = host.instance.exports as unknown as WasmExports
++  const memory = exports.memory
++  const table = exports.__indirect_function_table
++
++  let scratchBase = 0
++  let scratchSize = 0
++  let scratchTop = 0
++  const oversized: Array<{ address: number; length: number }> = []
++  const copies: PendingCopy[] = []
++
++  function ensureScratch(): void {
++    if (scratchSize > 0) return
++    scratchBase = exports.ot_wasm_alloc(SCRATCH_INITIAL_BYTES)
++    if (!scratchBase) throw new Error(WASM_SCRATCH_EXHAUSTED)
++    scratchSize = SCRATCH_INITIAL_BYTES
++  }
++
++  function allocScratch(length: number): number {
++    ensureScratch()
++    const start = (scratchTop + SCRATCH_ALIGN - 1) & ~(SCRATCH_ALIGN - 1)
++    if (start + length <= scratchSize) {
++      scratchTop = start + length
++      return scratchBase + start
++    }
++    const address = exports.ot_wasm_alloc(length)
++    if (!address) throw new Error(WASM_SCRATCH_EXHAUSTED)
++    oversized.push({ address, length })
++    return address
++  }
++
++  function toBytes(value: ArrayBufferLike | ArrayBufferView): Uint8Array {
++    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
++    return new Uint8Array(value)
++  }
++
++  function toAddress(value: unknown): number {
++    if (value == null) return 0
++    if (typeof value === "number") return value
++    if (typeof value === "bigint") return Number(value)
++    if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || value instanceof SharedArrayBuffer) {
++      const bytes = toBytes(value as ArrayBufferView)
++      if (bytes.buffer === memory.buffer) return bytes.byteOffset
++      if (bytes.byteLength === 0) return 0
++      const address = allocScratch(bytes.byteLength)
++      new Uint8Array(memory.buffer, address, bytes.byteLength).set(bytes)
++      copies.push({ view: bytes, address })
++      return address
++    }
++    if (typeof value === "object" && value !== null && "ptr" in value) return toAddress((value as { ptr: unknown }).ptr)
++    throw new TypeError("wasm FFI pointer arguments must be a pointer, ArrayBuffer, or ArrayBufferView")
++  }
++
++  function toArgument(value: unknown, kind: number): unknown {
++    switch (kind) {
++      case KIND_POINTER:
++        return toAddress(value)
++      case KIND_BIGINT:
++      case KIND_U64:
++        return typeof value === "bigint" ? value : BigInt(Math.trunc(Number(value ?? 0)))
++      case KIND_BOOL:
++        return value ? 1 : 0
++      default:
++        return value
++    }
++  }
++
++  function fromResult(value: unknown, kind: number): unknown {
++    switch (kind) {
++      case KIND_U32:
++        return (value as number) >>> 0
++      case KIND_U64:
++        return BigInt.asUintN(64, value as bigint)
++      case KIND_BOOL:
++        return value !== 0
++      case KIND_POINTER:
++        return (value as number) >>> 0 || null
++      case KIND_VOID:
++        return undefined
++      default:
++        return value
++    }
++  }
++
++  function wrapSymbol(name: string, definition: WasmFunctionDefinition): (...args: any[]) => any {
++    const fn = exports[name]
++    if (typeof fn !== "function") throw new Error(`OpenTUI wasm module does not export ${name}`)
++    const kinds = (definition.args ?? []).map(toKind)
++    const resultKind = toKind(definition.returns)
++    const native = fn as (...args: unknown[]) => unknown
++
++    return (...args: unknown[]) => {
++      const savedTop = scratchTop
++      const savedCopies = copies.length
++      const savedOversized = oversized.length
++      try {
++        const converted = new Array(kinds.length)
++        for (let index = 0; index < kinds.length; index++) {
++          converted[index] = toArgument(args[index], kinds[index]!)
++        }
++        return fromResult(native(...converted), resultKind)
++      } finally {
++        if (copies.length > savedCopies) {
++          const source = memory.buffer
++          for (let index = savedCopies; index < copies.length; index++) {
++            const copy = copies[index]!
++            copy.view.set(new Uint8Array(source, copy.address, copy.view.byteLength))
++          }
++          copies.length = savedCopies
++        }
++        while (oversized.length > savedOversized) {
++          const block = oversized.pop()!
++          exports.ot_wasm_free(block.address, block.length)
++        }
++        scratchTop = savedTop
++      }
++    }
++  }
++
++  const trampolineModules = new Map<string, WebAssembly.Module>()
++
++  function trampolineModule(definition: WasmFunctionDefinition): WebAssembly.Module {
++    const params = (definition.args ?? []).map((type) => toValType(type) ?? 0x7f)
++    const result = toValType(definition.returns)
++    const key = `${params.join(",")}:${result ?? ""}`
++    let module = trampolineModules.get(key)
++    if (!module) {
++      module = new WebAssembly.Module(encodeTrampoline(params, result))
++      trampolineModules.set(key, module)
++    }
++    return module
++  }
++
++  let freeSlots: number[] | null = null
++
++  // The native module reserves table slots for callbacks because its table cannot grow.
++  function takeSlot(): number {
++    if (!freeSlots) {
++      const capacity = 256
++      const address = exports.ot_wasm_alloc(capacity * 4)
++      if (!address) throw new Error(WASM_SCRATCH_EXHAUSTED)
++      const count = exports.ot_wasm_callback_slots(address, capacity)
++      freeSlots = Array.from(new Uint32Array(memory.buffer, address, count)).reverse()
++      exports.ot_wasm_free(address, capacity * 4)
++    }
++    const slot = freeSlots.pop()
++    if (slot === undefined) throw new Error(WASM_CALLBACK_SLOTS_EXHAUSTED)
++    return slot
++  }
++
++  function createCallback(callback: (...args: any[]) => any, definition: WasmFunctionDefinition): WasmCallbackInstance {
++    const kinds = (definition.args ?? []).map(toKind)
++    const resultKind = toKind(definition.returns)
++    const adapted = (...args: unknown[]) => {
++      for (let index = 0; index < kinds.length; index++) {
++        const kind = kinds[index]!
++        if (kind === KIND_POINTER) args[index] = (args[index] as number) >>> 0
++        else if (kind === KIND_U32) args[index] = (args[index] as number) >>> 0
++        else if (kind === KIND_U64) args[index] = BigInt.asUintN(64, args[index] as bigint)
++        else if (kind === KIND_BOOL) args[index] = args[index] !== 0
++      }
++      const value = callback(...args)
++      if (resultKind === KIND_VOID) return undefined
++      return toArgument(value, resultKind)
++    }
++    const instance = new WebAssembly.Instance(trampolineModule(definition), { e: { f: adapted } })
++    const slot = takeSlot()
++    table.set(slot, instance.exports.f as Function)
++    let ptr: number | null = slot
++    return {
++      get ptr() {
++        return ptr
++      },
++      threadsafe: false,
++      close() {
++        if (ptr === null) return
++        freeSlots!.push(ptr)
++        ptr = null
++      },
++    }
++  }
++
++  return {
++    dlopen(_path, symbols) {
++      const wrapped: Record<string, (...args: any[]) => any> = {}
++      for (const [name, definition] of Object.entries(symbols)) {
++        wrapped[name] = wrapSymbol(name, definition)
++      }
++      return {
++        symbols: wrapped,
++        createCallback,
++        close() {},
++      }
++    },
++    ptr(value) {
++      const bytes = toBytes(value)
++      if (bytes.buffer !== memory.buffer) throw new TypeError(WASM_PTR_VALUE)
++      return bytes.byteOffset
++    },
++    suffix: "wasm",
++    toArrayBuffer(pointer, offset, length) {
++      const start = Number(pointer) + (offset ?? 0)
++      return memory.buffer.slice(start, start + length) as ArrayBuffer
++    },
++    memory,
++  }
++}
++
++function uleb(value: number): number[] {
++  const bytes: number[] = []
++  do {
++    let byte = value & 0x7f
++    value >>>= 7
++    if (value !== 0) byte |= 0x80
++    bytes.push(byte)
++  } while (value !== 0)
++  return bytes
++}
++
++function section(id: number, body: number[]): number[] {
++  return [id, ...uleb(body.length), ...body]
++}
++
++function name(text: string): number[] {
++  const bytes = [...new TextEncoder().encode(text)]
++  return [...uleb(bytes.length), ...bytes]
++}
++
++// A module that imports a JS function with the given signature and re-exports
++// it, so the export can be stored in the native module's function table.
++function encodeTrampoline(params: number[], result: number | null): Uint8Array<ArrayBuffer> {
++  const type = [0x01, 0x60, ...uleb(params.length), ...params, ...(result === null ? [0x00] : [0x01, result])]
++  const imports = [0x01, ...name("e"), ...name("f"), 0x00, 0x00]
++  const exports = [0x01, ...name("f"), 0x00, 0x00]
++  return new Uint8Array([
++    0x00,
++    0x61,
++    0x73,
++    0x6d,
++    0x01,
++    0x00,
++    0x00,
++    0x00,
++    ...section(1, type),
++    ...section(2, imports),
++    ...section(7, exports),
++  ])
++}
+diff --git a/packages/core/src/platform/ffi.ts b/packages/core/src/platform/ffi.ts
+index 26f07b9a7..3311302a7 100644
+--- a/packages/core/src/platform/ffi.ts
++++ b/packages/core/src/platform/ffi.ts
+@@ -1,5 +1,6 @@
+ import { createRequire } from "node:module"
+ import { fileURLToPath } from "node:url"
++import { WASM_FFI_GLOBAL_KEY, createWasmBackend, type WasmFfiBackend, type WasmFfiHost } from "./ffi-wasm.js"
+ 
+ declare const pointerBrand: unique symbol
+ 
+@@ -199,12 +200,19 @@ const isBun =
+   typeof process.versions === "object" &&
+   process.versions !== null &&
+   typeof process.versions.bun === "string"
+-export const usesBunFFI = isBun
++const wasmHost = (globalThis as Record<string, unknown>)[WASM_FFI_GLOBAL_KEY] as WasmFfiHost | undefined
++export const usesWasmFFI = wasmHost !== undefined
++export const usesBunFFI = isBun && !usesWasmFFI
+ 
+-const requireModule = createRequire(import.meta.url)
+ const backend = loadBackend()
+ 
+ function loadBackend(): FfiBackend {
++  // A browser host instantiates the wasm build and registers it before core is imported.
++  if (wasmHost) {
++    return createWasmBackend(wasmHost) as unknown as FfiBackend
++  }
++
++  const requireModule = createRequire(import.meta.url)
+   // Keep the Bun module import behind the runtime check so Node does not
+   // resolve bun:ffi during import.
+   if (isBun) {
+@@ -222,11 +230,11 @@ function loadBackend(): FfiBackend {
+ // Normalize foreign pointer-like values into the current runtime's pointer
+ // representation before passing them to native code.
+ export function toPointer(value: PointerInput): Pointer {
+-  if (isBun && typeof value === "bigint") {
++  if ((isBun || usesWasmFFI) && typeof value === "bigint") {
+     return toSafeNumberPointer(value) as Pointer
+   }
+ 
+-  if (!isBun && typeof value === "number") {
++  if (!isBun && !usesWasmFFI && typeof value === "number") {
+     return toSafeBigIntPointer(value) as Pointer
+   }
+ 
+@@ -786,3 +794,24 @@ export const dlopen = backend.dlopen
+ export const ptr = backend.ptr
+ export const suffix = backend.suffix
+ export const toArrayBuffer = backend.toArrayBuffer
++
++type NativeArrayConstructor<T> = {
++  new (buffer: ArrayBufferLike, byteOffset?: number, length?: number): T
++  readonly BYTES_PER_ELEMENT: number
++}
++
++// A typed view that writes through to native memory. The wasm backend cannot
++// alias linear memory with toArrayBuffer(), and its views detach when memory
++// grows, so callers must not keep them across native calls.
++export function nativeArray<T>(
++  type: NativeArrayConstructor<T>,
++  pointer: Pointer,
++  byteLength: number,
++  byteOffset = 0,
++): T {
++  if (usesWasmFFI) {
++    const memory = (backend as unknown as WasmFfiBackend).memory
++    return new type(memory.buffer, Number(pointer) + byteOffset, byteLength / type.BYTES_PER_ELEMENT)
++  }
++  return new type(backend.toArrayBuffer(pointer, byteOffset, byteLength))
++}
+diff --git a/packages/core/src/platform/runtime-assets.browser.test.ts b/packages/core/src/platform/runtime-assets.browser.test.ts
+new file mode 100644
+index 000000000..8f5dc0501
+--- /dev/null
++++ b/packages/core/src/platform/runtime-assets.browser.test.ts
+@@ -0,0 +1,27 @@
++import { expect, test } from "bun:test"
++import {
++  resolveDefaultParserAsset,
++  resolveDefaultTreeSitterWorkerPath,
++  resolveTreeSitterWasm,
++  setBrowserRuntimeAssets,
++  setDefaultBrowserRuntimeAssets,
++} from "./runtime-assets.browser.js"
++
++test("browser runtime assets keep explicit URLs over defaults", async () => {
++  const fallback = new URL("https://example.test/chunks/parser.worker.js")
++  expect(resolveDefaultTreeSitterWorkerPath(fallback)).toBe(fallback.href)
++  await expect(resolveTreeSitterWasm()).rejects.toThrow("setBrowserRuntimeAssets")
++
++  setBrowserRuntimeAssets({ treeSitterWorker: "https://cdn.test/worker.js" })
++  setDefaultBrowserRuntimeAssets({
++    treeSitterWorker: "https://pkg.test/parser.worker.browser.js",
++    treeSitterWasm: "https://pkg.test/tree-sitter.wasm",
++    treeSitterAssetBase: "https://pkg.test/",
++  })
++
++  expect(resolveDefaultTreeSitterWorkerPath(fallback)).toBe("https://cdn.test/worker.js")
++  expect(await resolveTreeSitterWasm()).toBe("https://pkg.test/tree-sitter.wasm")
++  expect(await resolveDefaultParserAsset("assets/zig/tree-sitter-zig.wasm", fallback)).toBe(
++    "https://pkg.test/assets/zig/tree-sitter-zig.wasm",
++  )
++})
+diff --git a/packages/core/src/platform/runtime-assets.browser.ts b/packages/core/src/platform/runtime-assets.browser.ts
+new file mode 100644
+index 000000000..4b7b036dd
+--- /dev/null
++++ b/packages/core/src/platform/runtime-assets.browser.ts
+@@ -0,0 +1,46 @@
++// Browser bundles serve assets by URL. Bundlers rewrite the literal
++// `new URL(..., import.meta.url)` fallbacks; hosts can override any of them.
++export interface BrowserRuntimeAssets {
++  treeSitterWasm?: string
++  treeSitterWorker?: string
++  // Base URL of the default parser files (assets/<language>/...).
++  treeSitterAssetBase?: string
++}
++
++const assets: BrowserRuntimeAssets = {}
++
++// Relative URLs resolve against the page, so workers and fetches see absolute URLs.
++function absolute(url: string): string {
++  return new URL(url, globalThis.location?.href).href
++}
++
++export function setBrowserRuntimeAssets(overrides: BrowserRuntimeAssets): void {
++  Object.assign(assets, overrides)
++}
++
++export function setDefaultBrowserRuntimeAssets(defaults: BrowserRuntimeAssets): void {
++  assets.treeSitterWasm ??= defaults.treeSitterWasm
++  assets.treeSitterWorker ??= defaults.treeSitterWorker
++  assets.treeSitterAssetBase ??= defaults.treeSitterAssetBase
++}
++
++export function resolveDefaultParserAsset(relativePath: string, fallbackPath: URL): Promise<string> {
++  return Promise.resolve(
++    assets.treeSitterAssetBase ? new URL(relativePath, absolute(assets.treeSitterAssetBase)).href : fallbackPath.href,
++  )
++}
++
++export function resolveDefaultTreeSitterWorkerPath(fallbackPath: URL): string {
++  return assets.treeSitterWorker ? absolute(assets.treeSitterWorker) : fallbackPath.href
++}
++
++export function resolveTreeSitterWasm(): Promise<string> {
++  if (!assets.treeSitterWasm) {
++    return Promise.reject(new Error("Set the tree-sitter wasm URL with setBrowserRuntimeAssets() before highlighting"))
++  }
++  return Promise.resolve(absolute(assets.treeSitterWasm))
++}
++
++export function resolveNativeLibraryPath(): Promise<string> {
++  return Promise.reject(new Error("The browser build loads OpenTUI from opentui.wasm"))
++}
+diff --git a/packages/core/src/platform/worker.browser.test.ts b/packages/core/src/platform/worker.browser.test.ts
+new file mode 100644
+index 000000000..a69f690d8
+--- /dev/null
++++ b/packages/core/src/platform/worker.browser.test.ts
+@@ -0,0 +1,36 @@
++import { expect, test } from "bun:test"
++import { createModuleWorkerConstructor, type PlatformWorkerHandle } from "./worker"
++
++class BrowserWorker implements PlatformWorkerHandle {
++  onmessage = null
++  onerror = null
++  stopped = false
++  constructor(
++    readonly source: string | URL,
++    readonly options: object = {},
++  ) {}
++  postMessage() {}
++  addEventListener() {}
++  removeEventListener() {}
++  terminate() {
++    this.stopped = true
++  }
++}
++
++test("an opaque-origin worker loads a CORS module through a local blob and revokes it on termination", async () => {
++  const Worker = createModuleWorkerConstructor(BrowserWorker, "null")
++  const worker = new Worker("https://docs.example.com/opentui/parser.worker.browser.js") as BrowserWorker
++  const source = String(worker.source)
++  expect(source.startsWith("blob:")).toBe(true)
++  expect(await (await fetch(source)).text()).toBe('import "https://docs.example.com/opentui/parser.worker.browser.js";')
++  worker.terminate()
++  expect(worker.stopped).toBe(true)
++  await expect(fetch(source)).rejects.toThrow()
++})
++
++test("a same-origin worker keeps its original URL and module type", () => {
++  const Worker = createModuleWorkerConstructor(BrowserWorker, "https://docs.example.com")
++  const worker = new Worker("https://docs.example.com/worker.js", { name: "parser" }) as BrowserWorker
++  expect(worker.source).toBe("https://docs.example.com/worker.js")
++  expect(worker.options).toEqual({ name: "parser", type: "module" })
++})
+diff --git a/packages/core/src/platform/worker.ts b/packages/core/src/platform/worker.ts
+index f32232109..61e682274 100644
+--- a/packages/core/src/platform/worker.ts
++++ b/packages/core/src/platform/worker.ts
+@@ -152,7 +152,10 @@ function getBuiltinModule<T>(id: string): T | undefined {
+ 
+ function loadWorkerConstructor(): PlatformWorkerConstructor {
+   if (typeof globalWithWorker.Worker === "function") {
+-    return globalWithWorker.Worker
++    // Browsers run worker scripts as classic scripts unless asked for a module worker.
++    return typeof document === "undefined"
++      ? globalWithWorker.Worker
++      : createModuleWorkerConstructor(globalWithWorker.Worker)
+   }
+ 
+   if (nodeWorkerThreads) {
+@@ -162,6 +165,40 @@ function loadWorkerConstructor(): PlatformWorkerConstructor {
+   return UnsupportedWorker
+ }
+ 
++export function createModuleWorkerConstructor(
++  BrowserWorker: PlatformWorkerConstructor,
++  origin: string | undefined = globalThis.origin,
++): PlatformWorkerConstructor {
++  return class ModuleWorker extends BrowserWorker {
++    private readonly bootstrap: string | undefined
++
++    constructor(specifier: string | URL, options: PlatformWorkerOptions = {}) {
++      const address = new URL(specifier, globalThis.location?.href)
++      // Opaque sandboxes and CDN-hosted workers cannot start an HTTP-origin
++      // worker directly. A local blob imports the CORS-enabled module instead.
++      const bootstrap =
++        origin && address.origin !== origin && /https?:/.test(address.protocol)
++          ? URL.createObjectURL(new Blob([`import ${JSON.stringify(address.href)};`], { type: "text/javascript" }))
++          : undefined
++      try {
++        super(bootstrap ?? specifier, { ...options, type: "module" } as PlatformWorkerOptions)
++      } catch (error) {
++        if (bootstrap) URL.revokeObjectURL(bootstrap)
++        throw error
++      }
++      this.bootstrap = bootstrap
++    }
++
++    override terminate(): void | Promise<number> {
++      try {
++        return super.terminate()
++      } finally {
++        if (this.bootstrap) URL.revokeObjectURL(this.bootstrap)
++      }
++    }
++  } as PlatformWorkerConstructor
++}
++
+ function createNodeWorkerConstructor(node: NodeWorkerThreadsModule): PlatformWorkerConstructor {
+   return class NodeWorkerShim implements PlatformWorkerHandle {
+     public onmessage: WorkerMessageHandler | null = null
+diff --git a/packages/core/src/zig.ts b/packages/core/src/zig.ts
+index cf46992fe..a8695f728 100644
+--- a/packages/core/src/zig.ts
++++ b/packages/core/src/zig.ts
+@@ -1,7 +1,9 @@
+ import {
+   dlopen,
+   ffiBool,
++  nativeArray,
+   toArrayBuffer,
++  usesWasmFFI,
+   toPointer,
+   type FFICallbackInstance,
+   type Pointer,
+@@ -1098,17 +1100,22 @@ let targetLibPath: string | undefined
+ let targetLibError: Error | undefined
+ const targetLibSource = process.env.OPENTUI_LIB_PATH ? " (set by OPENTUI_LIB_PATH)" : ""
+ 
+-try {
+-  targetLibPath = await resolveNativeLibraryPath()
+-  if (isBunfsPath(targetLibPath)) {
+-    targetLibPath = targetLibPath.replace("../", "")
+-  }
+-  if (!existsSync(targetLibPath)) {
+-    throw new Error(`OpenTUI native library does not exist at ${JSON.stringify(targetLibPath)}`)
++if (usesWasmFFI) {
++  // The wasm host already instantiated the module; dlopen ignores the path.
++  targetLibPath = "opentui.wasm"
++} else {
++  try {
++    targetLibPath = await resolveNativeLibraryPath()
++    if (isBunfsPath(targetLibPath)) {
++      targetLibPath = targetLibPath.replace("../", "")
++    }
++    if (!existsSync(targetLibPath)) {
++      throw new Error(`OpenTUI native library does not exist at ${JSON.stringify(targetLibPath)}`)
++    }
++  } catch (error) {
++    targetLibPath = undefined
++    targetLibError = error instanceof Error ? error : new Error(String(error))
+   }
+-} catch (error) {
+-  targetLibPath = undefined
+-  targetLibError = error instanceof Error ? error : new Error(String(error))
+ }
+ 
+ registerEnvVar({
+@@ -3739,6 +3746,7 @@ export class FFIRenderLib {
+   private readonly yogaLayout = new Float32Array(6)
+   private readonly yogaU32 = new Uint32Array(1)
+   private readonly yogaF32 = new Float32Array(1)
++  // Yoga writes pointer-sized values here. Callers clear it first so 4-byte wasm32 pointers read back intact.
+   private readonly yogaU64 = new BigUint64Array(1)
+   private yogaHost?: YogaHost
+   private readonly ffiStructStorage = {
+@@ -7727,7 +7735,7 @@ export class FFIRenderLib {
+             const result = entry.measure(width, widthMode, height, heightMode)
+             rejectAsyncCallback(result)
+             const dimensions = new Float32Array([result?.width ?? NaN, result?.height ?? NaN])
+-            new Float32Array(toArrayBuffer(output, 0, 8)).set(dimensions)
++            nativeArray(Float32Array, output, 8).set(dimensions)
+           })
+         },
+         nativeCallbacks.ot_scene_measure_callback,
+@@ -9510,6 +9518,7 @@ export class FFIRenderLib {
+   }
+ 
+   public yogaConfigCreate(): Pointer {
++    this.yogaU64[0] = 0n
+     this.yogaChecked("yogaConfigCreateChecked", true, this.yogaU64)
+     return toPointer(this.yogaU64[0]!)
+   }
+@@ -9560,11 +9569,13 @@ export class FFIRenderLib {
+   }
+ 
+   public yogaNodeCreateForOpenTUI(): Pointer {
++    this.yogaU64[0] = 0n
+     this.yogaChecked("yogaNodeCreateForOpenTUIChecked", true, this.yogaU64)
+     return toPointer(this.yogaU64[0]!)
+   }
+ 
+   public yogaNodeCreateWithConfig(config: Pointer): Pointer {
++    this.yogaU64[0] = 0n
+     this.yogaChecked("yogaNodeCreateWithConfigChecked", true, config, this.yogaU64)
+     return toPointer(this.yogaU64[0]!)
+   }
+@@ -9604,6 +9615,7 @@ export class FFIRenderLib {
+   }
+ 
+   public yogaNodeGetChild(node: Pointer, index: number): Pointer | null {
++    this.yogaU64[0] = 0n
+     this.yogaChecked("yogaNodeGetChildChecked", false, node, index, this.yogaU64)
+     return this.yogaU64[0] ? toPointer(this.yogaU64[0]) : null
+   }
+diff --git a/packages/native/build.zig b/packages/native/build.zig
+index 9144a5c9f..0eeb5bf45 100644
+--- a/packages/native/build.zig
++++ b/packages/native/build.zig
+@@ -188,6 +188,7 @@ fn addMiniaudioShim(
+             flags[3] = macos_sdk_path.?;
+             break :blk flags;
+         },
++        .wasi => &.{ "-std=c99", "-DMA_NO_DEVICE_IO", "-DMA_NO_THREADING", "-D_WASI_EMULATED_SIGNAL" },
+         else => &.{"-std=c99"},
+     };
+ 
+@@ -464,7 +465,9 @@ fn addNativeAudioDependencies(
+ 
+ fn addYogaDependencies(b: *std.Build, module: *std.Build.Module, test_allocator: bool) void {
+     const yoga_dep = b.dependency("yoga", .{});
+-    var flags: []const []const u8 = &YOGA_CXX_FLAGS;
++    const is_wasm = module.resolved_target.?.result.cpu.arch.isWasm();
++    // wasi libc++abi has no exception support.
++    var flags: []const []const u8 = if (is_wasm) &.{ "-std=c++20", "-fno-exceptions", "-frtti" } else &YOGA_CXX_FLAGS;
+     if (test_allocator) flags = appendCFlags(b, flags, &.{"-DOT_YOGA_TEST_ALLOCATOR"});
+     // Zig 0.17's macOS math.h includes float.h for INFINITY and NAN alone, and
+     // libc++'s float.h then skips the full include, so Yoga's FLT_MAX is missing.
+@@ -481,6 +484,7 @@ fn addYogaDependencies(b: *std.Build, module: *std.Build.Module, test_allocator:
+ }
+ 
+ fn ghosttyVtAvailable(target: std.Build.ResolvedTarget) bool {
++    if (target.result.cpu.arch == .wasm32 and target.result.os.tag == .wasi) return true;
+     switch (target.result.cpu.arch) {
+         .x86_64, .aarch64 => {},
+         else => return false,
+@@ -622,6 +626,7 @@ pub fn build(b: *std.Build) void {
+     const debug_use_llvm = b.option(bool, "debug-llvm", "Use LLVM backend for debug/test artifacts");
+     const target_option = b.option([]const u8, "library-target", "Build static/shared libraries for a specific target (e.g., 'x86_64-linux-gnu.2.17').");
+     const build_all = b.option(bool, "all", "Build for all supported targets") orelse false;
++    const build_wasm = b.option(bool, "wasm", "Build the browser wasm32-wasi target") orelse false;
+     const gpa_safe_stats = b.option(bool, "gpa-safe-stats", "Enable GPA safety checks for trustworthy allocator stats") orelse false;
+     require_video = b.option(bool, "require-video", "Fail when a target's FFmpeg prefix is missing instead of building without video") orelse false;
+     video_enabled = b.option(bool, "video", "Enable FFmpeg video decoding when available") orelse true;
+@@ -643,7 +648,9 @@ pub fn build(b: *std.Build) void {
+     addNativeAudioDependencies(b, opentui_module, module_target, macos_sdk_path);
+     addYogaDependencies(b, opentui_module, false);
+ 
+-    if (target_option) |target_str| {
++    if (build_wasm) {
++        buildWasmTarget(b, optimize, build_options);
++    } else if (target_option) |target_str| {
+         // Build single target
+         buildSingleTarget(b, target_str, optimize, build_options, macos_sdk_path) catch |err| {
+             std.debug.print("Error building target '{s}': {}\n", .{ target_str, err });
+@@ -848,6 +855,42 @@ pub fn build(b: *std.Build) void {
+     debug_step.dependOn(&run_debug.step);
+ }
+ 
++fn buildWasmTarget(b: *std.Build, optimize: std.lang.Optimize, build_options: *std.Build.Step.Options) void {
++    const target = b.resolveTargetQuery(.{
++        .cpu_arch = .wasm32,
++        .os_tag = .wasi,
++    });
++    const module = b.createModule(.{
++        .root_source_file = b.path(ROOT_SOURCE_FILE),
++        .target = target,
++        .optimize = optimize,
++        .single_threaded = true,
++        .link_libc = true,
++        .strip = optimize != .debug,
++    });
++    applyDependencies(b, module, optimize, target, build_options);
++    addMiniaudioShim(b, module, target, null);
++    addImageShim(b, module, target, null);
++    addYogaDependencies(b, module, false);
++
++    const exe = b.addExecutable(.{
++        .name = LIB_NAME,
++        .root_module = module,
++    });
++    exe.entry = .disabled;
++    exe.rdynamic = true;
++    exe.export_memory = true;
++    exe.export_table = true;
++    exe.wasi_exec_model = .reactor;
++
++    const install = b.addInstallArtifact(exe, .{
++        .dest_dir = .{ .override = .{ .custom = "../lib/wasm32-wasi" } },
++    });
++    const step = b.step("build-wasm32-wasi", "Build for WebAssembly (browser)");
++    step.dependOn(&install.step);
++    b.getInstallStep().dependOn(&install.step);
++}
++
+ fn buildAllTargets(
+     b: *std.Build,
+     optimize: std.lang.Optimize,
+diff --git a/packages/native/package.json b/packages/native/package.json
+index ba736cf1e..9f683a393 100644
+--- a/packages/native/package.json
++++ b/packages/native/package.json
+@@ -6,6 +6,7 @@
+     "prepare:zig": "sh scripts/prepare-zig-deps.sh && bun scripts/build-ffmpeg.ts",
+     "build": "bun run prepare:zig && zig build -Doptimize=ReleaseFast",
+     "build:dev": "bun run prepare:zig && zig build -Doptimize=Debug",
++    "build:wasm": "bun run prepare:zig && zig build -Dwasm=true -Doptimize=ReleaseFast",
+     "test": "bun run prepare:zig && sh scripts/test.sh",
+     "test:lifetime": "bun run prepare:zig && zig build test-lifetime --summary all",
+     "test:branch-cov": "bun run prepare:zig && bun scripts/branch-cov.ts",
+diff --git a/packages/native/src/atomic64.zig b/packages/native/src/atomic64.zig
+new file mode 100644
+index 000000000..9386953b5
+--- /dev/null
++++ b/packages/native/src/atomic64.zig
+@@ -0,0 +1,43 @@
++const std = @import("std");
++const builtin = @import("builtin");
++
++// wasm32 cannot perform 64-bit atomics, but its builds are single-threaded.
++const plain = builtin.single_threaded and builtin.cpu.arch.isWasm();
++
++pub fn fetchAdd(ptr: *u64, value: u64) u64 {
++    if (plain) {
++        const previous = ptr.*;
++        ptr.* +%= value;
++        return previous;
++    }
++    return @atomicRmw(u64, ptr, .Add, value, .monotonic);
++}
++
++pub fn load(ptr: *const u64) u64 {
++    if (plain) return ptr.*;
++    return @atomicLoad(u64, ptr, .monotonic);
++}
++
++pub const Value = if (plain) struct {
++    raw: u64,
++
++    pub fn init(value: u64) @This() {
++        return .{ .raw = value };
++    }
++
++    pub fn fetchAdd(self: *@This(), value: u64, comptime _: std.builtin.AtomicOrder) u64 {
++        const previous = self.raw;
++        self.raw +%= value;
++        return previous;
++    }
++
++    pub fn load(self: *const @This(), comptime _: std.builtin.AtomicOrder) u64 {
++        return self.raw;
++    }
++
++    pub fn cmpxchgWeak(self: *@This(), expected: u64, new: u64, comptime _: std.builtin.AtomicOrder, comptime _: std.builtin.AtomicOrder) ?u64 {
++        if (self.raw != expected) return self.raw;
++        self.raw = new;
++        return null;
++    }
++} else std.atomic.Value(u64);
+diff --git a/packages/native/src/audio.zig b/packages/native/src/audio.zig
+index 875b1e9e4..49bfa9630 100644
+--- a/packages/native/src/audio.zig
++++ b/packages/native/src/audio.zig
+@@ -1,6 +1,12 @@
+ const std = @import("std");
+ const builtin = @import("builtin");
+ const c = @import("miniaudio");
++const atomic64 = @import("atomic64.zig");
++
++fn spawnStreamWorker(stream: anytype) !std.Thread {
++    if (builtin.single_threaded) return error.ThreadQuotaExceeded;
++    return std.Thread.spawn(.{}, streamDecoderWorker, .{stream});
++}
+ const io = if (builtin.is_test) std.testing.io else @import("root").io;
+ 
+ extern fn ot_audio_quiet_alsa(context: *c.ma_context) void;
+@@ -188,7 +194,7 @@ pub const CaptureBuffer = struct {
+     // This is the sole producer path. It never waits for space and drops the newest frames on overflow.
+     pub fn write(self: *CaptureBuffer, input: [*]const f32, frame_count: u32) void {
+         if (frame_count == 0) return;
+-        _ = @atomicRmw(u64, &self.frames_received, .Add, frame_count, .monotonic);
++        _ = atomic64.fetchAdd(&self.frames_received, frame_count);
+ 
+         const frames_to_write = @min(frame_count, c.ma_pcm_rb_available_write(&self.ring));
+         var total_written: u32 = 0;
+@@ -212,7 +218,7 @@ pub const CaptureBuffer = struct {
+ 
+         const dropped = frame_count - total_written;
+         if (dropped > 0) {
+-            _ = @atomicRmw(u64, &self.frames_dropped, .Add, dropped, .monotonic);
++            _ = atomic64.fetchAdd(&self.frames_dropped, dropped);
+         }
+     }
+ 
+@@ -239,16 +245,16 @@ pub const CaptureBuffer = struct {
+         }
+ 
+         if (total_read > 0) {
+-            _ = @atomicRmw(u64, &self.frames_read, .Add, total_read, .monotonic);
++            _ = atomic64.fetchAdd(&self.frames_read, total_read);
+         }
+         return total_read;
+     }
+ 
+     pub fn snapshot(self: *CaptureBuffer) CaptureStats {
+         return .{
+-            .frames_received = @atomicLoad(u64, &self.frames_received, .monotonic),
+-            .frames_read = @atomicLoad(u64, &self.frames_read, .monotonic),
+-            .frames_dropped = @atomicLoad(u64, &self.frames_dropped, .monotonic),
++            .frames_received = atomic64.load(&self.frames_received),
++            .frames_read = atomic64.load(&self.frames_read),
++            .frames_dropped = atomic64.load(&self.frames_dropped),
+             .sample_rate = self.sample_rate,
+             .channels = self.channels,
+             .buffered_frames = c.ma_pcm_rb_available_read(&self.ring),
+@@ -708,7 +714,7 @@ fn streamDataSourceRead(
+     }
+ 
+     if (total_read > 0) {
+-        _ = @atomicRmw(u64, &stream.frames_played, .Add, total_read, .monotonic);
++        _ = atomic64.fetchAdd(&stream.frames_played, total_read);
+     }
+ 
+     available = c.ma_pcm_rb_available_read(&stream.pcm_ring);
+@@ -936,11 +942,11 @@ fn streamDecoderWorker(stream: *Stream) void {
+             const input = if (input_frames != 0) samples[input_offset / @sizeOf(f32) ..].ptr else null;
+             if (input == null) {
+                 const input_rate = stream.input_sample_rate;
+-                const received_frames = @atomicLoad(u64, &stream.bytes_received, .monotonic) / frame_bytes;
++                const received_frames = atomic64.load(&stream.bytes_received) / frame_bytes;
+                 // Round input latency separately to preserve sub-frame downsampling tails.
+                 const tail = (@as(u128, c.ma_data_converter_get_input_latency(&converter)) * stream.sample_rate + input_rate - 1) / input_rate;
+                 const target: u64 = if (received_frames == 0) 0 else @intCast((@as(u128, received_frames) * stream.sample_rate + input_rate - 1) / input_rate + tail);
+-                const produced = @atomicLoad(u64, &stream.frames_decoded, .monotonic);
++                const produced = atomic64.load(&stream.frames_decoded);
+                 frames_read = @min(frames_read, target -| produced);
+                 if (frames_read == 0) break :blk c.MA_AT_END;
+                 input_frames = stream_decoder_chunk_frames;
+@@ -961,7 +967,7 @@ fn streamDecoderWorker(stream: *Stream) void {
+                 failDecoderWorker(stream);
+                 return;
+             }
+-            _ = @atomicRmw(u64, &stream.frames_decoded, .Add, decoded_frames, .monotonic);
++            _ = atomic64.fetchAdd(&stream.frames_decoded, decoded_frames);
+         }
+ 
+         if (decoderExitRequested(stream)) return;
+@@ -977,7 +983,7 @@ fn streamDecoderWorker(stream: *Stream) void {
+             }
+             if (@atomicLoad(u32, &stream.input_ended, .acquire) != 0) {
+                 @atomicStore(u32, &stream.decoder_finished, 1, .release);
+-                if (is_pcm and @atomicLoad(u64, &stream.frames_decoded, .monotonic) == 0) endStreamPlayback(stream);
++                if (is_pcm and atomic64.load(&stream.frames_decoded) == 0) endStreamPlayback(stream);
+                 stream.input_lock.unlock(io);
+                 return;
+             }
+@@ -1879,7 +1885,7 @@ pub fn createStream(engine: *Engine, options_ptr: ?*const StreamOptions, out_str
+     e.updateActiveVoiceCount();
+     e.lock.unlock(io);
+ 
+-    stream.worker = std.Thread.spawn(.{}, streamDecoderWorker, .{stream}) catch {
++    stream.worker = spawnStreamWorker(stream) catch {
+         e.lock.lockUncancelable(io);
+         if (stream.sound_ready) {
+             _ = c.ma_sound_stop(&stream.sound);
+@@ -1935,7 +1941,7 @@ pub fn writeStream(
+ 
+     stream.input_write = (stream.input_write + write_count) % stream.input_buffer.len;
+     stream.input_count += write_count;
+-    _ = @atomicRmw(u64, &stream.bytes_received, .Add, write_count, .monotonic);
++    _ = atomic64.fetchAdd(&stream.bytes_received, write_count);
+     stream.input_condition.signal(io);
+     return @intCast(write_count);
+ }
+@@ -2018,7 +2024,7 @@ pub fn restartStream(engine: *Engine, stream_id: u32) i32 {
+         }
+     }
+ 
+-    stream.worker = std.Thread.spawn(.{}, streamDecoderWorker, .{stream}) catch {
++    stream.worker = spawnStreamWorker(stream) catch {
+         failStreamWithCode(stream, Status.err_no_space);
+         return Status.err_no_space;
+     };
+@@ -2066,9 +2072,9 @@ pub fn setStreamGroup(engine: *Engine, stream_id: u32, group_id: u32) i32 {
+ 
+ fn snapshotStream(stream: *Stream, final: bool) StreamStats {
+     return .{
+-        .bytes_received = @atomicLoad(u64, &stream.bytes_received, .monotonic),
+-        .frames_decoded = @atomicLoad(u64, &stream.frames_decoded, .monotonic),
+-        .frames_played = @atomicLoad(u64, &stream.frames_played, .monotonic),
++        .bytes_received = atomic64.load(&stream.bytes_received),
++        .frames_decoded = atomic64.load(&stream.frames_decoded),
++        .frames_played = atomic64.load(&stream.frames_played),
+         .state = loadStreamState(stream),
+         .sample_rate = stream.sample_rate,
+         .channels = 2,
+diff --git a/packages/native/src/clipboard/host.zig b/packages/native/src/clipboard/host.zig
+index d5db9f013..a0df4c42b 100644
+--- a/packages/native/src/clipboard/host.zig
++++ b/packages/native/src/clipboard/host.zig
+@@ -139,7 +139,8 @@ fn tryJoinThread(thread: std.Thread) bool {
+             thread.join();
+             break :blk true;
+         },
+-        else => @compileError("Unsupported clipboard worker target"),
++        // wasm builds are single-threaded and never start clipboard workers.
++        else => if (builtin.cpu.arch.isWasm()) unreachable else @compileError("Unsupported clipboard worker target"),
+     };
+ }
+ 
+diff --git a/packages/native/src/context-abi.zig b/packages/native/src/context-abi.zig
+index e2e965bf4..0e1ba5024 100644
+--- a/packages/native/src/context-abi.zig
++++ b/packages/native/src/context-abi.zig
+@@ -5406,7 +5406,7 @@ fn nullablePointer(comptime T: type) ?std.lang.Type.Pointer {
+ // export_symbols. These checks tie the header to Zig declarations that it does not define.
+ comptime {
+     @setEvalBranchQuota(10_000);
+-    if (@sizeOf(usize) != 8) @compileError("The OpenTUI C ABI requires a 64-bit target");
++    if (@sizeOf(usize) != 8 and !builtin.cpu.arch.isWasm()) @compileError("The OpenTUI C ABI requires a 64-bit target");
+     const MousePointerStyle = @import("terminal.zig").MousePointerStyle;
+     for (std.meta.tags(MousePointerStyle)) |style| {
+         var name: [@tagName(style).len]u8 = undefined;
+diff --git a/packages/native/src/context-handles.zig b/packages/native/src/context-handles.zig
+index fa113e159..ed86d4045 100644
+--- a/packages/native/src/context-handles.zig
++++ b/packages/native/src/context-handles.zig
+@@ -1,4 +1,5 @@
+ const std = @import("std");
++const atomic64 = @import("atomic64.zig");
+ 
+ pub const Handle = extern struct {
+     context_id: u64,
+@@ -37,7 +38,7 @@ pub const Error = error{
+ };
+ 
+ // Only identity allocation is shared. IDs never wrap or identify a later context.
+-var last_context_id: std.atomic.Value(u64) = .init(0);
++var last_context_id: atomic64.Value = .init(0);
+ 
+ const Slot = struct {
+     generation: u32 = 1,
+diff --git a/packages/native/src/lib.zig b/packages/native/src/lib.zig
+index 8c662de87..cf2fd47ef 100644
+--- a/packages/native/src/lib.zig
++++ b/packages/native/src/lib.zig
+@@ -1,5 +1,10 @@
+ pub const io = @import("runtime.zig").io();
+ pub const std_options = @import("runtime-abi.zig").std_options;
++pub const os = if (@import("builtin").cpu.arch.isWasm()) struct {
++    pub const heap = struct {
++        pub const page_allocator = @import("wasm-heap.zig").page_allocator;
++    };
++} else struct {};
+ 
+ comptime {
+     @import("context-abi.zig").export_symbols();
+@@ -8,4 +13,5 @@ comptime {
+     _ = @import("native-span-feed-abi.zig");
+     _ = @import("runtime-abi.zig");
+     _ = @import("yoga.zig");
++    if (@import("builtin").cpu.arch.isWasm()) _ = @import("wasm-abi.zig");
+ }
+diff --git a/packages/native/src/native-span-feed.zig b/packages/native/src/native-span-feed.zig
+index 31118c45e..1f49b0c89 100644
+--- a/packages/native/src/native-span-feed.zig
++++ b/packages/native/src/native-span-feed.zig
+@@ -32,8 +32,9 @@ const Chunk = struct {
+     refcount: u8 = 0,
+ };
+ 
++// Addresses are u64 so the layout matches the TS struct on 32-bit (wasm) targets.
+ pub const SpanInfo = extern struct {
+-    chunk_ptr: usize,
++    chunk_ptr: u64,
+     offset: u32,
+     len: u32,
+     chunk_index: u32,
+@@ -41,7 +42,7 @@ pub const SpanInfo = extern struct {
+     release_id: u64 = 0,
+ 
+     pub fn slice(self: SpanInfo) []u8 {
+-        const base: [*]u8 = @ptrFromInt(self.chunk_ptr);
++        const base: [*]u8 = @ptrFromInt(@as(usize, @intCast(self.chunk_ptr)));
+         const start: usize = @intCast(self.offset);
+         const length: usize = @intCast(self.len);
+         return base[start .. start + length];
+@@ -152,12 +153,12 @@ const SpanRing = struct {
+ };
+ 
+ pub const ReserveInfo = extern struct {
+-    ptr: usize,
++    ptr: u64,
+     len: u32,
+     reserved: u32,
+ 
+     pub fn slice(self: ReserveInfo) []u8 {
+-        const base: [*]u8 = @ptrFromInt(self.ptr);
++        const base: [*]u8 = @ptrFromInt(@as(usize, @intCast(self.ptr)));
+         const length: usize = @intCast(self.len);
+         return base[0..length];
+     }
+diff --git a/packages/native/src/scene-record.zig b/packages/native/src/scene-record.zig
+index 31cb1cdcf..6903d8ead 100644
+--- a/packages/native/src/scene-record.zig
++++ b/packages/native/src/scene-record.zig
+@@ -153,7 +153,6 @@ fn command(operation: u32) !Command {
+ }
+ 
+ comptime {
+-    std.debug.assert(@sizeOf(usize) >= 8); // commandSize adds up to four u32 lengths.
+     // Each OT_SCENE_RECORD_<NAME> type has an equal Command tag, and each tag has a type.
+     @setEvalBranchQuota(200_000);
+     var count = 0;
+@@ -169,40 +168,41 @@ comptime {
+ }
+ 
+ /// Unpadded byte count of a command record, after checking its fixed fields.
+-fn commandSize(operation: Command, body: []const u8) !usize {
++/// Use u64 because four u32 lengths can overflow wasm32's usize.
++fn commandSize(operation: Command, body: []const u8) !u64 {
+     switch (operation) {
+         .draw => {
+             const value = try fixed(c.ot_scene_record_draw, body);
+             const draw = try fixed(c.ot_buffer_draw_header, body[@sizeOf(c.ot_scene_record_draw)..]);
+             if (value.text_length > c.OT_BUFFER_TEXT_BYTES_MAX or value.bottom_length > c.OT_BUFFER_TEXT_BYTES_MAX or
+                 (draw.operation != c.OT_BUFFER_DRAW_COMPOSE and !zeroHandle(value.source))) return error.InvalidOptions;
+-            return @sizeOf(c.ot_scene_record_draw) + @as(usize, draw.struct_size) + value.text_length + value.bottom_length;
++            return @sizeOf(c.ot_scene_record_draw) + @as(u64, draw.struct_size) + value.text_length + value.bottom_length;
+         },
+         .stack => return @sizeOf(c.ot_scene_record_stack),
+         .grid => {
+             const value = try fixed(c.ot_scene_record_grid, body);
+-            return @sizeOf(c.ot_scene_record_grid) + (@as(usize, value.column_count) + value.row_count) * @sizeOf(i32);
++            return @sizeOf(c.ot_scene_record_grid) + (@as(u64, value.column_count) + value.row_count) * @sizeOf(i32);
+         },
+         .@"packed" => {
+             const value = try fixed(c.ot_scene_record_packed, body);
+             if (value.reserved != 0) return error.InvalidOptions;
+-            return @sizeOf(c.ot_scene_record_packed) + @as(usize, value.byte_count);
++            return @sizeOf(c.ot_scene_record_packed) + @as(u64, value.byte_count);
+         },
+         .supersample => {
+             const value = try fixed(c.ot_scene_record_supersample, body);
+             if (value.reserved != 0) return error.InvalidOptions;
+-            return @sizeOf(c.ot_scene_record_supersample) + @as(usize, value.byte_count);
++            return @sizeOf(c.ot_scene_record_supersample) + @as(u64, value.byte_count);
+         },
+         .grayscale => {
+             const value = try fixed(c.ot_scene_record_grayscale, body);
+             const flags = c.OT_SCENE_RECORD_GRAYSCALE_FOREGROUND | c.OT_SCENE_RECORD_GRAYSCALE_BACKGROUND | c.OT_SCENE_RECORD_GRAYSCALE_SUPERSAMPLED;
+             if (value.flags & ~@as(u32, flags) != 0) return error.InvalidOptions;
+-            return @sizeOf(c.ot_scene_record_grayscale) + @as(usize, value.sample_count) * @sizeOf(f32);
++            return @sizeOf(c.ot_scene_record_grayscale) + @as(u64, value.sample_count) * @sizeOf(f32);
+         },
+         .color_matrix => {
+             const value = try fixed(c.ot_scene_record_color_matrix, body);
+             if (value.has_mask > 1 or (value.has_mask == 0 and value.mask_count != 0)) return error.InvalidOptions;
+-            return @sizeOf(c.ot_scene_record_color_matrix) + @as(usize, value.mask_count) * @sizeOf(f32);
++            return @sizeOf(c.ot_scene_record_color_matrix) + @as(u64, value.mask_count) * @sizeOf(f32);
+         },
+         .text_view, .editor_view, .scene_body => return @sizeOf(c.ot_scene_record_view),
+         .image => return @sizeOf(c.ot_scene_record_image),
+@@ -241,7 +241,7 @@ pub fn index(bytes: []const u8, slots: []const PaintSlot, segments: []Segments)
+             current.?.* = .{ .start = @intCast(offset + size), .end = @intCast(offset + size) };
+         } else {
+             const segment = current orelse return error.InvalidOptions;
+-            if (std.mem.alignForward(usize, try commandSize(try command(header.operation), body), 8) != size) return error.InvalidOptions;
++            if (std.mem.alignForward(u64, try commandSize(try command(header.operation), body), 8) != size) return error.InvalidOptions;
+             segment.end = @intCast(offset + size);
+         }
+         offset += size;
+diff --git a/packages/native/src/utils.zig b/packages/native/src/utils.zig
+index 5e1677283..58425e153 100644
+--- a/packages/native/src/utils.zig
++++ b/packages/native/src/utils.zig
+@@ -88,7 +88,7 @@ test "base64Encode matches the standard encoder at every length" {
+     }
+ }
+ 
+-var paint_clock = std.atomic.Value(u64).init(0);
++var paint_clock = @import("atomic64.zig").Value.init(0);
+ 
+ /// A paint epoch that no resource, node, or style in the process has held: retained
+ /// paint compares epochs, so a new or replaced input never matches an old one.
+@@ -96,6 +96,12 @@ pub fn nextPaintEpoch() u64 {
+     return paint_clock.fetchAdd(1, .monotonic) + 1;
+ }
+ 
++test "paint epochs increase without reusing a retained frame epoch" {
++    const first = nextPaintEpoch();
++    const second = nextPaintEpoch();
++    try std.testing.expect(second > first);
++}
++
+ // Prevent constant-zero specialization back to Zig's byte-store memset.
+ pub noinline fn fillU32(destination: []u32, value: u32) void {
+     const lanes = std.simd.suggestVectorLength(u32) orelse 1;
+diff --git a/packages/native/src/vendor/update-zig-deps.sh b/packages/native/src/vendor/update-zig-deps.sh
+index 2cf78ca45..3d1e02e8b 100755
+--- a/packages/native/src/vendor/update-zig-deps.sh
++++ b/packages/native/src/vendor/update-zig-deps.sh
+@@ -99,6 +99,7 @@ cp "$VENDOR_DIR/zig-deps/ghostty-build.zig" "$DEPS_DIR/ghostty/build.zig"
+ cp "$VENDOR_DIR/zig-deps/ghostty-build.zig.zon" "$DEPS_DIR/ghostty/build.zig.zon"
+ git -C "$DEPS_DIR/ghostty" apply "$VENDOR_DIR/zig-deps/ghostty-shared-deps.patch"
+ git -C "$DEPS_DIR/ghostty" apply "$VENDOR_DIR/zig-deps/ghostty-zig-0.17.patch"
++git -C "$DEPS_DIR/ghostty" apply "$VENDOR_DIR/zig-deps/ghostty-wasi-shm.patch"
+ 
+ for name in uucode-ghostty uucode-opentui; do
+   extract "$TMP_DIR/$name.tar.gz" "$SOURCE_DIR/$name"
+diff --git a/packages/native/src/vendor/zig-deps/ghostty-wasi-shm.patch b/packages/native/src/vendor/zig-deps/ghostty-wasi-shm.patch
+new file mode 100644
+index 000000000..0f057c1ca
+--- /dev/null
++++ b/packages/native/src/vendor/zig-deps/ghostty-wasi-shm.patch
+@@ -0,0 +1,14 @@
++diff --git a/src/terminal/kitty/graphics_image.zig b/src/terminal/kitty/graphics_image.zig
++--- a/src/terminal/kitty/graphics_image.zig
+++++ b/src/terminal/kitty/graphics_image.zig
++@@ -188,8 +188,8 @@ pub const LoadingImage = struct {
++             return error.UnsupportedMedium;
++         }
++ 
++-        // libc is required for shm_open
++-        if (comptime !builtin.link_libc) {
+++        // libc is required for shm_open, which WASI does not provide.
+++        if (comptime !builtin.link_libc or builtin.os.tag == .wasi) {
++             return error.UnsupportedMedium;
++         }
++ 
+diff --git a/packages/native/src/video.zig b/packages/native/src/video.zig
+index 5140d88cf..0dde031ef 100644
+--- a/packages/native/src/video.zig
++++ b/packages/native/src/video.zig
+@@ -491,6 +491,7 @@ pub const Video = struct {
+     }
+ 
+     fn ensureWorkerLocked(self: *Video) !void {
++        if (comptime builtin.single_threaded) return error.Unsupported;
+         if (self.worker != null) return;
+         self.worker = std.Thread.spawn(.{}, workerMain, .{self}) catch return error.OutOfMemory;
+     }
+@@ -777,6 +778,8 @@ pub const Video = struct {
+     }
+ 
+     pub fn play(self: *Video) void {
++        // Browser WASM has neither FFmpeg nor device I/O and cannot start threads.
++        if (comptime builtin.single_threaded) return;
+         self.wants_playback = true;
+         self.updateControl(.{ .playing = true });
+         if (self.audio_engine != null and self.audio_thread == null) {
+diff --git a/packages/native/src/wasm-abi.zig b/packages/native/src/wasm-abi.zig
+new file mode 100644
+index 000000000..61a08b28e
+--- /dev/null
++++ b/packages/native/src/wasm-abi.zig
+@@ -0,0 +1,39 @@
++const std = @import("std");
++
++// Scratch memory for the browser FFI backend, which copies JS views into linear memory per call.
++const allocator = std.heap.c_allocator;
++
++export fn ot_wasm_alloc(len: u32) ?[*]u8 {
++    const bytes = allocator.alignedAlloc(u8, .@"16", len) catch return null;
++    return bytes.ptr;
++}
++
++export fn ot_wasm_free(ptr: [*]u8, len: u32) void {
++    allocator.free(@as([]align(16) u8, @alignCast(ptr[0..len])));
++}
++
++// wasm-ld creates a fixed-size function table, so JS cannot grow it to install
++// callbacks. Distinct placeholder functions reserve table slots that the FFI
++// backend overwrites with JS trampolines.
++const CALLBACK_SLOT_COUNT = 64;
++var callback_slot_marker: u32 = 0;
++
++fn callbackSlot(comptime index: u32) *const fn () callconv(.c) void {
++    return &struct {
++        fn slot() callconv(.c) void {
++            @as(*volatile u32, &callback_slot_marker).* = index;
++        }
++    }.slot;
++}
++
++const callback_slots = blk: {
++    var slots: [CALLBACK_SLOT_COUNT]*const fn () callconv(.c) void = undefined;
++    for (&slots, 0..) |*slot, index| slot.* = callbackSlot(index);
++    break :blk slots;
++};
++
++export fn ot_wasm_callback_slots(out: [*]u32, capacity: u32) u32 {
++    const count = @min(capacity, CALLBACK_SLOT_COUNT);
++    for (callback_slots[0..count], 0..) |slot, index| out[index] = @intCast(@intFromPtr(slot));
++    return count;
++}
+diff --git a/packages/native/src/wasm-heap.zig b/packages/native/src/wasm-heap.zig
+new file mode 100644
+index 000000000..923c4bccf
+--- /dev/null
++++ b/packages/native/src/wasm-heap.zig
+@@ -0,0 +1,35 @@
++const std = @import("std");
++const Alignment = std.mem.Alignment;
++const Allocator = std.mem.Allocator;
++
++// std.heap.page_allocator on wasm recycles freed memory without clearing it.
++// Ghostty pages and DebugAllocator buckets assume fresh pages are zeroed, as
++// mmap guarantees, so the wasm build overrides page_allocator with this wrapper.
++const backing = std.heap.wasm_allocator;
++
++pub const page_allocator: Allocator = .{
++    .ptr = undefined,
++    .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free },
++};
++
++fn alloc(_: *anyopaque, len: usize, alignment: Alignment, ret_addr: usize) ?[*]u8 {
++    const ptr = backing.rawAlloc(len, alignment, ret_addr) orelse return null;
++    @memset(ptr[0..len], 0);
++    return ptr;
++}
++
++fn resize(_: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, ret_addr: usize) bool {
++    if (!backing.rawResize(memory, alignment, new_len, ret_addr)) return false;
++    if (new_len > memory.len) @memset(memory.ptr[memory.len..new_len], 0);
++    return true;
++}
++
++fn remap(_: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
++    const ptr = backing.rawRemap(memory, alignment, new_len, ret_addr) orelse return null;
++    if (new_len > memory.len) @memset(ptr[memory.len..new_len], 0);
++    return ptr;
++}
++
++fn free(_: *anyopaque, memory: []u8, alignment: Alignment, ret_addr: usize) void {
++    backing.rawFree(memory, alignment, ret_addr);
++}
+diff --git a/packages/native/src/yoga-bridge.cpp b/packages/native/src/yoga-bridge.cpp
+index bbce8070e..dc8e62b1d 100644
+--- a/packages/native/src/yoga-bridge.cpp
++++ b/packages/native/src/yoga-bridge.cpp
+@@ -24,8 +24,10 @@ namespace {
+ // Yoga calls Zig thunks (measure, dirtied, logger) inside this guard. They
+ // re-enter C++ only through noexcept bridge functions or Yoga calls that cannot
+ // throw, so no exception unwinds through a Zig frame.
++// Builds without exceptions (wasm) trap on allocation failure instead.
+ template <typename F>
+ uint32_t checked(F&& operation) noexcept {
++#if defined(__cpp_exceptions)
+   try {
+     operation();
+     return OT_YOGA_OK;
+@@ -34,6 +36,10 @@ uint32_t checked(F&& operation) noexcept {
+   } catch (...) {
+     return OT_YOGA_EXCEPTION;
+   }
++#else
++  operation();
++  return OT_YOGA_OK;
++#endif
+ }
+ 
+ constexpr float undefined = std::numeric_limits<float>::quiet_NaN();
+@@ -82,11 +88,15 @@ void otYogaConfigSetRoundsPositionsFromAbsoluteEdges(YGConfigRef config, uint32_
+ }
+ 
+ int otYogaFormatLog(uint8_t* out, uint32_t capacity, const char* format, va_list args) noexcept {
++#if defined(__cpp_exceptions)
+   try {
+     return std::vsnprintf(reinterpret_cast<char*>(out), capacity, format, args);
+   } catch (...) {
+     return -1;
+   }
++#else
++  return std::vsnprintf(reinterpret_cast<char*>(out), capacity, format, args);
++#endif
+ }
+ 
+ uint32_t otYogaNodeCreate(YGConfigConstRef config, YGNodeRef* out) noexcept {

@@ -114,7 +114,7 @@ describe("hidden workspaces", () => {
   });
 
   test("hides are saved and survive a restart; junk is dropped", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "patteo-")), "state.json");
+    const file = join(mkdtempSync(join(tmpdir(), "vaseo-")), "state.json");
     const ui = createUiStore();
     const stop = persistUiState(ui, file, 5);
     ui.actions.hideWorkspace("h", "a");

@@ -47,8 +47,8 @@ describe("the clipboard image reader", () => {
   test("on Windows the tool writes a file and prints its path", async () => {
     const image = await readClipboardImage(
       "win32",
-      async () => new TextEncoder().encode("/tmp/patteo-clip.png\n"),
-      async (p) => (p === "/tmp/patteo-clip.png" ? PNG : null),
+      async () => new TextEncoder().encode("/tmp/vaseo-clip.png\n"),
+      async (p) => (p === "/tmp/vaseo-clip.png" ? PNG : null),
     );
     expect(image?.data).toBe(Buffer.from(PNG).toString("base64"));
   });

@@ -1,6 +1,9 @@
+import { openTab } from "#platform";
+
 /** Opens an http(s) URL in the user's browser; false if it isn't a web URL or can't launch. */
 export function openUrl(url: string): boolean {
   if (!/^https?:\/\//i.test(url)) return false;
+  if (openTab) return openTab(url);
   const cmd =
     process.platform === "darwin" ? ["open", url]
     : process.platform === "win32" ? ["cmd", "/c", "start", "", url]

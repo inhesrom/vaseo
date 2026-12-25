@@ -12,7 +12,7 @@ export function harness() {
   store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
   store.actions.setActiveHost("h");
   store.actions.setProjects("h", [{ projectId: "p", projectDisplayName: "proj" } as never]);
-  store.actions.setWorkspaces("h", [{ id: "w1", projectId: "p", title: "patteo", workspaceDirectory: "/r/patteo", status: "done" } as never]);
+  store.actions.setWorkspaces("h", [{ id: "w1", projectId: "p", title: "vaseo", workspaceDirectory: "/r/vaseo", status: "done" } as never]);
   const ui = createUiStore();
   ui.actions.selectWorkspace("h", "w1");
   ui.actions.openModal({ kind: "newAgent" });

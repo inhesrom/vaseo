@@ -1,4 +1,5 @@
 import type { SidebarRow } from "./model";
+import { TOUCH } from "../../util/touch";
 
 export interface PlacedRow {
   row: SidebarRow;
@@ -19,7 +20,7 @@ export function placeRows(rows: SidebarRow[]): { placed: PlacedRow[]; totalLines
   let top = 0;
   const placed = rows.map((row, i) => {
     const gapBefore = row.kind === "project" && i > 0 && !(isEmptyProject(row) && isEmptyProject(rows[i - 1]));
-    const height = (row.kind === "project" ? 1 : 2) + (gapBefore ? 1 : 0);
+    const height = (row.kind === "project" ? (TOUCH ? 2 : 1) : TOUCH ? 3 : 2) + (gapBefore ? 1 : 0);
     const p = { row, top, height, gapBefore };
     top += height;
     return p;

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#181825">
+<title>vaseo</title>
+<style>
+html,body{margin:0;height:100%;background:#181825;overflow:hidden;overscroll-behavior:none;color:#cdd6f4;font:16px system-ui;-webkit-text-size-adjust:100%}[hidden]{display:none!important}
+#root{position:fixed;inset:0 0 auto 0;height:100dvh;display:flex;flex-direction:column;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#term{flex:1;min-height:0;background:#1e1e2e}#chrome{display:none}
+.touch #root{overflow:hidden}.touch #term{margin-right:-15px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.touch #chrome{display:flex;flex-direction:column;background:#181825;padding-bottom:env(safe-area-inset-bottom)}
+button{font:600 15px system-ui;color:#cdd6f4;border:0;background:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#compose{display:flex;align-items:flex-end;gap:8px;padding:6px 10px;margin:0}
+#msg{flex:1;min-width:0;box-sizing:border-box;height:44px;max-height:140px;resize:none;border:0;border-left:3px solid #cba6f7;border-radius:0;background:#313244;color:#cdd6f4;font:16px/22px ui-monospace,Menlo,monospace;padding:11px 12px;outline:0}#msg:focus{border-left-color:#a6e3a1}#msg::placeholder{color:#a6adc8}
+#send{width:44px;height:44px;flex:none;background:#cba6f7;color:#1e1e2e;font-size:20px;border-radius:8px}#send:disabled{background:#313244;color:#7f849c}#send.stop{background:#f38ba8}
+#bar{display:flex;gap:4px;padding:6px}#bar button{flex:1;min-width:0;height:44px;background:#313244;border-radius:6px;padding:0}#bar .on{background:#cba6f7;color:#1e1e2e}
+#nav{display:flex}#nav button{position:relative;flex:1;min-width:0;height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:#a6adc8;padding:0}#nav i{font:16px/20px ui-monospace,Menlo,monospace}#nav span{font-size:11px;font-weight:500}#nav .on{color:#cba6f7}#nav em{position:absolute;top:4px;left:calc(50% + 8px);min-width:16px;height:16px;border-radius:8px;background:#f9e2af;color:#1e1e2e;font:700 11px/16px system-ui;text-align:center}
+@media(min-width:600px){.touch #chrome{flex-direction:row;align-items:center}#nav{flex:0 0 330px}#compose,#bar{flex:1;order:2}}
+#problem{position:fixed;inset:0;display:grid;place-content:center;padding:24px;background:#1e1e2e;color:#f38ba8;text-align:center}
+#sign-in{border:0;border-top:3px solid #cba6f7;background:#262637;color:#cdd6f4;padding:24px;width:min(380px,calc(100vw - 32px));box-sizing:border-box}#sign-in::backdrop{background:#11111bcc}
+#sign-in form{display:grid;gap:14px;margin:0}#sign-in h1{font-size:18px;margin:0}#sign-in p{margin:0;color:#a6adc8}#sign-in input{font:16px ui-monospace,Menlo,monospace;padding:12px;border:0;background:#313244;color:inherit;outline-offset:2px}#sign-in button{height:44px;background:#cba6f7;color:#1e1e2e;border-radius:6px}
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="term"></div>
+  <div id="chrome">
+    <div id="bar" hidden></div>
+    <form id="compose" hidden><textarea id="msg" rows="1" aria-label="Message the agent" enterkeyhint="enter"></textarea><button id="send" aria-label="Send">↑</button></form>
+    <nav id="nav" aria-label="Panes"></nav>
+  </div>
+</div>
+<dialog id="sign-in" aria-labelledby="sign-in-title">
+  <form>
+    <h1 id="sign-in-title">Sign in to Paseo</h1>
+    <p id="sign-in-message"></p>
+    <input id="host" name="username" autocomplete="username" readonly aria-label="Host">
+    <input id="password" name="password" type="password" autocomplete="current-password" aria-label="Daemon password" required>
+    <button>Connect</button>
+  </form>
+</dialog>
+<div id="problem" role="alert" hidden></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

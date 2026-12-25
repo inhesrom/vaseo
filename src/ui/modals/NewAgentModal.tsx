@@ -19,11 +19,11 @@ const FIELDS: Field[] = ["provider", "model", "mode", "prompt"];
 /** Where the agent goes: an explicit target (from "new agent in this folder") or the selection. */
 export function agentTarget(
   target: AgentTarget | undefined,
-  sel: { hostId: string | null; workspaceId?: string; workspace?: { id: string; workspaceDirectory?: string; projectRootPath?: string } },
+  sel: { hostId: string | null; workspaceId?: string; workspace?: { id: string; workspaceDirectory?: string; projectRootPath?: string | null } },
 ): { hostId: string; workspaceId: string; cwd: string | undefined; label: string } | null {
   if (target) return { hostId: target.hostId, workspaceId: target.workspaceId, cwd: target.cwd, label: target.label };
   if (!sel.hostId || !sel.workspace) return null;
-  const cwd = sel.workspace.workspaceDirectory ?? sel.workspace.projectRootPath;
+  const cwd = sel.workspace.workspaceDirectory ?? sel.workspace.projectRootPath ?? "";
   const label = (cwd ?? sel.workspace.id).split("/").filter(Boolean).pop() ?? sel.workspace.id;
   return { hostId: sel.hostId, workspaceId: sel.workspace.id, cwd, label };
 }

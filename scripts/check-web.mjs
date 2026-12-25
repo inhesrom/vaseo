@@ -1,0 +1,85 @@
+/**
+ * Drives the built web client in Chromium with demo data, by keyboard and by touch, at desktop
+ * and iPhone Duo sizes: bun run check:web. Set SHOTS=<dir> to keep screenshots.
+ */
+import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright";
+
+const PORT = 8197, URL_ = `http://127.0.0.1:${PORT}/?demo`, SHOTS = process.env.SHOTS;
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+const server = spawn("bun", ["src/index.tsx", "web", "--port", String(PORT), "--host", "127.0.0.1:9"], { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((r) => server.stdout.once("data", r));
+const browser = await chromium.launch();
+let failed = 0;
+const expect = (name, got, want = true) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`}`);
+};
+
+async function open(name, options) {
+  const page = await (await browser.newContext({ deviceScaleFactor: 2, ...options })).newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(URL_);
+  await page.waitForFunction(() => document.body.classList.contains("ready") || !document.getElementById("problem").hidden);
+  await page.waitForTimeout(500);
+  const ev = (f, a) => page.evaluate(f, a);
+  const text = () => ev(() => Array.from({ length: vaseo.term.rows }, (_, y) => vaseo.term.buffer.active.getLine(y)?.translateToString(true) ?? "").join("\n"));
+  const find = (s) => ev((s) => {
+    const { term } = vaseo, r = document.querySelector("#term canvas").getBoundingClientRect();
+    for (let y = 0; y < term.rows; y++) {
+      const x = (term.buffer.active.getLine(y)?.translateToString(true) ?? "").indexOf(s);
+      if (x >= 0) return [r.left + ((x + 1.5) * r.width) / term.cols, r.top + ((y + 0.5) * r.height) / term.rows];
+    }
+    return null;
+  }, s);
+  const shot = async (n) => { if (SHOTS) { await page.waitForTimeout(250); await page.screenshot({ path: `${SHOTS}/${name}-${n}.png` }); } };
+  return { page, errors, ev, text, find, shot, wait: (t) => page.waitForTimeout(t), ui: (k) => ev((k) => vaseo.state.ui.getState()[k], k) };
+}
+export { open, expect };
+
+async function touch(name, width, height, panes) {
+  const t = await open(name, { viewport: { width, height }, hasTouch: true, isMobile: true });
+  const cdp = await t.page.context().newCDPSession(t.page);
+  const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const tap = async (x, y, hold = 40) => { await send("touchStart", x, y); await t.wait(hold); await send("touchEnd"); await t.wait(300); };
+  const swipe = async (x, y, x2, y2) => { await send("touchStart", x, y); for (let i = 1; i <= 10; i++) { await send("touchMove", x + ((x2 - x) * i) / 10, y + ((y2 - y) * i) / 10); await t.wait(12); } await send("touchEnd"); await t.wait(900); };
+  const tapText = async (s, hold) => { const at = await t.find(s); if (at) await tap(...at, hold); return !!at; };
+  const nav = async (id) => { await t.page.tap(`#nav [data-id=${id}]`); await t.wait(300); };
+  const pane = () => t.ev(() => vaseoTouch.pane());
+  await t.shot("chat");
+  await t.page.fill("#msg", "hello by touch"); await t.page.tap("#send"); await t.wait(1100);
+  expect(`${name}: message sent and shown`, (await t.text()).includes("hello by touch"));
+  const before = await t.text(); await swipe(width * 0.7, height * 0.25, width * 0.7, height * 0.55);
+  expect(`${name}: swipe scrolls`, (await t.text()) !== before);
+  await t.ev(() => document.activeElement.blur()); await t.wait(150);
+  await nav("spaces"); await t.shot("spaces"); await tapText("Fix flaky");
+  expect(`${name}: tap opens a workspace`, [await pane(), await t.ev(() => vaseo.state.ui.getState().selectedWorkspace.demo)], ["chat", "w-flaky"]);
+  await tapText("asks"); expect(`${name}: tap opens the question`, (await t.ui("modal"))?.kind, "permissions"); await t.shot("question");
+  await tap(3, 3); expect(`${name}: tap outside closes it`, await t.ui("modal"), null);
+  await nav("spaces"); await tapText("Checkout red"); await nav("changes"); await t.shot("changes"); await tapText("brands.ts");
+  expect(`${name}: tap opens a diff`, await t.ui("diffPath"), "src/checkout/brands.ts"); await t.shot("diff");
+  await nav("terminal"); expect(`${name}: terminal shows its keys`, await t.ev(() => !document.getElementById("bar").hidden)); await t.shot("terminal");
+  await t.ev(() => document.activeElement.blur()); await t.wait(150);
+  await nav("spaces"); await tapText("Rate limiter", 700); expect(`${name}: long press opens a menu`, (await t.ui("modal"))?.kind, "sidebarMenu");
+  await tap(3, 3); expect(`${name}: no page errors`, t.errors, []);
+  if (panes === 2) {
+    await nav("chat"); await t.page.fill("#msg", "draft"); await t.page.setViewportSize({ width: 382, height: 580 }); await t.wait(700);
+    expect(`${name}: folding keeps the chat and draft`, [await pane(), await t.page.inputValue("#msg")], ["chat", "draft"]);
+  }
+  await t.page.context().close();
+}
+
+const d = await open("desktop", { viewport: { width: 1360, height: 800 } });
+expect("desktop: starts", (await t0(d)).includes("Checkout redesign"));
+await d.page.keyboard.type("still a keyboard app"); await d.wait(300);
+await d.shot("chat"); expect("desktop: no touch controls", await d.ev(() => document.body.classList.contains("touch")), false); expect("desktop: no page errors", d.errors, []);
+async function t0(x) { return x.text(); }
+await d.page.context().close();
+await touch("folded", 382, 580, 1);
+await touch("open-landscape", 951, 585, 2);
+await touch("open-portrait", 669, 867, 2);
+await browser.close(); server.kill();
+console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

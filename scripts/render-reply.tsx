@@ -14,7 +14,7 @@ import { catppuccinMocha } from "../src/theme/theme";
 const origError = console.error;
 console.error = (...a: unknown[]) => { if (!String(a[0]).includes("act(")) origError(...a); };
 const width = Number(process.argv[2] ?? 90);
-const match = process.argv[3] ?? "patteo test sheet";
+const match = process.argv[3] ?? "vaseo test sheet";
 
 const c = createPaseoClient({ url: "ws://127.0.0.1:6767/ws" });
 await c.connect();

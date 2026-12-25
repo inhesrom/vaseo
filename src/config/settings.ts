@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { basename, dirname, join } from "node:path";
 import { CONFIG_DIR, THEMES_DIR } from "./paths";
 import { DEFAULT_THEME, THEMES } from "../theme/themes";
@@ -87,7 +87,7 @@ export function saveSettings(s: Settings, file = SETTINGS_FILE): void {
 }
 
 /**
- * Custom themes: ~/.config/patteo/themes/<name>.json. Any subset of Theme tokens,
+ * Custom themes: ~/.config/vaseo/themes/<name>.json. Any subset of Theme tokens,
  * merged over the theme named in "extends" (default: catppuccin-mocha).
  */
 export function loadCustomThemes(dir = THEMES_DIR): Theme[] {

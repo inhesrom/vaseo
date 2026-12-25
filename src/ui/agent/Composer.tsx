@@ -1,3 +1,4 @@
+import { TOUCH } from "../../util/touch";
 import { TextAttributes, type TextareaRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -64,7 +65,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const mentionOpen = focused && !!mention && matches.length > 0;
 
   // A restored draft sizes the layout immediately.
-  useEffect(() => onHeight?.(composerHeight(lines, maxLines)), []);
+  useEffect(() => onHeight?.(TOUCH ? 2 : composerHeight(lines, maxLines)), []);
   // Another workspace means another file list (the composer can be reused when the agent changes).
   useEffect(() => {
     setFiles(null);
@@ -299,6 +300,13 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     leftWidth,
   );
 
+  if (TOUCH) {
+    return (
+      <box height={2} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "model" })}>
+        <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{truncate(left, width - 2)}</text>
+      </box>
+    );
+  }
   return (
     <box flexDirection="column" flexShrink={0}>
       <box

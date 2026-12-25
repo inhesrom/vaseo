@@ -65,6 +65,27 @@ export class RuntimeManager {
     this.store.actions.setHostConfig(hostId, next);
   }
 
+  /** Remembers a host's password on this device and connects with it. */
+  async setPassword(hostId: string, password: string) {
+    this.updateHost(hostId, { password });
+    await this.reconnectHost(hostId);
+  }
+
+  /** "Forget this device": drops the stored password and the connection that used it. */
+  async forgetPassword(hostId: string) {
+    this.updateHost(hostId, { password: undefined });
+    await this.reconnectHost(hostId);
+  }
+
+  private updateHost(hostId: string, change: Partial<HostConfig>) {
+    const host = this.file.hosts.find((h) => h.id === hostId);
+    if (!host) return;
+    const next = { ...host, ...change };
+    this.file = { ...this.file, hosts: this.file.hosts.map((h) => (h.id === hostId ? next : h)) };
+    if (this.persist) saveHosts(this.file);
+    this.store.actions.setHostConfig(hostId, next);
+  }
+
   /** Drops the connection and dials again (the SDK also retries on its own). */
   async reconnectHost(hostId: string) {
     const config = this.file.hosts.find((h) => h.id === hostId);

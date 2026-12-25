@@ -2,6 +2,7 @@
  * Files tab: the workspace's directory tree (folders first, lazily listed through the
  * daemon), with git change markers. Enter opens a file in the main pane.
  */
+import { TOUCH } from "../../util/touch";
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,7 +44,7 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
     [files.listings, expanded, showHidden, changes.files, key],
   );
   const cur = indexOfPath(rows, cursorPath);
-  const view = Math.max(3, height - 2);
+  const view = TOUCH ? Math.max(1, Math.floor((Math.max(3, height - 2)) / 2)) : Math.max(3, height - 2);
   const first = keepVisible(cur, start, view, rows.length);
   useEffect(() => {
     if (first !== start) setStart(first);
@@ -128,7 +129,7 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
         const color = row.kind === "directory" ? t.text : row.kind === "note" ? t.subtle : row.change ? t.warning : t.muted;
         const markColor = row.change === "A" ? t.success : row.change === "D" ? t.error : t.warning;
         return (
-          <box key={row.key} height={1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursorPath(row.key); activate(row); }}>
+          <box key={row.key} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursorPath(row.key); activate(row); }}>
             <text wrapMode="none">
               <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
               <span fg={t.subtle}>{`${indent}${glyph}`}</span>
@@ -151,9 +152,9 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
           {`${rows.length} item${rows.length === 1 ? "" : "s"}  ·  dotfiles ${showHidden ? "shown" : "hidden"}`}
         </text>
       </box>
-      <box flexDirection="column" flexGrow={1} overflow="hidden">{body}</box>
+      <box flexDirection="column" flexGrow={1} overflow="hidden" onMouseScroll={(e) => { const { rows } = live.current; const at = indexOfPath(rows, cursorRef.current) + (e.scroll?.direction === "up" ? -1 : 1); setCursorPath(rows[Math.max(0, Math.min(rows.length - 1, at))]?.key ?? null); }}>{body}</box>
       <box height={1} flexShrink={0}>
-        <text fg={t.subtle} wrapMode="none">{truncate(focused ? "⏎ open · h/l fold · . dotfiles · r" : "tab/C to focus", inner)}</text>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "" : truncate(focused ? "⏎ open · h/l fold · . dotfiles · r" : "tab/C to focus", inner)}</text>
       </box>
     </box>
   );

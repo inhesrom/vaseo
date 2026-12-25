@@ -24,7 +24,7 @@ const step = (s: string) => console.log(`• ${s}`);
 try {
   await until(() => !!store.getState().hosts.local?.loaded.agents, 10_000, "connection");
   step("connected");
-  const handle = await rt.createAgent({ cwd: "/tmp/patteo-e2e", config: { provider: model, modeId: "plan" }, prompt: "Reply with exactly one word: pong", title: "patteo e2e (safe to delete)" });
+  const handle = await rt.createAgent({ cwd: "/tmp/vaseo-e2e", config: { provider: model, modeId: "plan" }, prompt: "Reply with exactly one word: pong", title: "vaseo e2e (safe to delete)" });
   step(`created agent ${handle.id.slice(0, 8)} with ${model}`);
   const release = rt.openTimeline(handle.id);
   const key = timelineKey("local", handle.id);

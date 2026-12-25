@@ -5,7 +5,7 @@
  */
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
-import { homedir } from "node:os";
+import { homedir } from "#platform";
 import { join } from "node:path";
 import { useRef, useState } from "react";
 import { selection } from "../../keyboard/commands";

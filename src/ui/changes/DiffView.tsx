@@ -2,6 +2,7 @@
  * One file's diff, shown in the main pane in place of the conversation while
  * `ui.diffPath` is set. Esc returns to the panel.
  */
+import { TOUCH } from "../../util/touch";
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useRef } from "react";
@@ -141,8 +142,8 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
           body
         )}
       </scrollbox>
-      <box height={1} flexShrink={0}>
-        <text fg={t.subtle} wrapMode="none">{"j/k · [ ] file · esc back · P PR"}</text>
+      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.setDiffPath(null); ui.actions.setFilePath(null); ui.actions.openPanel(ui.getState().panelTab); } }}>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "j/k · [ ] file · esc back · P PR"}</text>
       </box>
     </box>
   );

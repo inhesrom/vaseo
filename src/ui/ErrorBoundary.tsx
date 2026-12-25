@@ -23,7 +23,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: s
     return (
       <box flexDirection="column" padding={1}>
         <text fg={catppuccinMocha.error}>{`✗ ${this.props.label ?? "This view"} crashed: ${this.state.error.message}`}</text>
-        <text fg={catppuccinMocha.subtle}>{"Switch tab or workspace to retry. Details: PATTEO_DEBUG=1 → ~/.config/patteo/patteo.log"}</text>
+        <text fg={catppuccinMocha.subtle}>{"Switch tab or workspace to retry. Details: VASEO_DEBUG=1 → ~/.config/vaseo/vaseo.log"}</text>
       </box>
     );
   }
