@@ -2,7 +2,7 @@
 
 Label: wayfinder:prototype
 Type: prototype
-Status: open
+Status: resolved
 Blocked by: none
 Map: ../map.md
 
@@ -19,3 +19,11 @@ Build a small logic prototype and push it through awkward cases:
 5. How does a split layout collapse to one pane on a narrow screen and come back?
 
 6. When a terminal is open on two devices, which one sets its size, and what does the other show? The daemon keeps one size per terminal (`../research/paseo-client-surface.md`, section 6).
+
+## Answer
+
+*Delegated default, 2026-12-25: the user asked to proceed and adjust later.*
+
+Each workspace has a tree of splits and each split has its own tabs. Narrow screens show the focused split and keep the tree.
+
+Detail: [`../spec.md`](../spec.md).

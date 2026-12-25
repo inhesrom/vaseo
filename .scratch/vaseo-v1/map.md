@@ -6,7 +6,7 @@ Charted: 2026-12-25
 
 ## Destination
 
-A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1: a vim-style client for Paseo daemons whose terminal and web versions share one interface. Someone can build from it without reopening a design question. Building happens after this map, apart from the throwaway proofs its tickets need.
+A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1: a vim-style client for Paseo daemons whose terminal and web versions share one interface. Someone can build from it without reopening a design question. **Reached 2026-12-25: [`spec.md`](spec.md).** The user then asked to start building and adjust as we go, so items marked *(default)* are the agent's choices, still open to change.
 
 ## Notes
 
@@ -44,6 +44,18 @@ A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1:
 - [OpenTUI in the browser](issues/02-opentui-in-the-browser.md): possible, by moving a community fork's WebAssembly layer onto OpenTUI 0.9.19. React support and iPhone are unproven, upstream has no plans to help, and vaseo would maintain the layer.
 - [Paseo client surface](issues/03-paseo-client-surface.md): the user's daemon version supports everything in version 1 except searching inside files, though about half the calls are unsupported by Paseo. Pin client 0.22.4. Each host needs its own HTTPS address and must allow the page's origin. Forced archiving can delete uncommitted work.
 - [Browser input limits](issues/04-browser-input-limits.md): only plain keys and Space sequences work everywhere, so `Ctrl`, `Alt` and `Shift+Enter` bindings can only be extras. Copying needs HTTPS and usually a tap. The phone composer should be a real text box, because dictation breaks keystroke input.
+- [The look](issues/01-the-look.md) *(default)*: Layout A, with layout C's strip as the collapsed sidebar.
+- [Browser proof](issues/05-browser-proof.md) *(default)*: patteo's interface runs in the browser at desktop and touch sizes; Safari and dictation still need specific checks.
+- [Web route verdict](issues/06-web-route-verdict.md) *(default)*: run in the browser, and maintain the OpenTUI patches.
+- [Tabs, splits and modes](issues/07-tabs-splits-and-modes.md) *(default)*: a split tree per workspace, with tabs per split.
+- [Key map](issues/08-key-map.md) *(default)*: Neovim modes, the Space menu, and no modifier-only actions.
+- [File, diff and PR viewers](issues/09-file-diff-and-pr-viewers.md) *(default)*: read-only viewers; file search runs `rg` in a terminal tab.
+- [Workspaces and worktrees](issues/10-workspaces-and-worktrees.md) *(default)*: never force an archive, and check for uncommitted work first.
+- [Settings sync](issues/11-settings-sync.md) *(default)*: one host keeps a sync file, without passwords.
+- [Hosting and sign-in](issues/12-hosting-and-sign-in.md) *(default)*: `vaseo web` behind one tailnet address.
+- [Code structure and upstream](issues/13-code-structure-and-upstream.md) *(default)*: one package with a platform folder.
+- [Write the spec](issues/14-write-the-spec.md) *(default)*: written; defaults are marked so they can be changed.
+- [Touch interface](issues/15-touch-interface.md) *(default)*: the proof's touch version is the starting design.
 
 ## Not yet specified
 

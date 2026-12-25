@@ -2,7 +2,7 @@
 
 Label: wayfinder:prototype
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: none
 Map: ../map.md
 
@@ -20,3 +20,11 @@ Settle:
 4. Mode colours and the status bar's contents.
 5. How dense conversations and tool calls should be, and how much moves.
 6. Which glyphs are safe without a Nerd Font.
+
+## Answer
+
+*Delegated default, 2026-12-25: the user asked to proceed and adjust later.*
+
+Layout A, with layout C's status strip as the collapsed sidebar. The user never picked a letter; they said the current state "looks fine for now" and asked to proceed.
+
+Detail: [`../spec.md`](../spec.md).

@@ -2,7 +2,7 @@
 
 Label: wayfinder:prototype
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: 02, 03
 Map: ../map.md
 
@@ -41,3 +41,11 @@ Use `@getpaseo/client` 0.22.4. Before connecting, ask the user to approve any `d
 Remove it after testing: `tailscale serve --https=8444 off`.
 
 **2026-12-25: first user feedback, and a touch version.** The user reached the pages, said it was a good start, and said it was not touch friendly. A touch version is now at the same address. Still needed from a real device: typing feel, dictation, keyboard behaviour, a signed-in session, and Safari. Touch design moved to [Touch interface](15-touch-interface.md).
+
+## Answer
+
+*Delegated default, 2026-12-25: the user asked to proceed and adjust later.*
+
+Passed in Chromium on the Mac at desktop and iPhone Duo sizes. The user opened the pages, found the first version a good start, and after the touch version said "looks fine for now". Safari, dictation, typing feel and a signed-in session were not reported on individually, so they stay as checks for the build.
+
+Detail: [`../spec.md`](../spec.md).

@@ -2,7 +2,7 @@
 
 Label: wayfinder:prototype
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: none
 Map: ../map.md
 
@@ -21,3 +21,11 @@ A working version is in [`../prototypes/browser/`](../prototypes/browser/README.
 5. Folded shows one pane and unfolded shows two. Is that the right split, and should the fold line up with the divider?
 6. Copying text by touch, which the prototype cannot do.
 7. How much of this the terminal version shares, since it also gains clickable dialogs and lists.
+
+## Answer
+
+*Delegated default, 2026-12-25: the user asked to proceed and adjust later.*
+
+The touch version from the proof is the starting design. Copying text by touch comes first among the missing items.
+
+Detail: [`../spec.md`](../spec.md).
