@@ -41,7 +41,7 @@ A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1:
 
 <!-- one line per resolved ticket: gist, then link -->
 
-None yet.
+- [Browser input limits](issues/04-browser-input-limits.md): only plain keys and Space sequences work everywhere, so `Ctrl`, `Alt` and `Shift+Enter` bindings can only be extras. Copying needs HTTPS and usually a tap. The phone composer should be a real text box, because dictation breaks keystroke input.
 
 ## Not yet specified
 
