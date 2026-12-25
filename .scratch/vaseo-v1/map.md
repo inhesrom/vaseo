@@ -41,6 +41,7 @@ A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1:
 
 <!-- one line per resolved ticket: gist, then link -->
 
+- [OpenTUI in the browser](issues/02-opentui-in-the-browser.md): possible, by moving a community fork's WebAssembly layer onto OpenTUI 0.9.19. React support and iPhone are unproven, upstream has no plans to help, and vaseo would maintain the layer.
 - [Browser input limits](issues/04-browser-input-limits.md): only plain keys and Space sequences work everywhere, so `Ctrl`, `Alt` and `Shift+Enter` bindings can only be extras. Copying needs HTTPS and usually a tap. The phone composer should be a real text box, because dictation breaks keystroke input.
 
 ## Not yet specified

@@ -15,3 +15,12 @@ Build a throwaway page that loads the UI in WebAssembly, signs in to the user's 
 Record: whether it renders correctly, typing delay, scrolling with a long conversation, download size, startup time, whether the phone keyboard works, and every change needed to OpenTUI or patteo. Ask the user before any daemon or Tailscale change.
 
 On the iPhone, run the checklist at the end of `../research/browser-input-limits.md`, in a Safari tab and from the home screen. Include dictation.
+
+Work in this order, and stop at the first step that cannot be made to work:
+
+1. Build OpenTUI 0.9.19 to WebAssembly with the fork's changes. Needs Zig 0.17.1 and Bun, neither of which was on the user's PATH at charting.
+2. Render one `@opentui/react` component and give it input.
+3. Render patteo's streaming Markdown and its terminal pane.
+4. Connect to the daemon, then test on the iPhone.
+
+If step 1 or 2 fails, go straight to Web route verdict with streaming as the expected answer. Details: `../research/opentui-in-the-browser.md`.
