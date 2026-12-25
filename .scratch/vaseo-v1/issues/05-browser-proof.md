@@ -2,7 +2,7 @@
 
 Label: wayfinder:prototype
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: 02, 03
 Map: ../map.md
 
