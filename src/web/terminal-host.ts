@@ -456,7 +456,9 @@ export class GhosttyBrowserHost<
       return Promise.reject(new Error("Clipboard API unavailable"))
     }
 
-    return navigator.clipboard.writeText(text)
+    // The browser may refuse. The renderer calls this on its own and nobody waits for the answer;
+    // copying that the user asked for goes through #platform, which reports failure.
+    return navigator.clipboard.writeText(text).catch(() => {})
   }
 
   public setTitle(title: string): void {

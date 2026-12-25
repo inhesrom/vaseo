@@ -88,6 +88,8 @@ export class RuntimeManager {
 
   /** Remembers a host's password on this device and connects with it. */
   async setPassword(hostId: string, password: string) {
+    // The old refusal is over; leaving it up would ask again before the new password is even tried.
+    this.store.actions.setConnection(hostId, { status: "connecting", attempt: 1 });
     this.updateHost(hostId, { password });
     await this.reconnectHost(hostId);
   }

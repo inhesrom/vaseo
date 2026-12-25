@@ -1582,10 +1582,10 @@ index 000000000..1732b29be
 +await installOpenTUIWasm({ source: readFileSync(wasmPath), onWrite: (_fd, bytes) => process.stderr.write(bytes) })
 diff --git a/packages/core/src/browser/wasm.ts b/packages/core/src/browser/wasm.ts
 new file mode 100644
-index 000000000..894b0a020
+index 000000000..bb520aeb2
 --- /dev/null
 +++ b/packages/core/src/browser/wasm.ts
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,129 @@
 +import { WASM_FFI_GLOBAL_KEY, type WasmFfiHost } from "../platform/ffi-wasm.js"
 +
 +export interface OpenTUIWasmOptions {
@@ -1658,6 +1658,17 @@ index 000000000..894b0a020
 +      data.setUint16(out + 2, 0, true)
 +      data.setBigUint64(out + 8, 0n, true)
 +      data.setBigUint64(out + 16, 0n, true)
++      return WASI_ESUCCESS
++    },
++    // An empty environment. libc reads it on the first log message and exits the
++    // whole module (code 71) if it cannot.
++    environ_sizes_get(count: number, size: number) {
++      const data = view()
++      data.setUint32(count, 0, true)
++      data.setUint32(size, 0, true)
++      return WASI_ESUCCESS
++    },
++    environ_get() {
 +      return WASI_ESUCCESS
 +    },
 +    fd_prestat_get() {

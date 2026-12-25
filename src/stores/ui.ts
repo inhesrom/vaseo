@@ -40,7 +40,8 @@ export type Modal =
   | { kind: "addFolder"; thenAgent?: boolean }
   | { kind: "archiveWorkspace" }
   | { kind: "removeProject" }
-  | { kind: "settings"; section?: string }
+  | { kind: "settings"; section?: string; row?: string }
+  | { kind: "keys"; command: string }
   | { kind: "sidebarMenu"; hostId: string; target: SidebarMenuTarget; /** Screen cell the menu opens at. */ x: number; y: number }
   | { kind: "openIn"; hostId: string; workspaceId: string }
   | { kind: "renameWorkspace"; hostId: string; workspaceId: string }

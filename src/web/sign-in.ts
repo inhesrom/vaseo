@@ -12,6 +12,7 @@ export function mountSignIn(state: AppContextValue, focusTerminal: () => void) {
   const message = dialog.querySelector<HTMLElement>("#sign-in-message")!;
   let hostId: string | null = null;
   let dismissed = "";
+  const words = (error: string) => (/incorrect/i.test(error) ? "That password was not accepted. Try again." : "Enter this host's Paseo daemon password. It stays on this device.");
 
   const check = () => {
     const s = state.store.getState();
@@ -25,10 +26,11 @@ export function mountSignIn(state: AppContextValue, focusTerminal: () => void) {
       }
       return;
     }
-    if (dialog.open || dismissed === `${host.config.id}:${error}`) return;
+    if (dialog.open) return void (message.textContent = words(error));
+    if (dismissed === `${host.config.id}:${error}`) return;
     hostId = host.config.id;
     user.value = host.config.label;
-    message.textContent = /incorrect/i.test(error) ? "That password was not accepted. Try again." : "Enter this host's Paseo daemon password.";
+    message.textContent = words(error);
     password.value = "";
     dialog.showModal();
     password.focus();

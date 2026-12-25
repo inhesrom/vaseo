@@ -6,10 +6,11 @@ import { CONFIG_DIR } from "../../config/paths";
 import { SETTINGS_FILE, type Settings } from "../../config/settings";
 import { activeCommands } from "../../keyboard/dispatch";
 import { keyLabel } from "../../keyboard/keys";
-import { selection } from "../../keyboard/commands";
+import { COMMANDS, selection } from "../../keyboard/commands";
+import { conflictsOf, describeConflicts } from "../../keyboard/remap";
 import { useApp, useSession, useSettings } from "../../stores/context";
 import { THEMES } from "../../theme/themes";
-import { TOUCH } from "../../util/touch";
+import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { Backdrop } from "./Overlay";
 import { useTheme } from "../../theme/theme";
 import { padEnd, truncate } from "../text";
@@ -24,6 +25,8 @@ interface Row {
   label: string;
   value: string;
   hint?: string;
+  /** The hint is a problem. */
+  warn?: boolean;
   /** ←/→/⏎ change the value. */
   change?: (dir: 1 | -1) => void;
 }
@@ -31,7 +34,7 @@ interface Row {
 const cycleIn = <T,>(list: readonly T[], cur: T, dir: number): T => list[(Math.max(0, list.indexOf(cur)) + dir + list.length) % list.length]!;
 const onOff = (b: boolean) => (b ? "on" : "off");
 
-export function SettingsModal({ initialSection }: { initialSection?: string }) {
+export function SettingsModal({ initialSection, initialRow }: { initialSection?: string; initialRow?: string }) {
   const t = useTheme();
   const { ui, store, runtimes, settings: settingsStore } = useApp();
   const dims = useTerminalDimensions();
@@ -42,7 +45,7 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
   const activeHost = useSession((x) => x.activeHostId);
   const [section, setSection] = useState<Section>((SECTIONS as readonly string[]).includes(initialSection ?? "") ? (initialSection as Section) : "appearance");
   const [col, setCol] = useState<"nav" | "rows">(initialSection ? "rows" : "nav");
-  const [row, setRow] = useState(0);
+  const [row, setRow] = useState(() => Math.max(0, activeCommands().findIndex((c) => c.id === initialRow)));
   const [providers, setProviders] = useState<ReturnType<typeof usableProviders>>([]);
 
   useEffect(() => {
@@ -107,15 +110,22 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
       }),
       { id: "add", label: "Add a host…", value: "", change: () => ui.actions.openModal({ kind: "addHost" }) },
     ],
-    keyboard: activeCommands()
-      .filter((c) => c.keys.length)
-      .map((c) => ({ id: c.id, label: c.title, value: c.keys.map(keyLabel).join("  "), hint: c.id })),
+    keyboard: activeCommands().map((c) => {
+      const clash = s.keymap[c.id] ? describeConflicts(conflictsOf(c.id, c.keys, activeCommands(), COMMANDS)) : "";
+      return {
+        id: c.id,
+        label: c.title,
+        value: c.keys.map(keyLabel).join("  ") || "not set",
+        hint: clash || (s.keymap[c.id] ? "changed" : c.id),
+        warn: !!clash,
+        change: () => ui.actions.openModal({ kind: "keys", command: c.id }),
+      };
+    }),
     about: [
       { id: "version", label: "vaseo", value: String((pkg as { version?: string }).version ?? "dev") },
       { id: "daemon", label: "Daemon", value: activeHost && hosts[activeHost]?.serverVersion ? `v${hosts[activeHost]!.serverVersion}` : "unknown", hint: activeHost ? hosts[activeHost]?.config.url : undefined },
       { id: "config", label: "Settings file", value: truncate(SETTINGS_FILE, 60) },
       { id: "themes", label: "Custom themes", value: truncate(`${CONFIG_DIR}/themes/*.json`, 60), hint: `${custom.length} loaded` },
-      { id: "keys", label: "Remap keys", value: 'config.json → "keymap": { "<command id>": ["ctrl+…"] }' },
     ],
   };
   const list = rows[section];
@@ -154,17 +164,23 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
     if (k.name === "right" || k.name === "l" || k.name === "return" || k.name === "space") return r.change(1);
   });
 
-  const width = Math.min(Math.max(56, dims.width - 2), 118);
-  const height = Math.min(26, dims.height - 2);
-  const navW = 16;
+  // On a phone the sections sit above the rows, and each row gets lines enough to tap.
+  const compact = dims.width < COMPACT_COLS;
+  const lines = compact ? 3 : TOUCH ? 2 : 1;
+  const width = compact ? dims.width : Math.min(dims.width - 2, 118);
+  const height = compact ? dims.height - 2 : Math.min(26, dims.height - 2);
+  const navW = compact ? 0 : 16;
   const rowsW = width - navW - 5;
-  const view = height - 4;
+  const view = Math.max(1, Math.floor((height - (compact ? 7 : 4)) / lines));
   // Columns are sized from the panel and the widest value in this section, so a short
   // value ("● on") never reserves the space a long one needs — and hints get the rest.
   const labelCol = Math.min(26, Math.max(12, Math.floor(rowsW * 0.36)));
   const valueW = (r: Row) => (r.value === "on" || r.value === "off" ? 4 : [...r.value].length + (r.change ? 3 : 0));
   const valueCol = Math.min(Math.max(10, ...list.map(valueW)), Math.floor(rowsW * 0.48));
-  const cols = { label: labelCol, value: valueCol, hint: Math.max(0, rowsW - labelCol - valueCol - 2) };
+  const cols = compact
+    ? { label: rowsW, value: Math.min(Math.max(8, ...list.map(valueW)), Math.floor(width * 0.55)), hint: 0 }
+    : { label: labelCol, value: valueCol, hint: Math.max(0, rowsW - labelCol - valueCol - 2) };
+  if (compact) cols.hint = Math.max(0, width - cols.value - 8);
   const start = Math.max(0, Math.min(cur - view + 1, list.length - view));
   return (
     <>
@@ -177,7 +193,7 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
       height={Math.min(dims.height, height + 2)}
       zIndex={100}
       backgroundColor={t.raised}
-      flexDirection="row"
+      flexDirection={compact ? "column" : "row"}
       paddingTop={3}
       paddingLeft={1}
       paddingRight={1}
@@ -185,17 +201,21 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
     >
       <box position="absolute" left={3} top={1}><text fg={t.text} attributes={TextAttributes.BOLD}>{"Settings"}</text></box>
       <box position="absolute" right={3} bottom={0}><text fg={t.subtle}>{TOUCH ? "" : col === "nav" ? "↑↓ section · ⏎ open · esc close" : "↑↓ move · ←→/⏎ change · esc back"}</text></box>
-      <box width={navW} flexDirection="column" flexShrink={0} paddingLeft={1}>
+      {TOUCH ? <box position="absolute" right={0} top={0} width={7} height={3} alignItems="center" justifyContent="center" onMouseDown={() => ui.actions.closeModal()}><text fg={t.subtle}>{"✕"}</text></box> : null}
+      <box width={compact ? "100%" : navW} flexDirection={compact ? "row" : "column"} flexWrap={compact ? "wrap" : "no-wrap"} columnGap={compact ? 1 : 0} marginBottom={compact ? 1 : 0} flexShrink={0} paddingLeft={1}>
         {SECTIONS.map((sec) => {
           const on = sec === section;
           return (
-            <box key={sec} height={1} backgroundColor={on ? (col === "nav" ? t.element : t.raised) : undefined}>
-              <text fg={on ? t.text : t.muted} attributes={on ? TextAttributes.BOLD : TextAttributes.NONE}>{`${on ? "▌" : " "} ${TITLES[sec]}`}</text>
+            <box key={sec} height={TOUCH ? 2 : 1} onMouseDown={() => setNav({ section: sec, col: "rows", row: 0 })} backgroundColor={on ? (col === "nav" ? t.element : t.raised) : undefined}>
+              <text selectable={false} fg={on ? t.text : t.muted} attributes={on ? TextAttributes.BOLD : TextAttributes.NONE}>{`${on ? "▌" : " "} ${TITLES[sec]}`}</text>
             </box>
           );
         })}
       </box>
-      <box flexGrow={1} flexDirection="column" paddingLeft={2} paddingRight={1}>
+      <box flexGrow={1} flexDirection="column" paddingLeft={2} paddingRight={1} onMouseScroll={(e) => {
+        const by = e.scroll?.direction === "up" ? -1 : e.scroll?.direction === "down" ? 1 : 0;
+        if (by) setNav({ col: "rows", row: Math.max(0, Math.min(nav.current.rows[nav.current.section].length - 1, nav.current.row + by)) });
+      }}>
         {list.slice(start, start + view).map((r, i) => {
           const on = col === "rows" && start + i === cur;
           const isBool = r.value === "on" || r.value === "off";
@@ -207,22 +227,26 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
           const valueText = isBool ? (r.value === "on" ? "● on" : "○ off") : truncate(r.value, Math.max(3, valueW - (changer ? 3 : 0)));
           const pad = Math.max(0, valueW - [...valueText].length - (changer ? 3 : 0));
           return (
-            <box key={r.id} height={1} flexShrink={0} backgroundColor={on ? t.element : undefined}>
-              <text wrapMode="none">
+            <box key={r.id} height={lines} flexShrink={0} flexDirection="column" onMouseDown={() => {
+              setNav({ col: "rows", row: start + i });
+              r.change?.(1);
+            }} backgroundColor={on ? t.element : undefined}>
+              <text wrapMode="none" selectable={false}>
                 <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
-                <span fg={on ? t.text : t.muted}>{padEnd(truncate(r.label, cols.label - 1), cols.label)}</span>
+                <span fg={on ? t.text : t.muted}>{compact ? truncate(r.label, width - 6) : padEnd(truncate(r.label, cols.label - 1), cols.label)}</span>
+                {compact ? "\n  " : null}
                 {changer ? <span fg={on ? t.accent : t.subtle}>{"‹ "}</span> : null}
                 <span fg={isBool ? (r.value === "on" ? t.success : t.subtle) : t.text} attributes={TextAttributes.BOLD}>
                   {valueText}
                 </span>
                 {changer ? <span fg={on ? t.accent : t.subtle}>{" ›"}</span> : null}
                 {" ".repeat(pad)}
-                {r.hint && hintW > 4 ? <span fg={t.subtle}>{` ${truncate(r.hint, hintW)}`}</span> : null}
+                {r.hint && hintW > 4 && (!compact || r.warn) ? <span fg={r.warn ? t.warning : t.subtle}>{` ${truncate(r.hint, hintW)}`}</span> : null}
               </text>
             </box>
           );
         })}
-        {section === "appearance" ? <ThemePreview /> : null}
+        {section === "appearance" && (!compact || dims.height > 44) ? <ThemePreview /> : null}
       </box>
     </box>
     </>

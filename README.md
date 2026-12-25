@@ -19,13 +19,34 @@ Add `?demo` to the address to try it with sample data and no daemon.
 
 ### From your phone or another machine
 
-`vaseo web` listens on this machine only. Tailscale can publish it to your tailnet:
+`vaseo web` listens on this machine only. To publish it to your tailnet, not the internet:
 
 ```sh
-tailscale serve --bg --https=8444 http://127.0.0.1:8099
+bun src/index.tsx web --tailscale 8444   # shows the command and asks first
 ```
 
 The daemon must accept your machine's `ts.net` name (`daemon.hostnames` in Paseo's config), and should have a password. Turn it off with `tailscale serve --https=8444 off`.
+
+## Use it
+
+Keys follow Neovim. `Space` opens a popup of what comes next, and `?` lists everything.
+
+| Keys | Do |
+| --- | --- |
+| `Space Space` | Jump to any workspace, agent, terminal or file |
+| `Space a a` / `Space a s` | New agent / open another agent |
+| `Space s f` / `Space s g` / `/` | Find a file / search inside files / search this tab |
+| `Space w v` / `Space w s` | Split side by side / one above the other |
+| `gt` `gT` `3gt` | Change tabs |
+| `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
+| `i`, `Esc` | Write a message / back to Normal mode |
+| `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |
+
+- Closing a tab only hides it on this device; the agent or terminal keeps running. `Space a x` stops an agent's turn.
+- Change any key under Settings, Keyboard. It warns when a key is already taken.
+- Archiving a worktree never uses force, and asks again when there is uncommitted work.
+- Theme, keys, settings and the host list follow you through `~/.config/vaseo/sync.json` on one host. Passwords, tabs and splits stay on each device.
+- On a phone: tap, swipe between panes, hold a message to copy it, and use the bottom bar for the rest.
 
 ## Work on it
 
@@ -33,6 +54,10 @@ The daemon must accept your machine's `ts.net` name (`daemon.hostnames` in Paseo
 bun run typecheck
 bun test
 bun run check:web            # drives the browser version in Chromium
+
+# Against a real but throwaway Paseo daemon, never your own:
+E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… bun scripts/e2e-daemon.ts
+E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… node scripts/e2e-web.mjs
 ```
 
 - `src/platform/` is everything that differs between terminal and browser.

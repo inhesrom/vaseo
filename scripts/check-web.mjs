@@ -62,6 +62,10 @@ async function touch(name, width, height, panes) {
   await t.ev(() => document.activeElement.blur()); await t.wait(200); await tapText("hello by touch", 700);
   expect(`${name}: long press shows a message as text`, await t.ev(() => [document.getElementById("copy").open, document.getElementById("copy-text").textContent]), [true, "hello by touch"]); await t.shot("copy");
   await t.page.tap("#copy-close"); await t.wait(150); expect(`${name}: and closes`, await t.ui("modal"), null);
+  await t.ev(() => vaseo.state.ui.actions.openModal({ kind: "settings", section: "appearance" })); await t.wait(250); await t.shot("settings");
+  await tapText("Animations"); expect(`${name}: a setting changes with a tap`, await t.ev(() => vaseo.state.settings.getState().settings.reduceMotion), true); await tapText("Animations");
+  await tapText("Keyboard"); await t.wait(150); await t.shot("settings-keys"); await tapText("Next match"); await t.wait(200); await t.shot("keys");
+  expect(`${name}: and keys open for editing`, (await t.ui("modal"))?.kind, "keys"); await tapText("esc back"); await t.wait(150); await tapText("✕"); await t.wait(150); expect(`${name}: settings close with a tap`, await t.ui("modal"), null);
   const before = await t.text(); await swipe(width * 0.7, height * 0.25, width * 0.7, height * 0.55);
   expect(`${name}: swipe scrolls`, (await t.text()) !== before);
   await t.ev(() => document.activeElement.blur()); await t.wait(150);

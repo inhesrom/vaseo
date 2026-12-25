@@ -20,6 +20,7 @@ import { PromptModal } from "./modals/PromptModal";
 import { KeyPopup } from "./KeyPopup";
 import { VisualLayer } from "./VisualLayer";
 import { PermissionsModal } from "./modals/PermissionsModal";
+import { KeysModal } from "./modals/KeysModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { ConfirmModal, HelpModal, ModeModal, ModelModal, PaletteModal, AgentsModal, ThinkingModal } from "./modals/simple";
 import { SidebarMenu } from "./sidebar/ContextMenu";
@@ -240,7 +241,9 @@ function ModalLayer() {
     case "removeProject":
       return <ArchiveWorkspaceModal projects />;
     case "settings":
-      return <SettingsModal initialSection={modal.section} />;
+      return <SettingsModal initialSection={modal.section} initialRow={modal.row} />;
+    case "keys":
+      return <KeysModal command={modal.command} />;
     case "renameWorkspace":
       return <RenameWorkspaceModal hostId={modal.hostId} workspaceId={modal.workspaceId} />;
     case "openIn":
