@@ -46,7 +46,8 @@ Working copies live in `~/.local/share/vaseo-proof`, and Zig 0.17.1 and Bun 1.4.
 ```sh
 export PATH=~/.local/share/vaseo-tools/bin:$PATH
 cd ~/.local/share/vaseo-proof/web
-bun build.ts src/patteo.tsx   # demo data; use src/live.tsx for a real daemon
+bun build.ts src/patteo.tsx dist        # demo data, at /
+bun build.ts src/live.tsx dist/live     # real daemon, at /live/
 bun serve.ts 8099             # then open http://127.0.0.1:8099/
 ```
 

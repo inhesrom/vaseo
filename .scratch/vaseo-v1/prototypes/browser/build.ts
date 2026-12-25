@@ -1,7 +1,7 @@
 import { browserShimAliases } from "../opentui/packages/core/src/browser/shims/index.ts"
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-const O = resolve(import.meta.dir, "../opentui/packages"), app = resolve(import.meta.dir, process.argv[2]!), out = resolve(import.meta.dir, "dist")
+const O = resolve(import.meta.dir, "../opentui/packages"), app = resolve(import.meta.dir, process.argv[2]!), out = resolve(import.meta.dir, process.argv[3] ?? "dist")
 const shims = browserShimAliases()
 const plugin: Bun.BunPlugin = { name: "proof", setup(b) {
   b.onResolve({ filter: /^node:fs$/ }, (a) => a.importer.includes("/patteo/") ? { path: resolve(import.meta.dir, "src/fs.ts") } : undefined)
@@ -12,7 +12,7 @@ const plugin: Bun.BunPlugin = { name: "proof", setup(b) {
   b.onResolve({ filter: /^@opentui\/react\/jsx-(dev-)?runtime$/ }, (a) => ({ path: `${O}/react/${a.path.split("/")[2]}.js` }))
   b.onResolve({ filter: /^react(-reconciler|-devtools-core)?(\/.*)?$/ }, (a) => { try { return { path: Bun.resolveSync(a.path, `${O}/react`) } } catch { return undefined } })
 } }
-rmSync(out, { recursive: true, force: true }); mkdirSync(out)
+rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true })
 const common = { target: "browser", format: "esm", minify: true, sourcemap: "external", conditions: ["browser"], plugins: [plugin], external: ["*.wasm", "*.scm", "react-devtools-core", "ws"], define: { "process.env.NODE_ENV": '"production"' }, tsconfig: undefined } as const
 for (const r of [await Bun.build({ ...common, entrypoints: ["src/main.ts"], outdir: out, splitting: true }), await Bun.build({ ...common, entrypoints: [`${O}/core/src/browser/parser.worker.ts`], outdir: out, naming: "parser.worker.js" })]) { if (!r.success) { console.error(r.logs.join("\n")); process.exit(1) } }
 cpSync(`${O}/native/lib/wasm32-wasi/opentui.wasm`, `${out}/opentui.wasm`); cpSync("node_modules/ghostty-web/ghostty-vt.wasm", `${out}/ghostty-vt.wasm`); cpSync(Bun.resolveSync("web-tree-sitter/tree-sitter.wasm", `${O}/core`), `${out}/tree-sitter.wasm`)
