@@ -16,8 +16,13 @@ import { composerHeight, maxComposerLines } from "../agent/composer-size";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { TabBar } from "./TabBar";
 import * as T from "./tabs-model";
+import { parseTab } from "./layout-model";
+import { defaultTabs, tabAlive } from "./open-tabs";
+import { TerminalPane } from "./TerminalPane";
 import { useSelectedWorkspace } from "./use-workspace";
 import { tabsKey } from "../../stores/ui";
+
+const NONE: string[] = [];
 
 export function WorkspacePane({ width, height }: { width: number; height: number }) {
   const t = useTheme();
@@ -33,24 +38,21 @@ export function WorkspacePane({ width, height }: { width: number; height: number
   const composerMaxLines = maxComposerLines(Math.max(6, height - 4));
   const [composerRows, setComposerRows] = useState(composerHeight(1, composerMaxLines));
 
-  // Drop tabs whose agents were archived, removed or moved to another workspace.
+  // The same tabs Paseo shows: every live agent and terminal here, minus what was closed on this device.
+  const closed = useUi((s) => (key ? s.closedTabs[key] : undefined)) ?? NONE;
   useEffect(() => {
-    if (!key || !host || !agentsLoaded) return;
-    ui.actions.updateTabs(key, (s) =>
-      T.pruneTabs(s, (id) => {
-        const a = host.agents[id];
-        return !!a && !a.archivedAt && a.workspaceId === workspace?.id;
-      }),
-    );
-  }, [key, host?.agents, agentsLoaded]);
+    if (!key || !host || !workspace || !agentsLoaded) return;
+    const open = defaultTabs(host, workspace.id);
+    // Agents come newest first, so this is the latest one that has a tab.
+    const prefer = agents.find((x) => open.includes(x.id) && !closed.includes(x.id))?.id;
+    ui.actions.updateTabs(key, (s) => T.reconcileTabs(s, { alive: (id) => tabAlive(host, workspace.id, id), open, closed, prefer }));
+  }, [key, host?.agents, host?.terminals, agentsLoaded, host?.loaded.terminals, closed]);
 
-  // First visit to a workspace this session: open its most recent agent, like Desktop.
-  const autoOpened = useRef(new Set<string>());
+  const active = tabs.active ? parseTab(tabs.active) : null;
+  // Leaving a terminal's tab also leaves Terminal mode.
   useEffect(() => {
-    if (!key || !agentsLoaded || autoOpened.current.has(key)) return;
-    autoOpened.current.add(key);
-    if (tabs.tabs.length === 0 && agents[0]) ui.actions.updateTabs(key, (s) => T.openTab(s, agents[0]!.id));
-  }, [key, agentsLoaded, agents.length]);
+    if (ui.getState().focus === "terminal" && active?.kind !== "terminal") ui.actions.setFocus("main");
+  }, [active?.kind]);
 
   useEffect(() => setPickerCursor(0), [key, showPicker]);
 
@@ -89,7 +91,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
     if (k.name === "}") return ui.actions.updateTabs(key, (s) => T.moveTab(s, 1));
     if (k.name === "{") return ui.actions.updateTabs(key, (s) => T.moveTab(s, -1));
     if (k.name === "`") return tab(T.previousTab);
-    if (k.ctrl && k.name === "w") return ui.actions.updateTabs(key, (s) => T.closeTab(s));
+    if (k.ctrl && k.name === "w") return ui.actions.closeTab(key);
 
     if (pickerVisible) {
       const { cursor } = pickerRef.current;
@@ -104,7 +106,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
       return;
     }
     if (k.name === "o" || k.name === "+") return ui.actions.setPickerOpen(true);
-    if (k.name === "x") return ui.actions.updateTabs(key, (s) => T.closeTab(s));
+    if (k.name === "x") return ui.actions.closeTab(key);
     // Esc means "stop this turn" in the conversation; pane switching is Tab's job.
     if (k.name === "escape") {
       const agentId = ui.getState().tabs[key]?.active;
@@ -167,6 +169,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
         tabs={tabs.tabs}
         active={tabs.active}
         agents={host?.agents ?? {}}
+        terminals={host?.terminals ?? {}}
         width={inner}
         focused={focused}
         pickerOpen={showPicker}
@@ -175,7 +178,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
           ui.actions.updateTabs(key!, (s) => T.activateTab(s, id));
           ui.actions.setPickerOpen(false);
         }}
-        onClose={(id) => ui.actions.updateTabs(key!, (s) => T.closeTab(s, id))}
+        onClose={(id) => ui.actions.closeTab(key!, id)}
         onNew={() => {
           ui.actions.setFocus("main");
           ui.actions.setPickerOpen(true);
@@ -195,6 +198,10 @@ export function WorkspacePane({ width, height }: { width: number; height: number
               openAgent(id);
             }}
           />
+        ) : active?.kind === "terminal" && host ? (
+          <ErrorBoundary label="Terminal" resetKey={tabs.active!}>
+            <TerminalPane key={tabs.active} hostId={host.config.id} terminalId={active.ref} width={inner} height={contentHeight} />
+          </ErrorBoundary>
         ) : activeAgent && host && tabs.active ? (
           <ErrorBoundary label="Agent view" resetKey={tabs.active}>
             <AgentView

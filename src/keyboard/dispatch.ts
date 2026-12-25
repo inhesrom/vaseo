@@ -37,9 +37,28 @@ function findCommand(k: KeyLike): Command | undefined {
   });
 }
 
+let leaving = false;
+/** Ctrl+\\ then Ctrl+N stops typing in a terminal, as in Neovim. Ctrl+\\ twice sends it to the program. */
+function leaveTerminal(k: KeyLike): boolean {
+  if (!ctx || ctx.ui.getState().focus !== "terminal") {
+    leaving = false;
+    return false;
+  }
+  if (k.ctrl && (k.name === "\\" || k.sequence === "\x1c")) {
+    leaving = !leaving;
+    return leaving;
+  }
+  const was = leaving;
+  leaving = false;
+  if (!was || !k.ctrl || k.name !== "n") return false;
+  ctx.ui.actions.setFocus("main");
+  return true;
+}
+
 /** Runs the matching global command, if any. Returns true when the key was consumed. */
 export function dispatchGlobal(k: KeyLike): boolean {
   if (!ctx || ctx.ui.getState().modal) return false;
+  if (leaveTerminal(k)) return true;
   const cmd = findCommand(k);
   if (!cmd) return false;
   void Promise.resolve(cmd.run(ctx)).catch(() => {});

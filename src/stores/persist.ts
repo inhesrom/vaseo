@@ -19,6 +19,9 @@ export function loadUiState(file = STATE_FILE): Partial<PersistedUi> {
         Object.entries(raw.tabs).filter(([, t]) => t && Array.isArray(t.tabs) && Array.isArray(t.mru)),
       );
     }
+    if (raw.closedTabs && typeof raw.closedTabs === "object") {
+      out.closedTabs = Object.fromEntries(Object.entries(raw.closedTabs).filter(([, v]) => Array.isArray(v) && v.every((x) => typeof x === "string")));
+    }
     if (Array.isArray(raw.history)) out.history = raw.history.filter((h): h is string => typeof h === "string" && h.length > 0).slice(0, HISTORY_MAX);
     if (raw.hiddenWorkspaces && typeof raw.hiddenWorkspaces === "object") {
       out.hiddenWorkspaces = Object.fromEntries(Object.entries(raw.hiddenWorkspaces).filter(([, v]) => v === true));
@@ -41,6 +44,7 @@ export function persistUiState(ui: UiStore, file = STATE_FILE, delayMs = 400): (
       collapsed: s.collapsed,
       selectedWorkspace: s.selectedWorkspace,
       tabs: s.tabs,
+      closedTabs: s.closedTabs,
       sidebarVisible: s.sidebarVisible,
       history: s.history,
       hiddenWorkspaces: s.hiddenWorkspaces,

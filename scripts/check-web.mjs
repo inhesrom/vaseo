@@ -76,6 +76,11 @@ async function touch(name, width, height, panes) {
   await t.ev(() => document.activeElement.blur()); await t.page.setViewportSize({ width, height }); await t.wait(1100);
   expect(`${name}: it shrinks back when the keyboard closes`, await t.ev(() => document.getElementById("msg").offsetHeight), 44);
   expect(`${name}: and the app fills the screen again`, await t.ev(() => document.getElementById("term").clientHeight - document.querySelector("#term canvas").getBoundingClientRect().height < 20));
+  if (panes === 1) {
+    await nav("spaces"); await tapText("Checkout red"); await nav("chat");
+    const active = () => t.ev(() => vaseo.state.ui.getState().tabs["demo:w-checkout"].active), from = await active(), at = (await t.find("›", 0.5)) ?? (await t.find("‹", 0.5)); if (at) await tap(...at);
+    expect(`${name}: the tab arrow shows the next hidden tab`, [!!at, (await active()) !== from], [true, true]);
+  }
   if (panes === 2) {
     const cols = () => t.ev(() => vaseo.term.cols), arrow = async (s) => { const at = await t.find(s, 0.5); if (at) await tap(...at); return !!at; };
     expect(`${name}: the arrow collapses the sidebar`, [await arrow("‹"), await t.ui("sidebarVisible")], [true, false]); await t.shot("collapsed");
@@ -89,6 +94,7 @@ async function touch(name, width, height, panes) {
 }
 
 const d = await open("desktop", { viewport: { width: 1360, height: 800 } });
+expect("desktop: agents and terminals have tabs", await d.ev(() => vaseo.state.ui.getState().tabs["demo:w-checkout"].tabs), ["a-checkout", "a-checkout-2", "term:t1"]);
 expect("desktop: starts", (await t0(d)).includes("Checkout redesign"));
 await d.ev(() => vaseo.state.ui.actions.setFocus("main")); await d.page.keyboard.press("i"); await d.wait(150); await d.page.keyboard.type("still a keyboard app"); await d.wait(300);
 expect("desktop: i starts writing", (await d.text()).includes("still a keyboard app")); await d.page.keyboard.press("Escape"); await d.wait(150);

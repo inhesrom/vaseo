@@ -23,13 +23,11 @@ import { Toaster } from "./Toaster";
 import { useSelectedWorkspace } from "./workspace/use-workspace";
 import { closeTab } from "./workspace/tabs-model";
 import { WorkspacePane } from "./workspace/WorkspacePane";
-import { TerminalPane } from "./workspace/TerminalPane";
 import { BtwPane } from "./btw/BtwPane";
 import { COMPACT_COLS, TOUCH } from "../util/touch";
 
 const SIDEBAR_SIZES = { narrow: 28, normal: 38, wide: 48 } as const;
 const MAIN_MIN = 20;
-const TERMINAL_MIN = 20;
 const clampWidth = (width: number, min: number, max: number) => Math.min(Math.max(width, min), max);
 
 /** On touch screens the whole gutter is the button: a single column is too thin for a finger. */
@@ -92,7 +90,6 @@ export function App() {
   const { width, height } = useTerminalDimensions();
   const sidebarVisible = useUi((s) => s.sidebarVisible);
   const panelOpen = useUi((s) => s.panelOpen);
-  const terminalOpen = useUi((s) => s.terminalOpen);
   const btwOpen = useUi((s) => s.btwOpen);
   const size = useSettings((s) => s.settings.sidebar);
   const panelSide = useSettings((s) => s.settings.panelSide);
@@ -103,7 +100,6 @@ export function App() {
   });
   const [sidebarWidthOverride, setSidebarWidth] = useState<number>();
   const [explorerWidthOverride, setExplorerWidth] = useState<number>();
-  const [terminalWidthOverride, setTerminalWidth] = useState<number>();
 
   usePermissionToasts();
 
@@ -127,12 +123,8 @@ export function App() {
   const btwCols = btwOpen && hostId && btwAgentId && width >= 90
     ? clampWidth(Math.floor(width * 0.36), 32, 56)
     : 0;
-  const terminalCols = terminalOpen
-    ? clampWidth(terminalWidthOverride ?? Math.floor(layoutChat(width - railCols).mainCols / 2), TERMINAL_MIN, Math.max(0, width - MAIN_MIN - 1))
-    : 0;
-  const leftWidth = width - terminalCols - Number(terminalCols > 0);
   const { narrowSidebar, showSidebar, showPanel, leftBudget, sidebarCols, panelCols, mainCols } = layoutChat(
-    leftWidth - railCols - (btwCols ? btwCols + 1 : 0),
+    width - railCols - (btwCols ? btwCols + 1 : 0),
   );
   const panelDivider = showPanel ? (
     <Divider name="explorer" width={panelCols} min={explorerMin} max={leftBudget - sidebarCols}
@@ -149,15 +141,13 @@ export function App() {
     const rest = width - (compact ? 0 : sidebarVisible ? side + GUTTER_COLS : RAIL_COLS);
     const list = <Sidebar height={bodyHeight} width={compact ? width : side} />;
     const explorer = hostId && workspaceId ? <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={compact ? width : side} height={bodyHeight} /> : null;
-    const detail = terminalOpen
-      ? <TerminalPane key={`${hostId}:${workspaceId}`} hostId={hostId} workspaceId={workspaceId} width={rest} height={bodyHeight} />
-      : <WorkspacePane width={rest} height={bodyHeight} />;
+    const detail = <WorkspacePane width={rest} height={bodyHeight} />;
     return (
       <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
-        <ErrorBoundary label="Main pane" resetKey={`${hostId}:${workspaceId}:${terminalOpen}`}>
+        <ErrorBoundary label="Main pane" resetKey={`${hostId}:${workspaceId}`}>
           <box flexDirection="row" height={bodyHeight}>
             {compact
-              ? terminalOpen ? detail : panelOpen && explorer && !viewer ? explorer : sidebarVisible ? list : detail
+              ? panelOpen && explorer && !viewer ? explorer : sidebarVisible ? list : detail
               : sidebarVisible
                 ? <>{panelOpen && explorer ? explorer : list}<CollapseGutter height={bodyHeight} />{detail}</>
                 : <><Rail height={bodyHeight} />{detail}</>}
@@ -171,7 +161,7 @@ export function App() {
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
       <box flexDirection="row" height={bodyHeight}>
-        <box flexDirection="row" width={leftWidth} flexShrink={0} overflow="hidden" onMouseDown={() => {
+        <box flexDirection="row" width={width} flexShrink={0} overflow="hidden" onMouseDown={() => {
           if (ui.getState().focus === "terminal") ui.actions.setFocus("main");
         }}>
           {railCols ? <Rail height={bodyHeight} /> : null}
@@ -184,7 +174,7 @@ export function App() {
               <ErrorBoundary label="Side chat" resetKey={`${hostId}:${btwAgentId}`}>
                 <BtwPane width={btwCols} height={bodyHeight} />
               </ErrorBoundary>
-              <Divider name="btw" width={btwCols} min={32} max={Math.max(32, leftWidth - 24)} grow={1} onResize={() => {}} />
+              <Divider name="btw" width={btwCols} min={32} max={Math.max(32, width - 24)} grow={1} onResize={() => {}} />
             </>
           ) : null}
           <ErrorBoundary label="Main pane">
@@ -193,16 +183,6 @@ export function App() {
           {panelSide === "right" ? panelDivider : null}
           {panelSide === "right" ? panel : null}
         </box>
-        {terminalCols > 0 ? (
-          <>
-            <Divider name="terminal" width={terminalCols} min={Math.min(TERMINAL_MIN, terminalCols)}
-              max={width - 1 - (showPanel ? PANEL_MIN_TERM_WIDTH : MAIN_MIN + (showSidebar ? narrowSidebar + 1 : 0))}
-              grow={-1} onResize={setTerminalWidth} />
-            <ErrorBoundary label="Terminal" resetKey={`${hostId}:${workspaceId}`}>
-              <TerminalPane key={`${hostId}:${workspaceId}`} hostId={hostId} workspaceId={workspaceId} width={terminalCols} height={bodyHeight} />
-            </ErrorBoundary>
-          </>
-        ) : null}
       </box>
       <StatusBar />
       <ErrorBoundary label="Dialog">
@@ -292,6 +272,11 @@ function useConfirmAction() {
       } else if (modal.action === "host.remove") {
         await runtimes.removeHost(modal.payload as string);
         ui.actions.toast("Host removed", "success");
+      } else if (modal.action === "terminal.kill") {
+        const { hostId, terminalId } = modal.payload as { hostId: string; terminalId: string };
+        const runtime = runtimes.get(hostId);
+        if (!runtime) throw new Error("Host unavailable");
+        await runtime.killTerminal(terminalId);
       } else if (modal.action === "workspace.archive") {
         const { hostId, workspaceId } = modal.payload as { hostId: string; workspaceId: string };
         const runtime = runtimes.get(hostId);

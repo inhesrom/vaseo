@@ -1,17 +1,24 @@
 /** Touch gestures, a normal text box and the bottom bar, around the terminal canvas. */
-import { selection } from "../keyboard/commands"
+import { activeTerminal, selection } from "../keyboard/commands"
+import { runCommand } from "../keyboard/dispatch"
+import { tabsKey } from "../stores/ui"
+import { parseTab } from "../ui/workspace/layout-model"
+import { activateTab } from "../ui/workspace/tabs-model"
 import { COMPACT_COLS } from "../util/touch"
 
 export function mountTouch(state: any, term: any, emit: (d: string) => void, refit: () => void) {
   const $ = (id: string) => document.getElementById(id)!, surface = $("term"), root = $("root"), nav = $("nav"), form = $("compose") as HTMLFormElement, box = $("msg") as HTMLTextAreaElement, sendBtn = $("send") as HTMLButtonElement, keys = $("bar")
   const { ui, store, runtimes } = state, a = ui.actions; document.body.classList.add("touch")
   const compact = () => term.cols < COMPACT_COLS, sel = () => selection({ ui, store })
-  const pane = () => { const u = ui.getState(); return u.terminalOpen ? "terminal" : u.diffPath || u.filePath ? "changes" : u.panelOpen ? "changes" : u.sidebarVisible && compact() ? "spaces" : "chat" }
-  const go = (to: string) => { const u = ui.getState(); a.closeModal(); if (to !== "terminal" && u.terminalOpen) a.toggleTerminal()
+  const tabsNow = () => { const { hostId, workspaceId } = sel(); const key = hostId && workspaceId ? tabsKey(hostId, workspaceId) : ""; return { key, tabs: ui.getState().tabs[key] } }
+  const pane = () => { const u = ui.getState(); return u.diffPath || u.filePath || (u.panelOpen && compact()) ? "changes" : u.sidebarVisible && compact() ? "spaces" : activeTerminal({ ui, store }) ? "terminal" : u.panelOpen ? "changes" : "chat" }
+  const go = (to: string) => { const u = ui.getState(); a.closeModal()
     if (to !== "changes" && u.panelOpen) a.togglePanel(); if (to !== "changes") { a.setDiffPath(null); a.setFilePath(null) }
     if ((to === "spaces" || (to === "changes" && !compact())) && !u.sidebarVisible) a.toggleSidebar(); if (to !== "spaces" && u.sidebarVisible && compact()) a.toggleSidebar()
     if (to === "changes") { if (u.diffPath || u.filePath) { a.setDiffPath(null); a.setFilePath(null) } a.openPanel(u.panelTab === "files" && !u.panelOpen ? "changes" : u.panelTab) }
-    if (to === "terminal" && !u.terminalOpen) a.toggleTerminal(); if (to === "chat") a.setFocus("main"); (document.activeElement as HTMLElement)?.blur() }
+    if (to === "terminal" && !activeTerminal({ ui, store })) runCommand("terminal.toggle")
+    if (to === "chat") { a.setFocus("main"); const { key, tabs } = tabsNow(), agent = (id: string) => parseTab(id).kind === "agent"; const back = tabs?.mru.find(agent) ?? tabs?.tabs.find(agent); if (back && !agent(tabs.active ?? "")) a.updateTabs(key, (s: any) => activateTab(s, back)) }
+    (document.activeElement as HTMLElement)?.blur() }
 
   // The keyboard is up when the visible area is well short of the tallest seen at this width.
   const vv = window.visualViewport!, tallest = new Map<number, number>()

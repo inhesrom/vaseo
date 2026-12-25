@@ -67,6 +67,8 @@ export interface UiState {
   selectedWorkspace: Record<string, string | undefined>;
   /** Agent tabs per workspace, keyed by tabsKey(hostId, workspaceId). */
   tabs: Record<string, T.WorkspaceTabs>;
+  /** Tabs closed on this device, so they are not opened again from the daemon's list. Keyed like `tabs`. */
+  closedTabs: Record<string, string[]>;
   /** Main pane shows the agent picker instead of the active tab. */
   pickerOpen: boolean;
   modal: Modal | null;
@@ -77,7 +79,6 @@ export interface UiState {
   history: readonly string[];
   /** The Files / Changes / PR panel is showing. */
   panelOpen: boolean;
-  terminalOpen: boolean;
   /** The side conversation ("/btw") shows on the left of the chat. */
   btwOpen: boolean;
   /** Side conversations, keyed by the main agent's `${hostId}:${agentId}`. */
@@ -106,7 +107,7 @@ export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${wor
 /** The subset of UI state saved to state.json. */
 export type PersistedUi = Pick<
   UiState,
-  "collapsed" | "selectedWorkspace" | "tabs" | "sidebarVisible" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
+  "collapsed" | "selectedWorkspace" | "tabs" | "closedTabs" | "sidebarVisible" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
 >;
 
 let toastSeq = 0;
@@ -119,13 +120,13 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     cursor: null,
     selectedWorkspace: {},
     tabs: {},
+    closedTabs: {},
     pickerOpen: false,
     modal: null,
     toasts: [],
     drafts: {},
     history: [],
     panelOpen: false,
-    terminalOpen: false,
     btwOpen: false,
     btwSessions: {},
     btwDrafts: {},
@@ -179,10 +180,6 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const { [key]: _, ...rest } = s.btwDrafts;
         return { btwDrafts: text ? { ...rest, [key]: text } : rest };
       }),
-    toggleTerminal: () => set((s) => ({
-      terminalOpen: !s.terminalOpen,
-      focus: s.terminalOpen ? (s.focus === "terminal" ? "main" : s.focus) : "terminal",
-    })),
     /** Tab order follows the screen: sidebar, then the panel and the main pane in layout order. */
     cycleFocus: (panelSide: "left" | "right" = "right") =>
       set((s) => {
@@ -192,7 +189,6 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
           ...(s.sidebarVisible ? (["sidebar"] as const) : []),
           ...(s.btwOpen ? (["btw"] as const) : []),
           ...rest,
-          ...(s.terminalOpen ? (["terminal"] as const) : []),
         ];
         const i = Math.max(0, order.indexOf(s.focus));
         return { focus: order[(i + 1) % order.length] ?? "main" };
@@ -283,7 +279,24 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const prev = s.tabs[key] ?? T.emptyTabs();
         const next = fn(prev);
         if (next === prev) return s;
-        return { tabs: { ...s.tabs, [key]: next } };
+        // Opening a tab again takes it off the closed list.
+        const closed = s.closedTabs[key];
+        const still = closed?.filter((id) => !next.tabs.includes(id));
+        return { tabs: { ...s.tabs, [key]: next }, ...(closed && still!.length !== closed.length ? { closedTabs: { ...s.closedTabs, [key]: still! } } : {}) };
+      }),
+    /** Closes a tab here only: the agent or terminal keeps running. */
+    closeTab: (key: string, id?: string) =>
+      set((s) => {
+        const prev = s.tabs[key];
+        const target = id ?? prev?.active;
+        if (!prev || !target || !prev.tabs.includes(target)) return s;
+        const closed = [...(s.closedTabs[key] ?? []).filter((x) => x !== target), target].slice(-200);
+        return { tabs: { ...s.tabs, [key]: T.closeTab(prev, target) }, closedTabs: { ...s.closedTabs, [key]: closed } };
+      }),
+    reopenTabs: (key: string) =>
+      set((s) => {
+        const { [key]: _, ...closedTabs } = s.closedTabs;
+        return { closedTabs };
       }),
     setPickerOpen: (pickerOpen: boolean) => set({ pickerOpen }),
   };

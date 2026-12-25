@@ -2,17 +2,18 @@
  * One HostRuntime per configured daemon. This (and the rest of src/paseo/) is the
  * only code that talks to @getpaseo/client, so protocol churn stays contained.
  */
-import { createPaseoApi, type PaseoAgent, type PaseoAgentCreateOptions, type PaseoApi, type PaseoTerminalHandle } from "@getpaseo/client";
+import { createPaseoApi, type PaseoAgent, type PaseoAgentCreateOptions, type PaseoApi } from "@getpaseo/client";
 import { DaemonClient, type TerminalStreamEvent } from "@getpaseo/client/internal/daemon-client";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import type { HostConfig } from "../config/hosts";
 import { log } from "../log";
-import { changesKey, timelineKey, type SessionStore } from "../stores/session";
+import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
 import { effectiveMode, toCheckoutInfo, toDiffFiles, toPrState, type ChangesMode } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
 import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type StreamEnvelope } from "./timeline";
 
-export const SUPPORTED_DAEMON_MINOR = "0.16";
+/** The oldest daemon this has been written against. Features beyond it are checked one by one. */
+export const OLDEST_DAEMON = "0.16";
 const TIMELINE_PAGE = 200;
 const POLL_MS = 250;
 
@@ -76,7 +77,6 @@ export class HostRuntime {
   private lastSig = "";
   private cleanups: Unsub[] = [];
   private timelines = new Map<string, OpenTimeline>();
-  private shells = new Map<string, Promise<PaseoTerminalHandle>>();
   /** Workspace file lists for "@" completion, kept for MENTION_CACHE_MS. */
   private mentionCache = new Map<string, { at: number; files: string[] }>();
 
@@ -153,7 +153,7 @@ export class HostRuntime {
   }
 
   private async onConnected(isReconnect: boolean) {
-    void this.fetchServerInfo();
+    this.readServerInfo();
     try {
       if (!this.wired) {
         this.wired = true;
@@ -168,15 +168,10 @@ export class HostRuntime {
     }
   }
 
-  private async fetchServerInfo() {
-    try {
-      const httpUrl = this.config.url.replace(/^ws/, "http").replace(/\/ws\/?$/, "/api/status");
-      const res = await fetch(httpUrl, { signal: AbortSignal.timeout(3000) });
-      const info = (await res.json()) as { serverId?: string; version?: string; hostname?: string };
-      this.store.actions.setServerInfo(this.id, info);
-    } catch {
-      // Remote/relay hosts may not expose HTTP status; version stays unknown.
-    }
+  /** From the connection itself: /api/status refuses requests without a password header. */
+  private readServerInfo() {
+    const info = this.api.daemon.getLastServerInfoMessage() as { serverId?: string; version?: string; hostname?: string } | null;
+    if (info) this.store.actions.setServerInfo(this.id, { serverId: info.serverId, version: info.version, hostname: info.hostname });
   }
 
   private async refreshProjects() {
@@ -213,6 +208,22 @@ export class HostRuntime {
         },
       }),
     );
+
+    // Every terminal on the host, so ones started in Paseo or elsewhere show up too. Older daemons
+    // cannot list across workspaces; their terminals appear only when vaseo creates them.
+    if (api.daemon.getLastServerInfoMessage()?.features?.terminalCollection) {
+      const terminals = api.daemon.observeTerminals({});
+      this.cleanups.push(
+        terminals.subscribe({
+          snapshot: (s) => a.setTerminals(this.id, s.terminals as HostTerminal[]),
+          update: (m) => {
+            if (m.type === "terminals_changed") a.setTerminals(this.id, m.payload.terminals as HostTerminal[]);
+          },
+          error: (err) => log.warn({ host: this.id, err: String(err) }, "terminal list failed"),
+        }),
+      );
+      this.cleanups.push(() => void terminals.release().catch(() => {}));
+    }
 
     await this.refreshProjects();
     const events = api.observeEvents(["project.update"]);
@@ -345,49 +356,48 @@ export class HostRuntime {
     return { agents, serverId: api.daemon.getLastServerInfoMessage()?.serverId };
   }
 
-  async attachShell(
-    workspaceId: string,
-    command: string | undefined,
+  async createTerminal(workspaceId: string, command?: string): Promise<string> {
+    const handle = await this.api.workspaces.ref(workspaceId).terminals.create({ command });
+    this.store.actions.addTerminal(this.id, { id: handle.id, workspaceId, name: handle.current()?.name ?? "Terminal" });
+    return handle.id;
+  }
+
+  async killTerminal(terminalId: string) {
+    await this.api.terminals.ref(terminalId).kill();
+    this.store.actions.removeTerminal(this.id, terminalId);
+  }
+
+  /**
+   * Shows a terminal here: replays what is on it, then follows it live. A terminal has one size,
+   * set by whichever client claimed it last, so the pane claims when it is shown or used and only
+   * updates while it still owns the size.
+   */
+  async attachTerminal(
+    terminalId: string,
     size: { rows: number; cols: number },
     write: (event: TerminalStreamEvent) => void,
     end: (error?: string) => void,
     signal: AbortSignal,
   ) {
-    const api = this.api;
-    let pending = this.shells.get(workspaceId);
-    if (!pending) {
-      pending = api.workspaces.ref(workspaceId).terminals.create({ command, size, name: "Vaseo shell" });
-      this.shells.set(workspaceId, pending);
-    }
-    let shell: PaseoTerminalHandle;
-    try {
-      shell = await pending;
-    } catch (err) {
-      if (this.shells.get(workspaceId) === pending) this.shells.delete(workspaceId);
-      throw err;
-    }
-    signal.throwIfAborted();
-    const resize = (cols: number, rows: number) => api.daemon.sendTerminalInput(shell.id, { type: "resize", cols, rows, intent: "claim" });
-    const subscription = api.daemon.observeTerminal(shell.id, write, { signal });
+    const { daemon } = this.api;
+    const resize = (cols: number, rows: number, intent: "claim" | "update" = "update") =>
+      daemon.sendTerminalInput(terminalId, { type: "resize", cols, rows, intent });
+    resize(size.cols, size.rows, "claim");
+    const subscription = daemon.observeTerminal(terminalId, write, { signal });
     subscription.subscribe({
       snapshot: (payload) => {
         if (payload.error) end(payload.error);
       },
       update: (event) => {
-        if (event.type !== "terminal_stream_exit") return;
-        if (!event.payload.error && this.shells.get(workspaceId) === pending) this.shells.delete(workspaceId);
-        end(event.payload.error);
+        if (event.type === "terminal_stream_exit") end(event.payload.error);
       },
       error: (err) => end(errorText(err)),
     });
     try {
       const ready = await subscription.ready;
-      if (ready.error) {
-        if (this.shells.get(workspaceId) === pending) this.shells.delete(workspaceId);
-        throw new Error(ready.error);
-      }
+      if (ready.error) throw new Error(ready.error);
       signal.throwIfAborted();
-      return { resize, write: (text: string) => shell.write(text) };
+      return { resize, write: (text: string) => void daemon.sendTerminalInput(terminalId, { type: "input", data: text }) };
     } catch (err) {
       void subscription.release().catch(() => {});
       throw err;
@@ -652,17 +662,18 @@ export class HostRuntime {
     for (const t of this.timelines.values()) t.unsubscribe?.();
     this.timelines.clear();
     for (const c of this.cleanups.splice(0)) c();
-    const shells = [...this.shells.values()];
-    this.shells.clear();
-    await Promise.allSettled(shells.map(async (pending) => (await pending).kill()));
+    // Terminals stay: they belong to the daemon, and Paseo may have them open.
     await this.client?.close().catch(() => {});
     this.client = null;
   }
 }
 
 export function isVersionSkewed(version: string | null): boolean {
+  const parts = (v: string) => v.replace(/^v/, "").split(".").map((n) => Number.parseInt(n, 10) || 0) as [number, number];
   if (!version) return false;
-  return !version.startsWith(SUPPORTED_DAEMON_MINOR + ".");
+  const [major, minor] = parts(version);
+  const [oldMajor, oldMinor] = parts(OLDEST_DAEMON);
+  return major < oldMajor || (major === oldMajor && minor < oldMinor);
 }
 
 function errorText(err: unknown): string {

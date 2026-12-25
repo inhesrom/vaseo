@@ -67,6 +67,19 @@ export function moveTab(s: WorkspaceTabs, delta: number): WorkspaceTabs {
   return { ...s, tabs };
 }
 
+/**
+ * Brings a workspace's tabs in line with the daemon: drops what is gone and adds what is new at the
+ * end, without moving the focus. `prefer` is shown when nothing was open.
+ */
+export function reconcileTabs(s: WorkspaceTabs, input: { alive: (id: string) => boolean; open: string[]; closed: readonly string[]; prefer?: string }): WorkspaceTabs {
+  const kept = pruneTabs(s, input.alive);
+  const added = input.open.filter((id) => !kept.tabs.includes(id) && !input.closed.includes(id));
+  if (!added.length && (kept.active || !kept.tabs.length)) return kept;
+  const tabs = [...kept.tabs, ...added];
+  const active = kept.active ?? (input.prefer && tabs.includes(input.prefer) ? input.prefer : (tabs[0] ?? null));
+  return { tabs, active, mru: active && active !== kept.active ? touch([...kept.mru, ...added], active) : [...kept.mru, ...added] };
+}
+
 /** Drops tabs whose agents no longer exist (archived/removed). Returns the same object if unchanged. */
 export function pruneTabs(s: WorkspaceTabs, alive: (agentId: string) => boolean): WorkspaceTabs {
   if (s.tabs.every(alive)) return s;

@@ -5,6 +5,16 @@ import { emptyTimeline, type TimelineState } from "../paseo/timeline";
 import { emptyChanges, type ChangesState } from "../paseo/changes";
 import { emptyFiles, type FilesState } from "../paseo/files";
 
+/** A terminal running on the daemon, whoever started it. */
+export interface HostTerminal {
+  id: string;
+  workspaceId?: string;
+  name: string;
+  title?: string;
+  /** Belongs to a workspace script; Paseo shows those elsewhere, not as tabs. */
+  isScript?: boolean;
+}
+
 export type HostConnection =
   | { status: "idle" }
   | { status: "connecting"; attempt: number }
@@ -20,7 +30,8 @@ export interface HostState {
   projects: Record<string, PaseoProject>;
   workspaces: Record<string, PaseoWorkspace>;
   agents: Record<string, PaseoAgent>;
-  loaded: { projects: boolean; workspaces: boolean; agents: boolean };
+  terminals: Record<string, HostTerminal>;
+  loaded: { projects: boolean; workspaces: boolean; agents: boolean; terminals: boolean };
 }
 
 export interface SessionState {
@@ -47,7 +58,8 @@ const newHost = (config: HostConfig): HostState => ({
   projects: {},
   workspaces: {},
   agents: {},
-  loaded: { projects: false, workspaces: false, agents: false },
+  terminals: {},
+  loaded: { projects: false, workspaces: false, agents: false, terminals: false },
 });
 
 const byId = <T,>(items: T[], id: (t: T) => string) => Object.fromEntries(items.map((t) => [id(t), t]));
@@ -94,6 +106,19 @@ export function createSessionStore() {
     },
     setHostConfig(hostId: string, config: HostConfig) {
       patchHost(hostId, () => ({ config }));
+    },
+    setTerminals(hostId: string, terminals: HostTerminal[]) {
+      patchHost(hostId, (h) => ({ terminals: byId(terminals, (x) => x.id), loaded: { ...h.loaded, terminals: true } }));
+    },
+    /** A terminal this client just created, before the daemon's list catches up. */
+    addTerminal(hostId: string, terminal: HostTerminal) {
+      patchHost(hostId, (h) => ({ terminals: { ...h.terminals, [terminal.id]: terminal } }));
+    },
+    removeTerminal(hostId: string, terminalId: string) {
+      patchHost(hostId, (h) => {
+        const { [terminalId]: _, ...terminals } = h.terminals;
+        return { terminals };
+      });
     },
     setServerInfo(hostId: string, info: { serverId?: string; version?: string; hostname?: string }) {
       patchHost(hostId, () => ({

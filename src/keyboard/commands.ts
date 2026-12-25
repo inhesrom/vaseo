@@ -3,6 +3,8 @@
  * user keymaps (settings.keymap) all read this one registry — the Desktop app's
  * action-id pattern, adapted to a terminal.
  */
+import { parseTab, tabId } from "../ui/workspace/layout-model";
+import { activateTab, openTab } from "../ui/workspace/tabs-model";
 import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 import type { RuntimeManager } from "../paseo/runtime-manager";
 import type { PaseoAgent } from "@getpaseo/client";
@@ -23,7 +25,7 @@ export interface CommandCtx {
 export interface Command {
   id: string;
   title: string;
-  group: "General" | "Navigation" | "Workspace" | "Agent" | "Hosts" | "Appearance";
+  group: "General" | "Navigation" | "Workspace" | "Terminal" | "Tabs" | "Agent" | "Hosts" | "Appearance";
   keys: string[];
   /** Also fires while typing in the composer (only for modifier/escape keys). */
   inComposer?: boolean;
@@ -47,6 +49,60 @@ export function selection(ctx: Pick<CommandCtx, "ui" | "store">) {
   const agentId = !u.pickerOpen ? tabs?.active ?? undefined : undefined;
   const agent = agentId ? host?.agents[agentId] : undefined;
   return { hostId, host, workspaceId, workspace, agentId: agent ? agentId : undefined, agent };
+}
+
+/** The terminal in the open tab, if that is what it shows. */
+export function activeTerminal(c: Pick<CommandCtx, "ui" | "store">) {
+  const { host, hostId, workspaceId } = selection(c);
+  const u = c.ui.getState();
+  const id = hostId && workspaceId && !u.pickerOpen ? u.tabs[tabsKey(hostId, workspaceId)]?.active : null;
+  const tab = id ? parseTab(id) : null;
+  return tab?.kind === "terminal" ? (host?.terminals[tab.ref] ?? { id: tab.ref, name: "Terminal" }) : undefined;
+}
+
+const closedTabs = (c: CommandCtx) => {
+  const { hostId, workspaceId } = selection(c);
+  return hostId && workspaceId ? c.ui.getState().closedTabs[tabsKey(hostId, workspaceId)] : undefined;
+};
+
+export async function newTerminal(c: CommandCtx) {
+  const { hostId, workspaceId } = selection(c);
+  const runtime = hostId ? c.runtimes.get(hostId) : undefined;
+  if (!runtime || !hostId || !workspaceId) return;
+  try {
+    const id = await runtime.createTerminal(workspaceId, c.settings.getState().settings.terminalShell);
+    c.ui.actions.updateTabs(tabsKey(hostId, workspaceId), (s) => openTab(s, tabId("terminal", id), { after: "active" }));
+    c.ui.actions.setPickerOpen(false);
+    c.ui.actions.setDiffPath(null);
+    c.ui.actions.setFilePath(null);
+    c.ui.actions.setFocus("terminal");
+  } catch (err) {
+    c.ui.actions.toast(`No terminal: ${err instanceof Error ? err.message : String(err)}`, "error", 6000);
+  }
+}
+
+/** To the last used terminal (or a first one), and from a terminal back to the last other tab. */
+function toggleTerminal(c: CommandCtx) {
+  const { hostId, workspaceId } = selection(c);
+  if (!hostId || !workspaceId) return;
+  const u = c.ui.getState();
+  const key = tabsKey(hostId, workspaceId);
+  const tabs = u.tabs[key];
+  const isTerminal = (id: string) => parseTab(id).kind === "terminal";
+  const showing = !!activeTerminal(c) && !u.diffPath && !u.filePath;
+  if (showing && u.focus === "terminal") {
+    const back = tabs!.mru.find((id) => !isTerminal(id)) ?? tabs!.tabs.find((id) => !isTerminal(id));
+    c.ui.actions.setFocus("main");
+    if (back) c.ui.actions.updateTabs(key, (s) => activateTab(s, back));
+    return;
+  }
+  const target = showing ? tabs!.active! : (tabs?.mru.find(isTerminal) ?? tabs?.tabs.find(isTerminal));
+  if (!target) return newTerminal(c);
+  c.ui.actions.setDiffPath(null);
+  c.ui.actions.setFilePath(null);
+  c.ui.actions.setPickerOpen(false);
+  c.ui.actions.updateTabs(key, (s) => activateTab(s, target));
+  c.ui.actions.setFocus("terminal");
 }
 
 const hasAgent = (c: CommandCtx) => !!selection(c).agent;
@@ -189,8 +245,22 @@ export const COMMANDS: Command[] = [
   { id: "project.remove", title: "Remove a project…", group: "Workspace", keys: [],
     when: (c) => Object.keys(selection(c).host?.projects ?? {}).length > 0,
     run: (c) => c.ui.actions.openModal({ kind: "removeProject" }) },
-  { id: "terminal.toggle", title: "Toggle terminal", group: "Workspace", keys: ["f2"], inComposer: true,
-    when: (c) => !!selection(c).workspace || c.ui.getState().terminalOpen, run: (c) => c.ui.actions.toggleTerminal() },
+  { id: "terminal.toggle", title: "Go to the terminal, or back", group: "Terminal", keys: ["f2"], inComposer: true,
+    when: (c) => !!selection(c).workspace, run: toggleTerminal },
+  { id: "terminal.focus", title: "Type in this terminal", group: "Terminal", keys: ["i", "return"], hidden: true,
+    when: (c) => c.ui.getState().focus === "main" && !!activeTerminal(c), run: (c) => void setTimeout(() => c.ui.actions.setFocus("terminal"), 0) },
+  { id: "terminal.new", title: "New terminal", group: "Terminal", keys: [], when: (c) => !!selection(c).workspace, run: newTerminal },
+  { id: "terminal.kill", title: "Close this terminal for good…", group: "Terminal", keys: [], when: (c) => !!activeTerminal(c),
+    run: (c) => {
+      const terminal = activeTerminal(c)!;
+      c.ui.actions.openModal({ kind: "confirm", title: "Close terminal?", body: `“${terminal.title || terminal.name}” and anything running in it will stop, in Paseo too.`, confirmLabel: "Close it", action: "terminal.kill", payload: { hostId: selection(c).hostId, terminalId: terminal.id } });
+    } },
+  { id: "tabs.reopen", title: "Show closed tabs again", group: "Tabs", keys: [],
+    when: (c) => !!closedTabs(c)?.length, detail: (c) => `${closedTabs(c)?.length ?? 0} closed here`,
+    run: (c) => {
+      const { hostId, workspaceId } = selection(c);
+      c.ui.actions.reopenTabs(tabsKey(hostId!, workspaceId!));
+    } },
   { id: "panel.toggle", title: "Toggle files & changes panel", group: "Workspace", keys: ["C"], when: (c) => !!selection(c).workspace,
     run: (c) => c.ui.actions.togglePanel() },
   { id: "panel.files", title: "Show files", group: "Workspace", keys: [], when: (c) => !!selection(c).workspace, run: (c) => c.ui.actions.openPanel("files") },
@@ -300,7 +370,9 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Sidebar", keys: "h l", title: "Fold / unfold" },
   { group: "Tabs", keys: "1–9  [ ]", title: "Go to tab · previous / next" },
   { group: "Tabs", keys: "`", title: "Last used tab" },
-  { group: "Tabs", keys: "o  x", title: "Open agent · close tab" },
+  { group: "Tabs", keys: "o  x", title: "Open agent · close tab (it keeps running)" },
+  { group: "Terminal", keys: "i / ⏎", title: "Type in the terminal" },
+  { group: "Terminal", keys: "^\\ ^N  or F2", title: "Stop typing in it" },
   { group: "Conversation", keys: "↑↓ j k  ^D ^U", title: "Scroll" },
   { group: "Conversation", keys: "g G", title: "Top (loads older) · bottom" },
   { group: "Conversation", keys: "e  r", title: "Expand activity · show thoughts" },
