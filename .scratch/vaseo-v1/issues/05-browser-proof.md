@@ -39,3 +39,5 @@ Use `@getpaseo/client` 0.22.4. Before connecting, ask the user to approve any `d
 **2026-12-25: step 4 address is up, with the user's approval.** `https://mac-mini.tailce0ee2.ts.net:8444` is tailnet only: `/` is the demo, `/live/` signs in to the daemon, `/ws` goes to the daemon. No daemon settings changed. The daemon accepted the page's origin and refused an unrelated one, so `tailscale serve` keeps the `Host` header.
 
 Remove it after testing: `tailscale serve --https=8444 off`.
+
+**2026-12-25: first user feedback, and a touch version.** The user reached the pages, said it was a good start, and said it was not touch friendly. A touch version is now at the same address. Still needed from a real device: typing feel, dictation, keyboard behaviour, a signed-in session, and Safari. Touch design moved to [Touch interface](15-touch-interface.md).

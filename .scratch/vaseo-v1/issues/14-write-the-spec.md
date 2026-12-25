@@ -3,7 +3,7 @@
 Label: wayfinder:grilling
 Type: grilling
 Status: open
-Blocked by: 01, 06, 08, 09, 10, 11, 12, 13
+Blocked by: 01, 06, 08, 09, 10, 11, 12, 13, 15
 Map: ../map.md
 
 ## Question

@@ -21,7 +21,7 @@ A **decision-complete spec** at `.scratch/vaseo-v1/spec.md` for vaseo version 1:
 - **Layout:** sidebar, tabs and splits. Any tab can be an agent, terminal, file, diff or pull request.
 - **Keys:** Neovim modes with a Space leader and a key popup. Every key can be remapped.
 - **Look:** soft filled panels, few borders, coloured edge bars. Catppuccin Mocha by default, patteo's 15 themes, plus custom themes.
-- **Phone:** one pane at a time, the sidebar as an overlay, splits shown as extra tabs, and a touch key bar.
+- **Touch:** everything must work by touch alone on phones, tablets and the iPhone Duo. One pane when narrow, two when there is room, with a real text box for messages. *Changed 2026-12-25 after the user tried the first proof; it replaces "narrow layout plus key bar".* Details: [Touch interface](issues/15-touch-interface.md).
 - **Access:** HTTPS on the tailnet only, through `tailscale serve`. The daemon password is entered once per host per device, with a "forget this device" action.
 - **Sync:** settings, theme, keys and host list follow the user. Tabs, splits and passwords stay on each device.
 - **Version 1 scope:** agents, terminal tabs, creating and archiving worktrees, file viewer, diff viewer, PR viewer, several hosts, themes. The same set in both clients.

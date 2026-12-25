@@ -29,15 +29,33 @@ Throwaway code for [Browser proof](../../issues/05-browser-proof.md). It runs pa
 ## Changes needed
 
 - **OpenTUI:** `patches/opentui-0.9.19-wasm.patch`, moved from BLamy/opentui (MIT), and `patches/yoga-wasm-no-exceptions.patch`.
-- **patteo:** none in its source. It typechecks and passes the same tests with OpenTUI 0.9.19 and Paseo client 0.22.4, without its old OpenTUI patch. The page supplies a small replacement for `node:fs`.
+- **patteo:** none in its source for the keyboard version. The touch version changes it; see below. It typechecks and passes the same tests with OpenTUI 0.9.19 and Paseo client 0.22.4, without its old OpenTUI patch. The page supplies a small replacement for `node:fs`.
 - **Mouse drag:** the fork's terminal host sent drag movement as button releases. `src/host.ts` fixes that; dragging is untested.
 
 ## Known gaps
 
 - WebKit was not tested: macOS stopped Playwright's copy from launching. No iPhone simulator is installed.
-- patteo's columns are too cramped at phone width. The approved narrow layout addresses this.
 - Scrollbars show thin gaps between cells.
-- The key bar is minimal, and touch scrolling is not written.
+
+## Touch version
+
+Phones and tablets get it automatically. On a computer, add `?touch` to the address.
+
+| Folded | Unfolded |
+|---|---|
+| <img src="shots/touch-folded-sent.png" alt="Folded: conversation, message box and bottom bar" width="260"> | <img src="shots/touch-open-landscape-sent.png" alt="Unfolded: workspaces beside the conversation" width="520"> |
+| <img src="shots/touch-folded-spaces.png" alt="Folded: workspace list" width="260"> | <img src="shots/touch-open-landscape-diff.png" alt="Unfolded: changed files beside a diff" width="520"> |
+| <img src="shots/touch-folded-picked.png" alt="Folded: answering an agent's question" width="260"> | <img src="shots/touch-open-portrait-changes.png" alt="Unfolded in portrait: changes beside the conversation" width="360"> |
+
+- **Layout:** one pane below 60 columns, two above.
+- **Gestures:** swipe to scroll with momentum, sideways to change pane, long-press for a menu.
+- **Messages:** a normal text field, sent as a whole.
+- **Dialogs:** lists, permissions and questions can be tapped. patteo ignored clicks on these before.
+- **Keys:** `Esc`, `Ctrl` and arrows appear only in the terminal and dialogs.
+
+Tested with simulated touches in Chromium at the Duo's published Safari sizes: 382x580 folded, 951x585 and 669x867 unfolded ([WebKit](https://webkit.org/blog/18486/webkit-features-for-safari-27-1/)). Folding mid-message keeps the chat and the draft. **Not tested on a real device or in Safari.**
+
+Missing: copying text by touch, attaching images, `/` and `@` suggestions in the message box, and smooth scrolling (it moves a line at a time). patteo's changes are in `patches/patteo-touch.patch`.
 
 ## Run it
 

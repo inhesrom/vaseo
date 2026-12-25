@@ -1,0 +1,612 @@
+diff --git a/src/ui/App.tsx b/src/ui/App.tsx
+index a2bfbba..d96244d 100644
+--- a/src/ui/App.tsx
++++ b/src/ui/App.tsx
+@@ -24,6 +24,7 @@ import { closeTab } from "./workspace/tabs-model";
+ import { WorkspacePane } from "./workspace/WorkspacePane";
+ import { TerminalPane } from "./workspace/TerminalPane";
+ import { BtwPane } from "./btw/BtwPane";
++import { COMPACT_COLS, TOUCH } from "../util/touch";
+ 
+ const SIDEBAR_SIZES = { narrow: 28, normal: 38, wide: 48 } as const;
+ const MAIN_MIN = 20;
+@@ -79,7 +80,8 @@ export function App() {
+ 
+   usePermissionToasts();
+ 
+-  const bodyHeight = Math.max(3, height - 1);
++  const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
++  const viewer = useUi((s) => !!(s.diffPath || s.filePath));
+   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
+   const layoutChat = (available: number) => {
+     const sbWidth = Math.min(SIDEBAR_SIZES[size], sidebarWidth(available) + (SIDEBAR_SIZES[size] - 38));
+@@ -112,6 +114,29 @@ export function App() {
+       <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={panelCols} height={bodyHeight} />
+     </ErrorBoundary>
+   ) : null;
++  if (TOUCH) {
++    const compact = width < COMPACT_COLS;
++    const side = compact ? 0 : Math.max(28, Math.floor(width * 0.34));
++    const rest = width - side;
++    const list = <Sidebar height={bodyHeight} width={compact ? width : side} />;
++    const explorer = hostId && workspaceId ? <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={compact ? width : side} height={bodyHeight} /> : null;
++    const detail = terminalOpen
++      ? <TerminalPane key={`${hostId}:${workspaceId}`} hostId={hostId} workspaceId={workspaceId} width={rest} height={bodyHeight} />
++      : <WorkspacePane width={rest} height={bodyHeight} />;
++    return (
++      <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
++        <ErrorBoundary label="Main pane" resetKey={`${hostId}:${workspaceId}:${terminalOpen}`}>
++          <box flexDirection="row" height={bodyHeight}>
++            {compact
++              ? terminalOpen ? detail : panelOpen && explorer && !viewer ? explorer : sidebarVisible ? list : detail
++              : <>{panelOpen && explorer ? explorer : list}{detail}</>}
++          </box>
++        </ErrorBoundary>
++        <ErrorBoundary label="Dialog"><ModalLayer /></ErrorBoundary>
++        <Toaster />
++      </box>
++    );
++  }
+   return (
+     <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
+       <box flexDirection="row" height={bodyHeight}>
+diff --git a/src/ui/agent/Composer.tsx b/src/ui/agent/Composer.tsx
+index 72f7f94..8066580 100644
+--- a/src/ui/agent/Composer.tsx
++++ b/src/ui/agent/Composer.tsx
+@@ -1,3 +1,4 @@
++import { TOUCH } from "../../util/touch";
+ import { TextAttributes, type TextareaRenderable } from "@opentui/core";
+ import { useKeyboard } from "@opentui/react";
+ import { useEffect, useMemo, useRef, useState } from "react";
+@@ -64,7 +65,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
+   const mentionOpen = focused && !!mention && matches.length > 0;
+ 
+   // A restored draft sizes the layout immediately.
+-  useEffect(() => onHeight?.(composerHeight(lines, maxLines)), []);
++  useEffect(() => onHeight?.(TOUCH ? 2 : composerHeight(lines, maxLines)), []);
+   // Another workspace means another file list (the composer can be reused when the agent changes).
+   useEffect(() => {
+     setFiles(null);
+@@ -299,6 +300,13 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
+     leftWidth,
+   );
+ 
++  if (TOUCH) {
++    return (
++      <box height={2} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "model" })}>
++        <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{truncate(left, width - 2)}</text>
++      </box>
++    );
++  }
+   return (
+     <box flexDirection="column" flexShrink={0}>
+       <box
+diff --git a/src/ui/agent/PendingBar.tsx b/src/ui/agent/PendingBar.tsx
+index 152f8c3..125db4d 100644
+--- a/src/ui/agent/PendingBar.tsx
++++ b/src/ui/agent/PendingBar.tsx
+@@ -3,13 +3,14 @@
+  * or a permission to review. The modal is one key (p) away; this makes sure you can see
+  * that something is blocking the agent without having noticed a toast.
+  */
++import { TOUCH } from "../../util/touch";
+ import type { PaseoAgent } from "@getpaseo/client";
+ import { useApp } from "../../stores/context";
+ import { useTheme } from "../../theme/theme";
+ import { parseQuestions } from "../modals/question-model";
+ import { truncate } from "../text";
+ 
+-export const PENDING_BAR_ROWS = 1;
++export const PENDING_BAR_ROWS = TOUCH ? 3 : 1;
+ 
+ export interface PendingSummary {
+   kind: "question" | "permission";
+@@ -37,9 +38,9 @@ export function PendingBar({ agent, width }: { agent: PaseoAgent | undefined; wi
+   const s = summarizePending(agent);
+   if (!s) return null;
+   const q = s.kind === "question";
+-  const tail = `  ·  p to ${q ? "answer" : "review"}${s.more ? `  (+${s.more})` : ""}`;
++  const tail = TOUCH ? "  ·  tap" : `  ·  p to ${q ? "answer" : "review"}${s.more ? `  (+${s.more})` : ""}`;
+   return (
+-    <box height={PENDING_BAR_ROWS} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "permissions" })}>
++    <box height={PENDING_BAR_ROWS} flexShrink={0} paddingLeft={1} justifyContent="center" backgroundColor={TOUCH ? t.raised : undefined} onMouseDown={() => ui.actions.openModal({ kind: "permissions" })}>
+       <text wrapMode="none">
+         <span fg={q ? t.info : t.warning}>{q ? "? asks  " : "⚠ needs you  "}</span>
+         <span fg={t.text}>{truncate(s.text, Math.max(10, width - tail.length - 14))}</span>
+diff --git a/src/ui/changes/DiffView.tsx b/src/ui/changes/DiffView.tsx
+index 5af6125..8c07c35 100644
+--- a/src/ui/changes/DiffView.tsx
++++ b/src/ui/changes/DiffView.tsx
+@@ -2,6 +2,7 @@
+  * One file's diff, shown in the main pane in place of the conversation while
+  * `ui.diffPath` is set. Esc returns to the panel.
+  */
++import { TOUCH } from "../../util/touch";
+ import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
+ import { useKeyboard } from "@opentui/react";
+ import { useRef } from "react";
+@@ -141,8 +142,8 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
+           body
+         )}
+       </scrollbox>
+-      <box height={1} flexShrink={0}>
+-        <text fg={t.subtle} wrapMode="none">{"j/k · [ ] file · esc back · P PR"}</text>
++      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.setDiffPath(null); ui.actions.setFilePath(null); ui.actions.openPanel(ui.getState().panelTab); } }}>
++        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "j/k · [ ] file · esc back · P PR"}</text>
+       </box>
+     </box>
+   );
+diff --git a/src/ui/explorer/ChangesTab.tsx b/src/ui/explorer/ChangesTab.tsx
+index 177f2b6..33c86b3 100644
+--- a/src/ui/explorer/ChangesTab.tsx
++++ b/src/ui/explorer/ChangesTab.tsx
+@@ -2,6 +2,7 @@
+  * Changes tab: the files that differ — by default the branch against its base (what the
+  * PR contains), switchable to uncommitted or all. Enter opens one file's diff.
+  */
++import { TOUCH } from "../../util/touch";
+ import { TextAttributes } from "@opentui/core";
+ import { useKeyboard } from "@opentui/react";
+ import { useEffect, useRef, useState } from "react";
+@@ -39,7 +40,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
+   const [start, setStart] = useState(0);
+   const files = state.files;
+   const mode = effectiveMode(state);
+-  const view = Math.max(3, height - 3);
++  const view = TOUCH ? Math.max(1, Math.floor((height - 4) / 2)) : Math.max(3, height - 3);
+   const cur = Math.max(0, Math.min(cursor, files.length - 1));
+   const first = keepVisible(cur, start, view, files.length);
+   useEffect(() => {
+@@ -87,10 +88,10 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
+   const shown = files.slice(first, first + view);
+   return (
+     <box flexDirection="column" height={height} flexShrink={0}>
+-      <box height={1} flexShrink={0}>
++      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => TOUCH && cycleMode()}>
+         <text fg={t.accent} wrapMode="none">{truncate(`‹ ${modeLabel(mode, state.checkout?.baseRef ?? state.pr?.baseRefName)} ›  m`, inner)}</text>
+       </box>
+-      <box flexDirection="column" flexGrow={1} overflow="hidden">
++      <box flexDirection="column" flexGrow={1} overflow="hidden" onMouseScroll={(e) => setCursor(Math.max(0, Math.min(live.current.files.length - 1, cursorRef.current + (e.scroll?.direction === "up" ? -1 : 1))))}>
+         {state.error ? (
+           <text fg={t.warning} wrapMode="word">{truncate(state.error, inner * 2)}</text>
+         ) : state.loading && files.length === 0 ? (
+@@ -107,7 +108,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
+             const counts = `+${f.additions} −${f.deletions}`;
+             const labelW = Math.max(6, inner - 4 - counts.length);
+             return (
+-              <box key={f.path} height={1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursor(i); open(f.path); }}>
++              <box key={f.path} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursor(i); open(f.path); }}>
+                 <text wrapMode="none">
+                   <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
+                   <span fg={glyphColor} attributes={TextAttributes.BOLD}>{`${glyph} `}</span>
+@@ -131,7 +132,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
+         </text>
+       </box>
+       <box height={1} flexShrink={0}>
+-        <text fg={t.subtle} wrapMode="none">{truncate(focused ? "⏎ diff · m compare · r refresh" : "tab/C to focus", inner)}</text>
++        <text fg={t.subtle} wrapMode="none">{TOUCH ? "" : truncate(focused ? "⏎ diff · m compare · r refresh" : "tab/C to focus", inner)}</text>
+       </box>
+     </box>
+   );
+diff --git a/src/ui/explorer/ExplorerPanel.tsx b/src/ui/explorer/ExplorerPanel.tsx
+index 0b0cedb..48663ad 100644
+--- a/src/ui/explorer/ExplorerPanel.tsx
++++ b/src/ui/explorer/ExplorerPanel.tsx
+@@ -3,6 +3,7 @@
+  * one daemon-backed view of the checkout. Owns tab switching and the data polling the
+  * Changes/PR tabs share; each tab owns its own keys.
+  */
++import { TOUCH } from "../../util/touch";
+ import { TextAttributes } from "@opentui/core";
+ import { useKeyboard } from "@opentui/react";
+ import { useEffect } from "react";
+@@ -63,7 +64,7 @@ export function ExplorerPanel({ hostId, workspaceId, width, height, openUrl = de
+   });
+ 
+   const inner = Math.max(10, width - 4);
+-  const bodyHeight = Math.max(4, height - 3);
++  const bodyHeight = Math.max(4, height - (TOUCH ? 4 : 3));
+   const labels = tabLabels({ changeCount: state.files.length, prNumber: state.pr?.number, compact: inner < 34 });
+   const title = state.checkout?.branch ? ` ${truncate(state.checkout.branch, Math.max(6, width - 6))} ` : " Workspace ";
+ 
+@@ -81,7 +82,7 @@ export function ExplorerPanel({ hostId, workspaceId, width, height, openUrl = de
+       paddingLeft={1}
+       paddingRight={1}
+     >
+-      <box height={1} flexShrink={0} flexDirection="row">
++      <box height={TOUCH ? 2 : 1} flexShrink={0} flexDirection="row">
+         {PANEL_TABS.map((id) => {
+           const on = id === tab;
+           return (
+diff --git a/src/ui/explorer/FileView.tsx b/src/ui/explorer/FileView.tsx
+index 2a073e2..9b39d80 100644
+--- a/src/ui/explorer/FileView.tsx
++++ b/src/ui/explorer/FileView.tsx
+@@ -2,6 +2,7 @@
+  * One file's contents in the main pane (opened from the Files tab). Plain text with a
+  * line-number gutter; large files are cut at a size cap, binary files say so.
+  */
++import { TOUCH } from "../../util/touch";
+ import type { ScrollBoxRenderable } from "@opentui/core";
+ import { useKeyboard } from "@opentui/react";
+ import { useEffect, useMemo, useRef, useState } from "react";
+@@ -92,8 +93,8 @@ export function FileView({ hostId, workspaceId, width, height }: { hostId: strin
+           </box>
+         )}
+       </scrollbox>
+-      <box height={1} flexShrink={0}>
+-        <text fg={t.subtle} wrapMode="none">{"j/k scroll · g/G top/bottom · esc back to files"}</text>
++      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.setDiffPath(null); ui.actions.setFilePath(null); ui.actions.openPanel(ui.getState().panelTab); } }}>
++        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "j/k scroll · g/G top/bottom · esc back to files"}</text>
+       </box>
+     </box>
+   );
+diff --git a/src/ui/explorer/FilesTab.tsx b/src/ui/explorer/FilesTab.tsx
+index 11714b8..d21c08d 100644
+--- a/src/ui/explorer/FilesTab.tsx
++++ b/src/ui/explorer/FilesTab.tsx
+@@ -2,6 +2,7 @@
+  * Files tab: the workspace's directory tree (folders first, lazily listed through the
+  * daemon), with git change markers. Enter opens a file in the main pane.
+  */
++import { TOUCH } from "../../util/touch";
+ import { TextAttributes } from "@opentui/core";
+ import { useKeyboard } from "@opentui/react";
+ import { useEffect, useMemo, useRef, useState } from "react";
+@@ -43,7 +44,7 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
+     [files.listings, expanded, showHidden, changes.files, key],
+   );
+   const cur = indexOfPath(rows, cursorPath);
+-  const view = Math.max(3, height - 2);
++  const view = TOUCH ? Math.max(1, Math.floor((Math.max(3, height - 2)) / 2)) : Math.max(3, height - 2);
+   const first = keepVisible(cur, start, view, rows.length);
+   useEffect(() => {
+     if (first !== start) setStart(first);
+@@ -128,7 +129,7 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
+         const color = row.kind === "directory" ? t.text : row.kind === "note" ? t.subtle : row.change ? t.warning : t.muted;
+         const markColor = row.change === "A" ? t.success : row.change === "D" ? t.error : t.warning;
+         return (
+-          <box key={row.key} height={1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursorPath(row.key); activate(row); }}>
++          <box key={row.key} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursorPath(row.key); activate(row); }}>
+             <text wrapMode="none">
+               <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
+               <span fg={t.subtle}>{`${indent}${glyph}`}</span>
+@@ -151,9 +152,9 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
+           {`${rows.length} item${rows.length === 1 ? "" : "s"}  ·  dotfiles ${showHidden ? "shown" : "hidden"}`}
+         </text>
+       </box>
+-      <box flexDirection="column" flexGrow={1} overflow="hidden">{body}</box>
++      <box flexDirection="column" flexGrow={1} overflow="hidden" onMouseScroll={(e) => { const { rows } = live.current; const at = indexOfPath(rows, cursorRef.current) + (e.scroll?.direction === "up" ? -1 : 1); setCursorPath(rows[Math.max(0, Math.min(rows.length - 1, at))]?.key ?? null); }}>{body}</box>
+       <box height={1} flexShrink={0}>
+-        <text fg={t.subtle} wrapMode="none">{truncate(focused ? "⏎ open · h/l fold · . dotfiles · r" : "tab/C to focus", inner)}</text>
++        <text fg={t.subtle} wrapMode="none">{TOUCH ? "" : truncate(focused ? "⏎ open · h/l fold · . dotfiles · r" : "tab/C to focus", inner)}</text>
+       </box>
+     </box>
+   );
+diff --git a/src/ui/modals/Overlay.tsx b/src/ui/modals/Overlay.tsx
+index bfa3d91..31f957c 100644
+--- a/src/ui/modals/Overlay.tsx
++++ b/src/ui/modals/Overlay.tsx
+@@ -1,14 +1,19 @@
+ import { useTerminalDimensions } from "@opentui/react";
+ import type { ReactNode } from "react";
+ import { useTheme } from "../../theme/theme";
++import { useApp } from "../../stores/context";
++import { TOUCH } from "../../util/touch";
+ 
+ /** Centered modal frame on a solid surface (opaque even in transparent mode). */
+ export function Overlay(props: { title: string; width?: number; height?: number; footer?: string; children: ReactNode }) {
+   const t = useTheme();
++  const { ui } = useApp();
+   const dims = useTerminalDimensions();
+   const width = Math.min(props.width ?? 70, dims.width - 4);
+   const height = Math.min(props.height ?? 20, dims.height - 2);
+   return (
++    <>
++    {TOUCH ? <box position="absolute" left={0} top={0} width={dims.width} height={dims.height} zIndex={99} onMouseDown={() => ui.actions.closeModal()} /> : null}
+     <box
+       position="absolute"
+       left={Math.max(0, Math.floor((dims.width - width) / 2))}
+@@ -22,7 +27,7 @@ export function Overlay(props: { title: string; width?: number; height?: number;
+       backgroundColor={t.overlay}
+       title={` ${props.title} `}
+       titleColor={t.accent}
+-      bottomTitle={props.footer ? ` ${props.footer} ` : undefined}
++      bottomTitle={props.footer && !TOUCH ? ` ${props.footer} ` : undefined}
+       bottomTitleAlignment="right"
+       paddingLeft={1}
+       paddingRight={1}
+@@ -30,6 +35,7 @@ export function Overlay(props: { title: string; width?: number; height?: number;
+     >
+       {props.children}
+     </box>
++    </>
+   );
+ }
+ 
+diff --git a/src/ui/modals/PermissionsModal.tsx b/src/ui/modals/PermissionsModal.tsx
+index 5dcc37d..5a1560b 100644
+--- a/src/ui/modals/PermissionsModal.tsx
++++ b/src/ui/modals/PermissionsModal.tsx
+@@ -7,6 +7,7 @@ import { useApp, useSession } from "../../stores/context";
+ import { useTheme } from "../../theme/theme";
+ import { toolBody, toolSummary } from "../agent/tool-format";
+ import { truncate } from "../text";
++import { TOUCH } from "../../util/touch";
+ import { Overlay } from "./Overlay";
+ import { parseQuestions } from "./question-model";
+ import { QuestionForm } from "./QuestionForm";
+@@ -102,7 +103,7 @@ export function PermissionsModal() {
+   const summary = asTool ? toolSummary(asTool as never) : null;
+   const body = asTool ? toolBody(asTool as never, 8) : [];
+   return (
+-    <Overlay title={`Permission ${index + 1}/${pending.length}`} width={76} height={Math.min(24, 12 + body.length)} footer={busy ? "sending…" : "←→ switch · esc later"}>
++    <Overlay title={`Permission ${index + 1}/${pending.length}`} width={76} height={Math.min(24, (TOUCH ? 18 : 12) + body.length)} footer={busy ? "sending…" : "←→ switch · esc later"}>
+       <text fg={t.subtle} wrapMode="none">{truncate(`from ${cur.agentTitle}`, inner)}</text>
+       <box height={1} />
+       <text fg={t.warning} attributes={TextAttributes.BOLD}>{truncate(r.title || `${r.name} wants to run`, inner)}</text>
+@@ -119,19 +120,20 @@ export function PermissionsModal() {
+         </box>
+       ) : null}
+       <box flexGrow={1} />
+-      <text wrapMode="none">
+-        {actions.length ? (
+-          actions.map((a, i) => (
+-            <span key={a.id} fg={a.behavior === "allow" ? t.success : t.error}>{`${i + 1} ${a.label}   `}</span>
+-          ))
+-        ) : (
+-          <>
+-            <span fg={t.success} attributes={TextAttributes.BOLD}>{"y Allow"}</span>
+-            <span>{"     "}</span>
+-            <span fg={t.error} attributes={TextAttributes.BOLD}>{"n Deny"}</span>
+-          </>
+-        )}
+-      </text>
++      <box flexDirection="row" flexWrap="wrap" flexShrink={0} columnGap={2} rowGap={1}>
++        {(actions.length
++          ? actions.map((a, i) => ({ id: a.id, text: `${i + 1} ${a.label}`, allow: a.behavior === "allow", go: () => respond({ behavior: a.behavior, selectedActionId: a.id } as AgentPermissionResponse, a.label) }))
++          : [
++              { id: "y", text: "y Allow", allow: true, go: () => respond({ behavior: "allow" }, "Allowed") },
++              { id: "n", text: "n Deny", allow: false, go: () => respond({ behavior: "deny", message: "Denied from patteo" }, "Denied") },
++            ]
++        ).map((b) => (
++          <box key={b.id} height={TOUCH ? 3 : 1} paddingLeft={TOUCH ? 2 : 1} paddingRight={TOUCH ? 2 : 1} justifyContent="center" backgroundColor={b.allow ? t.success : t.element}
++            onMouseDown={(e) => { if (e.button === 0) void b.go(); }}>
++            <text fg={b.allow ? t.bg : t.error} attributes={TextAttributes.BOLD} wrapMode="none">{b.text}</text>
++          </box>
++        ))}
++      </box>
+     </Overlay>
+   );
+ }
+diff --git a/src/ui/modals/QuestionForm.tsx b/src/ui/modals/QuestionForm.tsx
+index e75b24b..82dd435 100644
+--- a/src/ui/modals/QuestionForm.tsx
++++ b/src/ui/modals/QuestionForm.tsx
+@@ -8,6 +8,7 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
+ import { useMemo, useRef, useState, type ReactNode } from "react";
+ import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
+ import { useTheme } from "../../theme/theme";
++import { TOUCH } from "../../util/touch";
+ import { truncate } from "../text";
+ import { wrapText } from "../explorer/pr-model";
+ import { keepVisible } from "../explorer/window";
+@@ -121,8 +122,10 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
+                 <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
+                 <span fg={picked ? t.success : t.subtle}>{` ${q.multiSelect ? (picked ? "☑" : "☐") : picked ? "◉" : "○"} `}</span>
+                 <span fg={on ? t.text : t.muted} attributes={picked ? TextAttributes.BOLD : TextAttributes.NONE}>{truncate(`${r.option + 1}. ${o.label}`, inner - 6)}</span>
+-                {o.description ? <span fg={t.subtle}>{`  ${truncate(o.description, Math.max(0, inner - 10 - [...o.label].length))}`}</span> : null}
++                {o.description && !TOUCH ? <span fg={t.subtle}>{`  ${truncate(o.description, Math.max(0, inner - 10 - [...o.label].length))}`}</span> : null}
+               </text>
++              {TOUCH && o.description ? <box paddingLeft={6}><text fg={t.subtle} wrapMode="word">{o.description}</text></box> : null}
++              {TOUCH ? <text> </text> : null}
+             </box>
+           ),
+         });
+@@ -192,7 +195,7 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
+   const view = Math.min(items.length, Math.max(4, termHeight - 8));
+   const top = keepVisible(cursorItem, start, view, items.length);
+   if (top !== start) setStart(top);
+-  const height = Math.min(termHeight - 2, Math.min(items.length, view) + 4); // header, content, footer, border
++  const height = TOUCH ? termHeight - 2 : Math.min(termHeight - 2, Math.min(items.length, view) + 4); // header, content, footer, border
+ 
+   const hints = editingQuestion
+     ? ["⏎ done", "esc cancel"]
+@@ -202,15 +205,22 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
+   let footer = hints.join(" · ");
+   for (let n = hints.length; cells(footer) > width - 14 && n > 1; n--) footer = hints.slice(0, n - 1).join(" · ");
+ 
++  const row = (item: Item, id: number) => (
++    <box key={id} flexShrink={0} paddingBottom={TOUCH && item.cursor !== null && rows[item.cursor]?.kind !== "option" ? 1 : 0} onMouseDown={(e) => {
++      if (e.button !== 0 || item.cursor === null || busy) return;
++      if (rows[item.cursor]?.kind !== "submit") return apply({ type: "pick", row: item.cursor });
++      apply({ type: "move", delta: item.cursor - live.current.cursor });
++      apply({ type: "confirm" });
++    }}>{item.node}</box>
++  );
++
+   return (
+     <Overlay title="Question" width={88} height={height} footer={busy ? "sending…" : footer}>
+       <text fg={t.subtle} wrapMode="none">
+         {truncate(`from ${agentTitle}`, Math.max(10, inner - 22))}
+         <span fg={t.subtle}>{`  ${questions.filter((x, i) => isAnswered(x, i, form.selections, form.others)).length}/${questions.length} answered`}</span>
+       </text>
+-      {items.slice(top, top + view).map((item, i) => (
+-        <box key={top + i} flexShrink={0}>{item.node}</box>
+-      ))}
++      {TOUCH ? <scrollbox flexGrow={1} scrollY>{items.map((item, i) => row(item, i))}</scrollbox> : items.slice(top, top + view).map((item, i) => row(item, top + i))}
+       {error ? <text fg={t.error} wrapMode="none">{truncate(error, inner)}</text> : null}
+     </Overlay>
+   );
+diff --git a/src/ui/modals/SelectList.tsx b/src/ui/modals/SelectList.tsx
+index 6c466f0..13aa88a 100644
+--- a/src/ui/modals/SelectList.tsx
++++ b/src/ui/modals/SelectList.tsx
+@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
+ import type { KeyLike } from "../../keyboard/keys";
+ import { useTheme } from "../../theme/theme";
+ import { padEnd, truncate } from "../text";
++import { TOUCH } from "../../util/touch";
+ 
+ export interface ListItem {
+   id: string;
+@@ -112,14 +113,14 @@ export function SelectList(props: {
+   });
+ 
+   const rowsAvail = Math.max(1, props.height - (filterable ? 2 : 0));
+-  const lineH = props.items.some((i) => i.detail) ? 2 : 1;
++  const lineH = (props.items.some((i) => i.detail) ? 2 : 1) + (TOUCH ? 1 : 0);
+   const perPage = Math.max(1, Math.floor(rowsAvail / lineH));
+   const cur = live.current.cursor;
+   const start = Math.max(0, Math.min(cur - perPage + 1, visible.length - perPage));
+   const page = visible.slice(Math.max(0, start), Math.max(0, start) + perPage);
+ 
+   return (
+-    <box flexDirection="column" flexGrow={1}>
++    <box flexDirection="column" flexGrow={1} onMouseScroll={(e) => move(e.scroll?.direction === "up" ? -1 : 1)}>
+       {filterable ? (
+         <>
+           <box height={1} flexShrink={0}>
+@@ -138,7 +139,8 @@ export function SelectList(props: {
+         const hint = it.hint ?? "";
+         const labelW = Math.max(4, props.width - hint.length - 4);
+         return (
+-          <box key={it.id} flexDirection="column" flexShrink={0} backgroundColor={sel ? t.element : undefined}>
++          <box key={it.id} flexDirection="column" height={lineH} flexShrink={0} backgroundColor={sel ? t.element : undefined}
++            onMouseDown={(e) => { if (e.button === 0 && !it.disabled) props.onSelect(it); }}>
+             <text wrapMode="none">
+               <span fg={sel ? t.accent : t.subtle}>{sel ? "▌" : " "}</span>
+               <span fg={it.marker?.color ?? t.subtle}>{it.marker ? `${it.marker.glyph} ` : " "}</span>
+diff --git a/src/ui/sidebar/Sidebar.tsx b/src/ui/sidebar/Sidebar.tsx
+index d667d5f..78ac123 100644
+--- a/src/ui/sidebar/Sidebar.tsx
++++ b/src/ui/sidebar/Sidebar.tsx
+@@ -12,6 +12,7 @@ import { padEnd, truncate } from "../text";
+ import { placeRows, scrollToShow, type PlacedRow } from "./layout";
+ import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
+ import type { SidebarMenuTarget } from "../../stores/ui";
++import { COMPACT_COLS, TOUCH } from "../../util/touch";
+ import { hideWorkspace, setFavourite, type WorkspaceCtx } from "./workspace-actions";
+ 
+ export const SIDEBAR_MAX_WIDTH = 38;
+@@ -171,6 +172,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
+       bottomTitleAlignment="right"
+       paddingLeft={1}
+       paddingRight={1}
++      onMouseScroll={(e) => TOUCH && ui.actions.setCursor(moveCursor(rowsRef.current, ui.getState().cursor ?? cursor, e.scroll?.direction === "up" ? -1 : 1))}
+     >
+       <HostHeader width={inner} />
+       <box height={1} flexShrink={0} />
+@@ -200,7 +202,8 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
+               if (e.button === 2) return openMenu(p.row, e.x, e.y);
+               if (e.button !== 0) return;
+               ui.actions.setFocus("sidebar");
+-              activate(p.row, false);
++              activate(p.row, TOUCH);
++              if (TOUCH && p.row.kind === "workspace" && width < COMPACT_COLS && ui.getState().sidebarVisible) ui.actions.toggleSidebar();
+             }}
+           />
+         ))
+@@ -253,7 +256,7 @@ function Row(props: {
+     return (
+       <>
+         {gap}
+-        <box height={1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
++        <box height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+           <text>
+             <span fg={t.subtle}>{`${caret} `}</span>
+             <span fg={empty ? t.subtle : t.muted} attributes={empty ? TextAttributes.NONE : TextAttributes.BOLD}>
+@@ -277,7 +280,7 @@ function Row(props: {
+   const warn = row.agents.permissions > 0 ? `⚠ ${row.agents.permissions} waiting` : "";
+   const textWidth = Math.max(4, width - 4 - (row.pinned ? 2 : 0));
+   return (
+-    <box flexDirection="column" flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
++    <box flexDirection="column" height={TOUCH ? 3 : 2} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+       <text>
+         <span fg={t.accent}>{bar}</span>
+         <span>{" "}</span>
+diff --git a/src/ui/sidebar/layout.ts b/src/ui/sidebar/layout.ts
+index 9c3cd6e..48a169b 100644
+--- a/src/ui/sidebar/layout.ts
++++ b/src/ui/sidebar/layout.ts
+@@ -1,4 +1,5 @@
+ import type { SidebarRow } from "./model";
++import { TOUCH } from "../../util/touch";
+ 
+ export interface PlacedRow {
+   row: SidebarRow;
+@@ -19,7 +20,7 @@ export function placeRows(rows: SidebarRow[]): { placed: PlacedRow[]; totalLines
+   let top = 0;
+   const placed = rows.map((row, i) => {
+     const gapBefore = row.kind === "project" && i > 0 && !(isEmptyProject(row) && isEmptyProject(rows[i - 1]));
+-    const height = (row.kind === "project" ? 1 : 2) + (gapBefore ? 1 : 0);
++    const height = (row.kind === "project" ? (TOUCH ? 2 : 1) : TOUCH ? 3 : 2) + (gapBefore ? 1 : 0);
+     const p = { row, top, height, gapBefore };
+     top += height;
+     return p;
+diff --git a/src/ui/workspace/TabBar.tsx b/src/ui/workspace/TabBar.tsx
+index f43a51f..44a3429 100644
+--- a/src/ui/workspace/TabBar.tsx
++++ b/src/ui/workspace/TabBar.tsx
+@@ -1,6 +1,7 @@
+ import type { PaseoAgent } from "@getpaseo/client";
+ import { useTheme } from "../../theme/theme";
+ import { truncate } from "../text";
++import { TOUCH } from "../../util/touch";
+ 
+ const MAX_LABEL = 28;
+ 
+@@ -41,13 +42,13 @@ export function TabBar(props: {
+   const t = useTheme();
+   const { tabs, active, agents, width } = props;
+   const specs: TabSpec[] = tabs.map((id) => {
+-    const label = truncate(agents[id]?.title || "Untitled agent", MAX_LABEL);
++    const label = truncate(agents[id]?.title || "Untitled agent", TOUCH ? Math.max(8, Math.min(MAX_LABEL, width - 16)) : MAX_LABEL);
+     return { id, label, width: [...label].length + 4 + 1 };
+   });
+   const { start, end } = fitTabs(specs, tabs.indexOf(active ?? ""), width - 3);
+ 
+   return (
+-    <box height={1} flexShrink={0} flexDirection="row">
++    <box height={TOUCH ? 2 : 1} flexShrink={0} flexDirection="row">
+       {start > 0 ? <text fg={t.subtle}>{"‹ "}</text> : null}
+       {specs.slice(start, end).map((s) => {
+         const agent = agents[s.id];
+@@ -55,7 +56,7 @@ export function TabBar(props: {
+         const dot = agent?.requiresAttention ? t.warning : agent?.status === "running" ? t.info : null;
+         return (
+           <box key={s.id} flexDirection="row" marginRight={1} backgroundColor={isActive ? t.raised : undefined} onMouseDown={() => props.onSelect(s.id)}>
+-            <text>
++            <text wrapMode="none">
+               <span fg={dot ?? t.subtle}>{dot ? " ●" : "  "}</span>
+               <span fg={isActive ? t.text : t.subtle}>{` ${s.label} `}</span>
+             </text>
+diff --git a/src/ui/workspace/WorkspacePane.tsx b/src/ui/workspace/WorkspacePane.tsx
+index 3ea70d1..1060743 100644
+--- a/src/ui/workspace/WorkspacePane.tsx
++++ b/src/ui/workspace/WorkspacePane.tsx
+@@ -1,3 +1,4 @@
++import { TOUCH } from "../../util/touch";
+ import { useKeyboard } from "@opentui/react";
+ import { viewShouldIgnore } from "../../keyboard/dispatch";
+ import { useEffect, useRef, useState } from "react";
+@@ -180,7 +181,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
+           ui.actions.setPickerOpen(true);
+         }}
+       />
+-      <box height={1} flexShrink={0} />
++      {TOUCH ? null : <box height={1} flexShrink={0} />}
+       <box flexGrow={1} flexDirection="column" overflow="hidden">
+         {showPicker ? (
+           <AgentPicker
+diff --git a/src/util/touch.ts b/src/util/touch.ts
+new file mode 100644
+index 0000000..c797d51
+--- /dev/null
++++ b/src/util/touch.ts
+@@ -0,0 +1,4 @@
++/** PROOF: true on phones and tablets. Decided once, before the first render. */
++export const TOUCH = !!(globalThis as { __vaseoTouch?: boolean }).__vaseoTouch;
++/** Below this many columns only one pane shows at a time. */
++export const COMPACT_COLS = 60;
