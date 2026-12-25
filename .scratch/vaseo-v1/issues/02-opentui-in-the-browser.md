@@ -2,7 +2,7 @@
 
 Label: wayfinder:research
 Type: research
-Status: open
+Status: claimed
 Blocked by: none
 Map: ../map.md
 

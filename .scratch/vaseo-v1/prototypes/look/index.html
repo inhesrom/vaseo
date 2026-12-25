@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>vaseo look: PROTOTYPE</title>
+<!-- PROTOTYPE, throwaway. Three arrangements of the soft-panel look, via ?variant=A|B|C&screen=1..8&theme=name -->
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+#stage{position:absolute;inset:0 0 52px 0;display:flex;align-items:center;justify-content:center}
+canvas{display:block}
+#bar{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;gap:8px;align-items:center;justify-content:center;background:#fff;color:#111;font:14px system-ui,sans-serif;box-sizing:border-box;padding:0 8px}
+#bar button,#bar select{font:inherit;height:36px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#111;padding:0 10px;min-width:0}
+#bar b{min-width:84px;text-align:center}
+@media(max-width:640px){#bar b{min-width:62px}#bar select{flex:1}}
+</style></head><body>
+<div id="stage"><canvas id="c" role="img" aria-label="vaseo interface mockup"></canvas></div>
+<div id="bar"><button id="prev" aria-label="Previous layout">←</button><b id="vname"></b><button id="next" aria-label="Next layout">→</button>
+<select id="screen" aria-label="Screen"></select><select id="theme" aria-label="Theme"></select></div>
+<script src="themes.js"></script><script src="mock.js"></script></body></html>
