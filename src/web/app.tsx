@@ -19,7 +19,7 @@ export async function start(renderer: CliRenderer, session: BrowserTerminalSessi
   if (TOUCH) {
     const host = session.host as unknown as { emitData: (data: string) => void };
     const emit = host.emitData.bind(host);
-    host.emitData = mountTouch(state, session.term, emit);
+    host.emitData = mountTouch(state, session.term, emit, () => session.host.fit());
   }
   mountSignIn(state, () => session.term.focus());
   // For the browser checks in scripts/check-web.mjs.

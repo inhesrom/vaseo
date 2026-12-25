@@ -1,4 +1,5 @@
 import { TOUCH } from "../../util/touch";
+import { useTerminalDimensions } from "@opentui/react";
 import { TextAttributes, type TextareaRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -65,7 +66,9 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const mentionOpen = focused && !!mention && matches.length > 0;
 
   // A restored draft sizes the layout immediately.
-  useEffect(() => onHeight?.(TOUCH ? 2 : composerHeight(lines, maxLines)), []);
+  // With a phone keyboard open there are few rows left: give them to the conversation.
+  const cramped = useTerminalDimensions().height < 16;
+  useEffect(() => onHeight?.(TOUCH ? (cramped ? 0 : 2) : composerHeight(lines, maxLines)), [cramped]);
   // Another workspace means another file list (the composer can be reused when the agent changes).
   useEffect(() => {
     setFiles(null);
@@ -300,6 +303,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     leftWidth,
   );
 
+  if (TOUCH && cramped) return null;
   if (TOUCH) {
     return (
       <box height={2} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "model" })}>

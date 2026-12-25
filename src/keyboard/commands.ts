@@ -266,6 +266,16 @@ export const COMMANDS: Command[] = [
   { id: "hosts.open", title: "Switch host…", group: "Hosts", keys: ["H"], run: (c) => c.ui.actions.openModal({ kind: "hosts" }) },
   { id: "hosts.add", title: "Add host…", group: "Hosts", keys: [], run: (c) => c.ui.actions.openModal({ kind: "addHost" }) },
 
+  { id: "hosts.forget", title: "Forget this host's password on this device", group: "Hosts", keys: [],
+    when: (c) => {
+      const { hostId } = selection(c);
+      return !!c.runtimes.hosts().find((h) => h.id === hostId)?.password;
+    },
+    run: (c) => {
+      const { hostId } = selection(c);
+      if (hostId) return attempt(c, () => c.runtimes.forgetPassword(hostId), "Password forgotten on this device");
+    } },
+
   { id: "theme.open", title: "Change theme…", group: "Appearance", keys: ["T"], run: (c) => c.ui.actions.openModal({ kind: "settings", section: "appearance" }) },
   { id: "transparency.toggle", title: "Toggle transparent background", group: "Appearance", keys: [], run: (c) => {
     const on = !c.settings.getState().settings.transparent;

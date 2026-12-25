@@ -2,23 +2,34 @@
 import { selection } from "../keyboard/commands"
 import { COMPACT_COLS } from "../util/touch"
 
-export function mountTouch(state: any, term: any, emit: (d: string) => void) {
+export function mountTouch(state: any, term: any, emit: (d: string) => void, refit: () => void) {
   const $ = (id: string) => document.getElementById(id)!, surface = $("term"), root = $("root"), nav = $("nav"), form = $("compose") as HTMLFormElement, box = $("msg") as HTMLTextAreaElement, sendBtn = $("send") as HTMLButtonElement, keys = $("bar")
   const { ui, store, runtimes } = state, a = ui.actions; document.body.classList.add("touch")
   const compact = () => term.cols < COMPACT_COLS, sel = () => selection({ ui, store })
   const pane = () => { const u = ui.getState(); return u.terminalOpen ? "terminal" : u.diffPath || u.filePath ? "changes" : u.panelOpen ? "changes" : u.sidebarVisible && compact() ? "spaces" : "chat" }
   const go = (to: string) => { const u = ui.getState(); a.closeModal(); if (to !== "terminal" && u.terminalOpen) a.toggleTerminal()
     if (to !== "changes" && u.panelOpen) a.togglePanel(); if (to !== "changes") { a.setDiffPath(null); a.setFilePath(null) }
-    if (to === "spaces" && !u.sidebarVisible) a.toggleSidebar(); if (to !== "spaces" && u.sidebarVisible && compact()) a.toggleSidebar()
+    if ((to === "spaces" || (to === "changes" && !compact())) && !u.sidebarVisible) a.toggleSidebar(); if (to !== "spaces" && u.sidebarVisible && compact()) a.toggleSidebar()
     if (to === "changes") { if (u.diffPath || u.filePath) { a.setDiffPath(null); a.setFilePath(null) } a.openPanel(u.panelTab === "files" && !u.panelOpen ? "changes" : u.panelTab) }
     if (to === "terminal" && !u.terminalOpen) a.toggleTerminal(); if (to === "chat") a.setFocus("main"); (document.activeElement as HTMLElement)?.blur() }
+
+  // The keyboard is up when the visible area is well short of the tallest seen at this width.
+  const vv = window.visualViewport!, tallest = new Map<number, number>()
+  const keyboardUp = () => { const w = Math.round(vv.width), top = Math.max(tallest.get(w) ?? 0, vv.height); tallest.set(w, top); return top - vv.height > 140 }
 
   // ---- bottom bar ----
   const tabs: [string, string, string][] = [["spaces", "▤", "Spaces"], ["chat", "●", "Chat"], ["changes", "±", "Changes"], ["terminal", "❯", "Terminal"], ["more", "⋯", "More"]]
   for (const [id, g, label] of tabs) { const b = document.createElement("button"); b.type = "button"; b.dataset.id = id; b.innerHTML = `<i>${g}</i><span>${label}</span><em hidden></em>`; b.onclick = () => (id === "more" ? (ui.getState().modal ? a.closeModal() : a.openModal({ kind: "palette" })) : go(id)); nav.append(b) }
 
   // ---- message box: a normal text field, sent as a whole ----
-  const grow = () => { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 140) + "px"; paint() }
+  const LINE = 22, PAD = 22
+  /** With the on-screen keyboard up the box shows at least three lines, and up to half of what is left. */
+  const grow = () => {
+    const room = window.visualViewport!.height, up = keyboardUp()
+    box.style.height = "auto"
+    box.style.height = Math.max(up ? 3 * LINE + PAD : LINE + PAD, Math.min(box.scrollHeight, Math.max(3 * LINE + PAD, room * (up ? 0.5 : 0.4)))) + "px"
+    paint()
+  }
   box.addEventListener("input", () => { const s = sel(); if (s.agentId) a.setDraft(`${s.hostId}:${s.agentId}`, box.value); grow() })
   let shownFor = ""
   form.onsubmit = async (e) => { e.preventDefault(); const s = sel(); if (!s.agentId) return; const text = box.value.trim(), rt = runtimes.get(s.hostId), key = `${s.hostId}:${s.agentId}`
@@ -37,14 +48,26 @@ export function mountTouch(state: any, term: any, emit: (d: string) => void) {
   let last = ""
   const paint = () => { const u = ui.getState(), p = pane(), s = sel(), modal = !!u.modal, typing = document.activeElement === box, inTerm = surface.contains(document.activeElement)
     const waiting = Object.values(s.host?.agents ?? {}).filter((g: any) => !g.archivedAt && g.pendingPermissions?.length).length, stop = !box.value.trim() && busy()
-    const k = `${s.hostId}:${s.agentId ?? ""}`; if (k !== shownFor) { shownFor = k; box.value = u.drafts[k] ?? ""; box.style.height = "auto" }
-    form.hidden = modal || !s.agentId || !(p === "chat" || (!compact() && p === "changes" && !u.diffPath && !u.filePath)); keys.hidden = !(modal || p === "terminal"); nav.hidden = (typing || inTerm) && compact()
+    const k = `${s.hostId}:${s.agentId ?? ""}`; if (k !== shownFor) { shownFor = k; box.value = u.drafts[k] ?? ""; queueMicrotask(grow) }
+    form.hidden = modal || !s.agentId || !(p === "chat" || (!compact() && p === "changes" && !u.diffPath && !u.filePath)); keys.hidden = !(modal || p === "terminal"); nav.hidden = (typing || inTerm) && (compact() || keyboardUp())
     sendBtn.textContent = stop ? "■" : "↑"; sendBtn.setAttribute("aria-label", stop ? "Stop the agent" : "Send"); sendBtn.classList.toggle("stop", stop); sendBtn.disabled = !stop && !box.value.trim()
     box.placeholder = busy() ? "Steer the agent…" : "Message the agent…"
     for (const b of nav.children as any) { b.classList.toggle("on", b.dataset.id === (modal ? "more" : p)); if (b.dataset.id === "spaces") { const e = b.querySelector("em"); e.hidden = !waiting; e.textContent = waiting } }
     const sig = [form.hidden, keys.hidden, nav.hidden].join(); if (sig !== last) { last = sig; requestAnimationFrame(fit) } }
   ui.subscribe(paint); store.subscribe(paint); for (const t of ["focusin", "focusout"]) document.addEventListener(t, () => setTimeout(paint, 0))
-  const vv = window.visualViewport!; const fit = () => { root.style.height = vv.height + "px"; root.style.top = vv.offsetTop + "px" }; vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); fit()
+  const fit = () => {
+    if (window.scrollY) window.scrollTo(0, 0) // Safari scrolls the page to the field; the layout already makes room
+    root.style.height = vv.height + "px"; root.style.top = vv.offsetTop + "px"
+    const up = keyboardUp(); if (document.body.classList.toggle("keyboard", up) !== wasUp) { wasUp = up; grow() }
+  }
+  let wasUp = false, until = 0, settle: ReturnType<typeof setTimeout>
+  // ghostty-web drops size changes that come close together, which left the app squashed after the
+  // keyboard closed. Measure again once the size has stopped moving.
+  new ResizeObserver(() => { clearTimeout(settle); settle = setTimeout(refit, 120) }).observe(surface)
+  const follow = () => { fit(); if (performance.now() < until) requestAnimationFrame(follow) }
+  // The keyboard slides in over about half a second, and not every step sends an event.
+  for (const t of ["focusin", "focusout"]) document.addEventListener(t, () => { until = performance.now() + 900; requestAnimationFrame(follow) })
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit); addEventListener("orientationchange", () => { tallest.clear(); fit() }); fit()
 
   // ---- gestures ----
   const cell = (t: { clientX: number; clientY: number }) => { const r = surface.querySelector("canvas")!.getBoundingClientRect(); return { x: Math.max(1, Math.min(term.cols, Math.floor(((t.clientX - r.left) / r.width) * term.cols) + 1)), y: Math.max(1, Math.min(term.rows, Math.floor(((t.clientY - r.top) / r.height) * term.rows) + 1)), h: r.height / term.rows } }

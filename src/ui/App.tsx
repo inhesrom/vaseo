@@ -16,6 +16,7 @@ import { PermissionsModal } from "./modals/PermissionsModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { ConfirmModal, HelpModal, ModeModal, ModelModal, PaletteModal, AgentsModal, ThinkingModal } from "./modals/simple";
 import { SidebarMenu } from "./sidebar/ContextMenu";
+import { Rail, RAIL_COLS } from "./sidebar/Rail";
 import { Sidebar, sidebarWidth } from "./sidebar/Sidebar";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "./Toaster";
@@ -31,8 +32,23 @@ const MAIN_MIN = 20;
 const TERMINAL_MIN = 20;
 const clampWidth = (width: number, min: number, max: number) => Math.min(Math.max(width, min), max);
 
-function Divider({ name, width, min, max, grow, onResize }: {
-  name: string; width: number; min: number; max: number; grow: 1 | -1; onResize: (width: number) => void;
+/** On touch screens the whole gutter is the button: a single column is too thin for a finger. */
+const GUTTER_COLS = 3;
+function CollapseGutter({ height }: { height: number }) {
+  const t = useTheme();
+  const { ui } = useApp();
+  return (
+    <box id="sidebar-collapse" width={GUTTER_COLS} height={height} flexShrink={0} alignItems="center" justifyContent="center" backgroundColor={t.panel}
+      onMouseDown={() => ui.actions.toggleSidebar()}>
+      <box width={GUTTER_COLS} height={5} alignItems="center" justifyContent="center" backgroundColor={t.element}>
+        <text fg={t.accent}>{"‹"}</text>
+      </box>
+    </box>
+  );
+}
+
+function Divider({ name, width, min, max, grow, onResize, onCollapse }: {
+  name: string; width: number; min: number; max: number; grow: 1 | -1; onResize: (width: number) => void; onCollapse?: () => void;
 }) {
   const t = useTheme();
   const { ui } = useApp();
@@ -42,7 +58,7 @@ function Divider({ name, width, min, max, grow, onResize }: {
     start.current = null;
     setDragging(false);
   };
-  return <box id={`resize-${name}`} width={1} height="100%" flexShrink={0}
+  return <box id={`resize-${name}`} width={1} height="100%" flexShrink={0} justifyContent="center"
     backgroundColor={dragging ? t.accent : t.border}
     onMouseDown={(event) => {
       if (event.button !== 0 || ui.getState().modal) return;
@@ -56,7 +72,18 @@ function Divider({ name, width, min, max, grow, onResize }: {
       onResize(clampWidth(drag.width + grow * (event.x - drag.x), drag.min, drag.max));
     }}
     onMouseUp={finish}
-    onMouseDragEnd={finish} />;
+    onMouseDragEnd={finish}>
+    {onCollapse ? (
+      <box id={`collapse-${name}`} width={1} height={3} justifyContent="center" backgroundColor={t.element}
+        onMouseDown={(event) => {
+          if (event.button !== 0 || ui.getState().modal) return;
+          event.stopPropagation();
+          onCollapse();
+        }}>
+        <text fg={t.accent}>{"‹"}</text>
+      </box>
+    ) : null}
+  </box>;
 }
 
 export function App() {
@@ -83,6 +110,8 @@ export function App() {
   const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
   const viewer = useUi((s) => !!(s.diffPath || s.filePath));
   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
+  // Collapsed, the sidebar leaves a strip of status marks where there is room for it.
+  const railCols = !TOUCH && !sidebarVisible && width >= COMPACT_COLS ? RAIL_COLS : 0;
   const layoutChat = (available: number) => {
     const sbWidth = Math.min(SIDEBAR_SIZES[size], sidebarWidth(available) + (SIDEBAR_SIZES[size] - 38));
     const narrowSidebar = Math.max(22, sidebarWidth(available) + SIDEBAR_SIZES.narrow - SIDEBAR_SIZES.normal);
@@ -99,11 +128,11 @@ export function App() {
     ? clampWidth(Math.floor(width * 0.36), 32, 56)
     : 0;
   const terminalCols = terminalOpen
-    ? clampWidth(terminalWidthOverride ?? Math.floor(layoutChat(width).mainCols / 2), TERMINAL_MIN, Math.max(0, width - MAIN_MIN - 1))
+    ? clampWidth(terminalWidthOverride ?? Math.floor(layoutChat(width - railCols).mainCols / 2), TERMINAL_MIN, Math.max(0, width - MAIN_MIN - 1))
     : 0;
   const leftWidth = width - terminalCols - Number(terminalCols > 0);
   const { narrowSidebar, showSidebar, showPanel, leftBudget, sidebarCols, panelCols, mainCols } = layoutChat(
-    leftWidth - (btwCols ? btwCols + 1 : 0),
+    leftWidth - railCols - (btwCols ? btwCols + 1 : 0),
   );
   const panelDivider = showPanel ? (
     <Divider name="explorer" width={panelCols} min={explorerMin} max={leftBudget - sidebarCols}
@@ -117,7 +146,7 @@ export function App() {
   if (TOUCH) {
     const compact = width < COMPACT_COLS;
     const side = compact ? 0 : Math.max(28, Math.floor(width * 0.34));
-    const rest = width - side;
+    const rest = width - (compact ? 0 : sidebarVisible ? side + GUTTER_COLS : RAIL_COLS);
     const list = <Sidebar height={bodyHeight} width={compact ? width : side} />;
     const explorer = hostId && workspaceId ? <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={compact ? width : side} height={bodyHeight} /> : null;
     const detail = terminalOpen
@@ -129,7 +158,9 @@ export function App() {
           <box flexDirection="row" height={bodyHeight}>
             {compact
               ? terminalOpen ? detail : panelOpen && explorer && !viewer ? explorer : sidebarVisible ? list : detail
-              : <>{panelOpen && explorer ? explorer : list}{detail}</>}
+              : sidebarVisible
+                ? <>{panelOpen && explorer ? explorer : list}<CollapseGutter height={bodyHeight} />{detail}</>
+                : <><Rail height={bodyHeight} />{detail}</>}
           </box>
         </ErrorBoundary>
         <ErrorBoundary label="Dialog"><ModalLayer /></ErrorBoundary>
@@ -143,8 +174,9 @@ export function App() {
         <box flexDirection="row" width={leftWidth} flexShrink={0} overflow="hidden" onMouseDown={() => {
           if (ui.getState().focus === "terminal") ui.actions.setFocus("main");
         }}>
+          {railCols ? <Rail height={bodyHeight} /> : null}
           {sidebarCols ? <Sidebar height={bodyHeight} width={sidebarCols} /> : null}
-          {showSidebar ? <Divider name="sidebar" width={sidebarCols} min={narrowSidebar} max={leftBudget - panelCols} grow={1} onResize={setSidebarWidth} /> : null}
+          {showSidebar ? <Divider name="sidebar" width={sidebarCols} min={narrowSidebar} max={leftBudget - panelCols} grow={1} onResize={setSidebarWidth} onCollapse={() => ui.actions.toggleSidebar()} /> : null}
           {panelSide === "left" ? panel : null}
           {panelSide === "left" ? panelDivider : null}
           {btwCols > 0 ? (

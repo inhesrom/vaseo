@@ -12,10 +12,10 @@ html,body{margin:0;height:100%;background:#181825;overflow:hidden;overscroll-beh
 #root{position:fixed;inset:0 0 auto 0;height:100dvh;display:flex;flex-direction:column;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
 #term{flex:1;min-height:0;background:#1e1e2e}#chrome{display:none}
 .touch #root{overflow:hidden}.touch #term{margin-right:-15px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.touch #chrome{display:flex;flex-direction:column;background:#181825;padding-bottom:env(safe-area-inset-bottom)}
+.touch #chrome{display:flex;flex-direction:column;background:#181825;flex:none;padding-bottom:env(safe-area-inset-bottom)}.keyboard #chrome{padding-bottom:0}
 button{font:600 15px system-ui;color:#cdd6f4;border:0;background:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #compose{display:flex;align-items:flex-end;gap:8px;padding:6px 10px;margin:0}
-#msg{flex:1;min-width:0;box-sizing:border-box;height:44px;max-height:140px;resize:none;border:0;border-left:3px solid #cba6f7;border-radius:0;background:#313244;color:#cdd6f4;font:16px/22px ui-monospace,Menlo,monospace;padding:11px 12px;outline:0}#msg:focus{border-left-color:#a6e3a1}#msg::placeholder{color:#a6adc8}
+#msg{flex:1;min-width:0;box-sizing:border-box;height:44px;resize:none;border:0;border-left:3px solid #cba6f7;border-radius:0;background:#313244;color:#cdd6f4;font:16px/22px ui-monospace,Menlo,monospace;padding:11px 12px;outline:0}#msg:focus{border-left-color:#a6e3a1}#msg::placeholder{color:#a6adc8}
 #send{width:44px;height:44px;flex:none;background:#cba6f7;color:#1e1e2e;font-size:20px;border-radius:8px}#send:disabled{background:#313244;color:#7f849c}#send.stop{background:#f38ba8}
 #bar{display:flex;gap:4px;padding:6px}#bar button{flex:1;min-width:0;height:44px;background:#313244;border-radius:6px;padding:0}#bar .on{background:#cba6f7;color:#1e1e2e}
 #nav{display:flex}#nav button{position:relative;flex:1;min-width:0;height:50px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;color:#a6adc8;padding:0}#nav i{font:16px/20px ui-monospace,Menlo,monospace}#nav span{font-size:11px;font-weight:500}#nav .on{color:#cba6f7}#nav em{position:absolute;top:4px;left:calc(50% + 8px);min-width:16px;height:16px;border-radius:8px;background:#f9e2af;color:#1e1e2e;font:700 11px/16px system-ui;text-align:center}
