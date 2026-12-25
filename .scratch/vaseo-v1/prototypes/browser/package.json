@@ -1,0 +1,1 @@
+{"name":"vaseo-browser-proof","private":true,"type":"module","dependencies":{"ghostty-web":"0.4.0","playwright":"1.65.1"}}

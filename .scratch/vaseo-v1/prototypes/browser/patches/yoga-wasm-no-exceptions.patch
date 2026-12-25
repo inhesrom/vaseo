@@ -1,0 +1,18 @@
+--- a/yoga/algorithm/CalculateLayout.cpp
++++ b/yoga/algorithm/CalculateLayout.cpp
+@@ -2091,11 +2091,15 @@
+     on = on && testListMemo != 0;
+ #endif
+     if (on) {
++#if defined(__cpp_exceptions)
+       try {
+         memo->entries.resize(node->getChildCount());
+       } catch (const std::bad_alloc&) {
+         on = false;
+       }
++#else
++      memo->entries.resize(node->getChildCount());
++#endif
+     }
+     if (!on) {
+       memo->resetSlots();

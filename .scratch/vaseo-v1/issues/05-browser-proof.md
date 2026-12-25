@@ -26,3 +26,12 @@ Work in this order, and stop at the first step that cannot be made to work:
 If step 1 or 2 fails, go straight to Web route verdict with streaming as the expected answer. Details: `../research/opentui-in-the-browser.md`.
 
 Use `@getpaseo/client` 0.22.4. Before connecting, ask the user to approve any `daemon.hostnames`, allowed-origin or `tailscale serve` change the test page needs, and note the version the running daemon reports. Load WebAssembly from bytes, because the daemon serves `.wasm` with the wrong type.
+
+## Comments
+
+**2026-12-25: steps 1 to 3 pass; step 4 is waiting for the user.** Results, screenshots and code: [`../prototypes/browser/README.md`](../prototypes/browser/README.md).
+
+- The two biggest unknowns are settled: OpenTUI 0.9.19 builds to WebAssembly, and `@opentui/react` runs in a browser. patteo's source needed no changes.
+- Still unknown: feel in a real browser, Safari, the iPhone, and a live daemon.
+- Proposed step 4 setup, needing approval: one `tailscale serve` HTTPS port on the Mac mini, with `/` going to the proof page and `/ws` to the daemon. Page and daemon then share an address already in `daemon.hostnames`, so the daemon's settings should not need to change. Confirm that `tailscale serve` keeps the `Host` header.
+- The user has Zen (Firefox-based) and Safari on this Mac, not Chrome. Test those.
