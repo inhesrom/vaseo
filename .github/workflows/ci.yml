@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['.scratch/**', '**.md']
   pull_request:
 
 permissions:

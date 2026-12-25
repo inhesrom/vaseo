@@ -1,3 +1,5 @@
+> **vaseo** is a private fork-by-copy of [patteo](https://github.com/achintya-7/patteo) (Apache-2.0, see `NOTICE`), becoming a vim-style terminal and web client for Paseo. Plan: [`.scratch/vaseo-v1/map.md`](.scratch/vaseo-v1/map.md). Everything below is still patteo's README.
+
 <div align="center">
 
 # patteo
