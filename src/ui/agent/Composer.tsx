@@ -5,6 +5,8 @@ import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { BAR } from "../soft";
+import { useFocusLeaf, useLeafFocused } from "../workspace/leaf-context";
 import { truncate } from "../text";
 import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, type SlashCommand } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
@@ -30,7 +32,9 @@ export const COMPOSER_MAX_LINES = 8;
 export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES, onHeight }: { hostId: string; agentId: string; width: number; maxLines?: number; onHeight?: (h: number) => void }) {
   const t = useTheme();
   const { ui, store, runtimes } = useApp();
-  const focused = useUi((s) => s.focus === "composer" && !s.modal);
+  const mine = useLeafFocused();
+  const focusLeaf = useFocusLeaf();
+  const focused = useUi((s) => s.focus === "composer" && !s.modal) && mine;
   const draftKey = `${hostId}:${agentId}`;
   const draftText = useUi((x) => x.drafts[draftKey] ?? "");
   const images = useUi((x) => x.images[draftKey]);
@@ -45,8 +49,8 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     slashPick.current = name;
     setSlashName(name);
   };
-  /** Usable text columns: border (2) + padding (2) + the "› " marker (2). */
-  const textWidth = Math.max(8, width - 6);
+  /** Usable text columns: the bar (1) and padding (4). */
+  const textWidth = Math.max(8, width - 5);
   const [lines, setLines] = useState(composerLineCount(initial, textWidth));
   const [sending, setSending] = useState(false);
   /** Set while Up/Down walk the prompt history; `shown` is the entry on screen. Typing ends the walk. */
@@ -99,6 +103,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     }
   };
 
+  if (mine) {
   composerHandle.hasText = () => focused && !!ref.current?.plainText.length;
   composerHandle.clear = () => {
     ref.current?.setText("");
@@ -114,6 +119,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     ui.actions.setFocus("composer");
     return true;
   };
+  }
 
   const clear = () => {
     ref.current?.setText("");
@@ -314,16 +320,20 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   return (
     <box flexDirection="column" flexShrink={0}>
       <box
-        border
-        borderStyle="rounded"
-        borderColor={focused ? t.accent : t.border}
+        border={["left"]}
+        customBorderChars={BAR}
+        borderColor={focused ? t.success : t.accent}
+        backgroundColor={t.element}
         height={shown + 2}
-        paddingLeft={1}
-        paddingRight={1}
+        paddingTop={1}
+        paddingLeft={2}
+        paddingRight={2}
         flexDirection="row"
-        onMouseDown={() => ui.actions.setFocus("composer")}
+        onMouseDown={() => {
+          focusLeaf();
+          ui.actions.setFocus("composer");
+        }}
       >
-        <text fg={focused ? t.accent : t.subtle} flexShrink={0}>{"› "}</text>
         <textarea
           ref={ref}
           flexGrow={1}
@@ -333,7 +343,9 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
           placeholderColor={t.subtle}
           textColor={t.text}
           focusedTextColor={t.text}
-          cursorColor={t.accent}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
+          cursorColor={t.success}
           // Specific bindings first: a plain `return` binding would also swallow shift+return,
           // which submitted half-typed messages instead of adding a line.
           keyBindings={[

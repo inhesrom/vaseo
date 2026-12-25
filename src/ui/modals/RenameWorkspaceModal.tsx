@@ -2,6 +2,7 @@ import { useKeyboard } from "@opentui/react";
 import { useRef, useState } from "react";
 import { useApp, useSession } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { Field } from "../soft";
 import { Overlay } from "./Overlay";
 
 /** Renames a workspace (its title); Enter saves, and an empty name goes back to the daemon's own. */
@@ -50,7 +51,7 @@ export function RenameWorkspaceModal({ hostId, workspaceId }: { hostId: string; 
       footer={busy ? "renaming…" : "⏎ save · esc cancel"}
     >
       <text fg={t.muted}>{"Name"}</text>
-      <box border borderStyle="rounded" borderColor={t.accent} height={3} paddingLeft={1}>
+      <Field active>
         <input
           focused={!busy}
           value={value}
@@ -61,11 +62,11 @@ export function RenameWorkspaceModal({ hostId, workspaceId }: { hostId: string; 
           }}
           textColor={t.text}
           placeholderColor={t.subtle}
-          backgroundColor={t.overlay}
-          focusedBackgroundColor={t.overlay}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
           cursorColor={t.accent}
         />
-      </box>
+      </Field>
       <text fg={error ? t.error : t.subtle} wrapMode="word">
         {error ?? "Empty puts the daemon's own name back"}
       </text>

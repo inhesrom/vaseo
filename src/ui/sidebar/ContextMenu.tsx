@@ -3,6 +3,7 @@ import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react"
 import { useRef, useState } from "react";
 import { useApp, useSession, useUi } from "../../stores/context";
 import type { SidebarMenuTarget } from "../../stores/ui";
+import { TOUCH } from "../../util/touch";
 import { useTheme } from "../../theme/theme";
 import { copyForUser } from "../../util/clipboard";
 import { padEnd, truncate } from "../text";
@@ -120,7 +121,8 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
   const labelW = Math.max(...items.map((i) => i.label.length + (i.hint ? i.hint.length + 2 : 0)), title.length, 14);
   const width = Math.min(term.width - 2, labelW + 6);
   const inner = width - 4;
-  const height = items.length + 2;
+  const row = TOUCH ? 2 : 1;
+  const height = items.length * row + 3;
   const { left, top } = menuPlacement(x, y, width, height, term);
 
   return (
@@ -134,16 +136,13 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
         width={width}
         height={height}
         zIndex={100}
-        border
-        borderStyle="rounded"
-        borderColor={t.accent}
-        backgroundColor={t.overlay}
-        title={` ${truncate(title, inner)} `}
-        titleColor={t.accent}
+        backgroundColor={t.raised}
+        paddingTop={1}
         paddingLeft={1}
         paddingRight={1}
         flexDirection="column"
       >
+        <text fg={t.subtle} flexShrink={0} wrapMode="none">{truncate(title, inner)}</text>
         {items.map((it, i) => {
           const sel = i === cursor && !it.disabled;
           const fg = it.disabled ? t.subtle : it.danger ? t.error : sel ? t.text : t.muted;
@@ -151,7 +150,7 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
           return (
             <box
               key={it.id}
-              height={1}
+              height={row}
               flexShrink={0}
               backgroundColor={sel ? t.element : undefined}
               onMouseOver={() => !it.disabled && setCursor(i)}

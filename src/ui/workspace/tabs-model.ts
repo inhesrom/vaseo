@@ -23,6 +23,12 @@ export function openTab(s: WorkspaceTabs, agentId: string, opts: { after?: "acti
   return { tabs, active: agentId, mru: touch(s.mru, agentId) };
 }
 
+/** Puts another subject in a tab without moving it. */
+export function replaceTab(s: WorkspaceTabs, from: string, to: string): WorkspaceTabs {
+  if (!s.tabs.includes(from)) return openTab(s, to);
+  return { tabs: s.tabs.map((x) => (x === from ? to : x)), active: s.active === from ? to : s.active, mru: s.mru.map((x) => (x === from ? to : x)) };
+}
+
 export function activateTab(s: WorkspaceTabs, agentId: string): WorkspaceTabs {
   if (!s.tabs.includes(agentId) || s.active === agentId) return s;
   return { ...s, active: agentId, mru: touch(s.mru, agentId) };

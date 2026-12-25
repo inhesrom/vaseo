@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { HostRuntime } from "../../paseo/host-runtime";
 import { useApp, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { useFocusLeaf, useLeafFocused } from "./leaf-context";
 
 declare module "@opentui/react" {
   interface OpenTUIComponents {
@@ -16,7 +17,9 @@ extend({ "workspace-terminal": EmbeddedTerminalRenderable });
 export function TerminalPane({ hostId, terminalId, width, height }: { hostId: string; terminalId: string; width: number; height: number }) {
   const { ui, runtimes } = useApp();
   const t = useTheme();
-  const focused = useUi((s) => s.focus === "terminal" && !s.modal);
+  const mine = useLeafFocused();
+  const focusLeaf = useFocusLeaf();
+  const focused = useUi((s) => s.focus === "terminal" && !s.modal) && mine;
   const view = useRef<EmbeddedTerminalRenderable>(null);
   const shell = useRef<Awaited<ReturnType<HostRuntime["attachTerminal"]>>>(null);
   const replaying = useRef(false);
@@ -73,7 +76,10 @@ export function TerminalPane({ hostId, terminalId, width, height }: { hostId: st
   }, [focused, status]);
 
   return (
-    <box width={width} height={height} flexShrink={0} overflow="hidden" onMouseDown={() => ui.actions.setFocus("terminal")}>
+    <box width={width} height={height} flexShrink={0} overflow="hidden" onMouseDown={() => {
+      focusLeaf();
+      ui.actions.setFocus("terminal");
+    }}>
       <workspace-terminal ref={view} width={cols} height={rows}
         onTerminalResize={(c, r) => shell.current?.resize(c, r)}
         onData={(data, source) => {

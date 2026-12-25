@@ -6,9 +6,9 @@ export function workspaceStatusGlyph(status: WorkspaceStatus | null, t: Theme): 
     case "running":
       return { glyph: "●", color: t.info };
     case "needs_input":
-      return { glyph: "?", color: t.warning };
+      return { glyph: "▲", color: t.warning };
     case "attention":
-      return { glyph: "●", color: t.warning };
+      return { glyph: "●", color: t.success };
     case "failed":
       return { glyph: "✗", color: t.error };
     case "done":

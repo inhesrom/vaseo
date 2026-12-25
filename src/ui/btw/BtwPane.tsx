@@ -6,6 +6,7 @@ import type { TimelineEntry } from "../../paseo/timeline";
 import { timelineKey } from "../../stores/session";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { BAR } from "../soft";
 import { truncate } from "../text";
 import { sendSideChat } from "./side-chat";
 
@@ -70,17 +71,15 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
       flexShrink={0}
       flexDirection="column"
       backgroundColor={t.panel}
-      border
-      borderStyle="rounded"
-      borderColor={focused ? t.borderActive : t.border}
-      title={truncate(` Btw · ${sel.agent?.title || "side chat"} `, inner)}
-      titleColor={focused ? t.accent : t.muted}
-      bottomTitle={asking ? " asking… " : " esc leave · B hide "}
-      bottomTitleAlignment="right"
-      paddingLeft={1}
-      paddingRight={1}
+      paddingTop={1}
+      paddingLeft={2}
+      paddingRight={2}
       onMouseDown={() => ui.actions.setFocus("btw")}
     >
+      <box height={2} flexShrink={0} flexDirection="row" justifyContent="space-between">
+        <text fg={focused ? t.accent : t.muted} attributes={TextAttributes.BOLD} wrapMode="none">{truncate(`Side chat · ${sel.agent?.title || "agent"}`, inner - 10)}</text>
+        <text fg={t.subtle} wrapMode="none">{asking ? "asking…" : "esc"}</text>
+      </box>
       <scrollbox flexGrow={1} stickyScroll stickyStart="bottom" viewportCulling scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
         {messages.length === 0 ? (
           <text fg={t.subtle} wrapMode="word">
@@ -114,16 +113,17 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
         </text>
       ) : null}
       <box
-        border
-        borderStyle="rounded"
-        borderColor={focused ? t.accent : t.border}
+        border={["left"]}
+        customBorderChars={BAR}
+        borderColor={focused ? t.success : t.border}
+        backgroundColor={t.element}
         height={3}
+        paddingTop={1}
         paddingLeft={1}
         paddingRight={1}
         flexDirection="row"
         flexShrink={0}
       >
-        <text fg={focused ? t.accent : t.subtle} flexShrink={0}>{"› "}</text>
         <textarea
           ref={ref}
           flexGrow={1}
@@ -133,8 +133,8 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
           placeholderColor={t.subtle}
           textColor={t.text}
           focusedTextColor={t.text}
-          backgroundColor={t.overlay}
-          focusedBackgroundColor={t.overlay}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
           cursorColor={t.accent}
           keyBindings={[
             { name: "return", shift: true, action: "newline" },

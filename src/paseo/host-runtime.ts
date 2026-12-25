@@ -8,7 +8,7 @@ import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import type { HostConfig } from "../config/hosts";
 import { log } from "../log";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
-import { effectiveMode, toCheckoutInfo, toDiffFiles, toPrState, type ChangesMode } from "./changes";
+import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
 import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type StreamEnvelope } from "./timeline";
 
@@ -484,6 +484,20 @@ export class HostRuntime {
       }
     } catch (err) {
       a.updateChanges(key, (c) => ({ ...c, loading: false, prLoading: false, error: errorText(err) }));
+    }
+  }
+
+  /** Reviews and comments of the workspace's pull request. */
+  async loadPrTimeline(workspaceId: string): Promise<{ items: PrComment[]; error?: string }> {
+    const pr = this.store.getState().changes[changesKey(this.id, workspaceId)]?.pr;
+    const cwd = this.workspaceCwd(workspaceId);
+    const repo = pr ? repoOfPr(pr.url) : null;
+    if (!cwd || !pr?.number || !repo) return { items: [] };
+    try {
+      const res = await this.api.daemon.pullRequestTimeline({ cwd, prNumber: pr.number, ...repo });
+      return res.error ? { items: [], error: res.error.message || "The host could not read this pull request's comments." } : { items: toPrComments(res.items) };
+    } catch (err) {
+      return { items: [], error: errorText(err) };
     }
   }
 

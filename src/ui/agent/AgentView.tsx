@@ -8,6 +8,7 @@ import { timelineKey } from "../../stores/session";
 import { tabsKey } from "../../stores/ui";
 import { useSyntaxStyle } from "../../theme/syntax";
 import { useTheme } from "../../theme/theme";
+import { useLeafIsFocused } from "../workspace/leaf-context";
 import { GUTTER, TimelineItem } from "./TimelineItem";
 import { buildBlocks, summarize, type Block } from "./blocks";
 import type { TimelineEntry } from "../../paseo/timeline";
@@ -62,10 +63,10 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     setGroupToggles({});
   }, [agentId]);
 
+  const mine = useLeafIsFocused();
   const isActive = () => {
     const u = ui.getState();
-    if (u.focus !== "main" || u.pickerOpen) return false;
-    return u.tabs[tabsKey(hostId, workspaceId)]?.active === agentId && store.getState().activeHostId === hostId;
+    return u.focus === "main" && !u.pickerOpen && mine() && u.tabs[tabsKey(hostId, workspaceId)]?.active === agentId && store.getState().activeHostId === hostId;
   };
 
   useKeyboard((k) => {

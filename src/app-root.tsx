@@ -34,6 +34,8 @@ export function createAppState(opts: AppStateOptions = {}): AppContextValue {
   const settings = createSettingsStore({ ...base, ...opts.settings }, persist ? loadCustomThemes() : [], { persist });
   const store = createSessionStore();
   const ui = createUiStore(persist ? loadUiState() : {});
+  // The UI store follows the active host, so it knows which workspace is on screen.
+  store.subscribe((s) => ui.actions.setViewHost(s.activeHostId));
   const runtimes = new RuntimeManager(store, { hostsFile: opts.hostsFile, extraHost: opts.extraHost, persist });
   return { store, ui, runtimes, settings };
 }

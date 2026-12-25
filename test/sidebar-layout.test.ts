@@ -9,22 +9,22 @@ describe("sidebar layout", () => {
   const { placed, totalLines } = placeRows(rows);
 
   test("heights and gaps", () => {
-    expect(placed.map((r) => [r.top, r.height])).toEqual([[0, 1], [1, 2], [3, 2], [5, 2], [7, 2]]);
-    expect(totalLines).toBe(9);
+    expect(placed.map((r) => [r.top, r.height])).toEqual([[0, 1], [1, 1], [2, 1], [3, 2], [5, 1]]);
+    expect(totalLines).toBe(6);
   });
 
   test("scrolls down just enough, and up to the project header (skipping its gap)", () => {
-    expect(scrollToShow(placed, totalLines, "b1", 0, 5)).toBe(4);
-    expect(scrollToShow(placed, totalLines, "B", 4, 5)).toBe(4);
-    expect(scrollToShow(placed, totalLines, "B", 7, 5)).toBe(4);
-    expect(scrollToShow(placed, totalLines, "A", 3, 5)).toBe(0);
+    expect(scrollToShow(placed, totalLines, "b1", 0, 3)).toBe(3);
+    expect(scrollToShow(placed, totalLines, "B", 3, 3)).toBe(3);
+    expect(scrollToShow(placed, totalLines, "B", 5, 2)).toBe(4);
+    expect(scrollToShow(placed, totalLines, "A", 3, 3)).toBe(0);
   });
 
   test("consecutive empty projects stack without gaps", () => {
     const e = (key: string) => ({ kind: "project", key, workspaceCount: 0 }) as any;
     const r = placeRows([p("A"), w("a1"), e("E1"), e("E2"), e("E3")]);
     expect(r.placed.map((x) => x.gapBefore)).toEqual([false, false, true, false, false]);
-    expect(r.totalLines).toBe(7);
+    expect(r.totalLines).toBe(6);
   });
 
   test("clamps when content shrinks", () => expect(scrollToShow(placed, 3, "zzz", 6, 5)).toBe(0));

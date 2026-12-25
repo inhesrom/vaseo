@@ -167,9 +167,9 @@ describe("AppRoot", () => {
       const t = await testRender(<AppRoot state={state} onQuit={() => {}} />, { width: 80, height: 16 });
       await t.renderOnce();
       const accentOf = () => {
-        const f = t.captureSpans() as unknown as { lines: { spans: { text: string; fg: { buffer: ArrayLike<number> } }[] }[] };
-        const span = f.lines[0]!.spans.find((s) => s.text.includes("Workspaces"))!;
-        return Array.from(span.fg.buffer).slice(0, 3).map((v) => Math.round(v * 255));
+        const f = t.captureSpans() as unknown as { lines: { spans: { text: string; bg: { buffer: ArrayLike<number> } }[] }[] };
+        const span = f.lines.flatMap((l) => l.spans).find((s) => s.text.includes("NORMAL"))!;
+        return Array.from(span.bg.buffer).slice(0, 3).map((v) => Math.round(v * 255));
       };
       const before = accentOf();
       state.settings.actions.update({ theme: "gruvbox-dark" });

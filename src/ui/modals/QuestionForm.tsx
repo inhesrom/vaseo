@@ -8,6 +8,7 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import { useTheme } from "../../theme/theme";
+import { Field } from "../soft";
 import { TOUCH } from "../../util/touch";
 import { truncate } from "../text";
 import { wrapText } from "../explorer/pr-model";
@@ -139,7 +140,7 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
         items.push({
           cursor: index,
           node: (
-            <box key={`t${qi}`} border borderStyle="rounded" borderColor={t.accent} height={3} paddingLeft={1} flexShrink={0}>
+            <Field key={`t${qi}`} active>
               <input
                 focused={!busy}
                 value={text}
@@ -147,11 +148,11 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
                 onInput={(v: string) => apply({ type: "typed", text: v })}
                 textColor={t.text}
                 placeholderColor={t.subtle}
-                backgroundColor={t.overlay}
-                focusedBackgroundColor={t.overlay}
+                backgroundColor={t.element}
+                focusedBackgroundColor={t.element}
                 cursorColor={t.accent}
               />
-            </box>
+            </Field>
           ),
         });
         return;

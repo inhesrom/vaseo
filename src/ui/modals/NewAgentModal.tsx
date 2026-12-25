@@ -5,6 +5,7 @@ import { selection } from "../../keyboard/commands";
 import { useApp, useSettings } from "../../stores/context";
 import { tabsKey, type AgentTarget } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
+import { BAR } from "../soft";
 import { openTab } from "../workspace/tabs-model";
 import { Skeleton, WorkingLine } from "../motion/Motion";
 import { truncate } from "../text";
@@ -232,7 +233,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
             {pickRow("mode", "Mode", provider?.modes[modeIdx]?.label ?? "default")}
             <box height={1} />
             <text fg={field === "prompt" ? t.accent : t.muted} attributes={field === "prompt" ? TextAttributes.BOLD : TextAttributes.NONE}>{"First message (optional)"}</text>
-            <box border borderStyle="rounded" borderColor={field === "prompt" ? t.accent : t.border} flexGrow={1} paddingLeft={1} paddingRight={1}>
+            <box border={["left"]} customBorderChars={BAR} borderColor={field === "prompt" ? t.accent : t.border} backgroundColor={t.element} flexGrow={1} paddingLeft={1} paddingRight={1}>
               <textarea
                 ref={promptRef}
                 focused={field === "prompt" && !busy && !picker}
@@ -240,8 +241,8 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
                 placeholderColor={t.subtle}
                 textColor={t.text}
                 focusedTextColor={t.text}
-                backgroundColor={t.overlay}
-                focusedBackgroundColor={t.overlay}
+                backgroundColor={t.element}
+                focusedBackgroundColor={t.element}
                 cursorColor={t.accent}
                 keyBindings={[
                   { name: "return", action: "submit" },

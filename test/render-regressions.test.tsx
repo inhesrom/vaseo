@@ -10,7 +10,7 @@ const agent = { id: "a1", title: "First agent", status: "idle", provider: "claud
 function Harness({ next }: { next: unknown[] }) {
   const [agents, setAgents] = useState<any[]>([]);
   useEffect(() => void setTimeout(() => setAgents(next as any[]), 0), []);
-  return <AgentPicker agents={agents} openTabs={[]} cursor={0} width={60} height={10} onOpen={() => {}} />;
+  return <AgentPicker agents={agents} terminals={[]} cursor={0} width={60} height={10} onOpen={() => {}} />;
 }
 
 describe("render regressions", () => {

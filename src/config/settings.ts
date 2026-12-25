@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { CONFIG_DIR, THEMES_DIR } from "./paths";
 import { DEFAULT_THEME, THEMES } from "../theme/themes";
 import type { Theme } from "../theme/theme";
+import { mixHex } from "../theme/color";
 import { log } from "../log";
 
 export const SETTINGS_FILE = join(CONFIG_DIR, "config.json");
@@ -32,7 +33,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: DEFAULT_THEME,
-  transparent: true,
+  transparent: false,
   reduceMotion: false,
   showThoughts: false,
   expandActivity: false,
@@ -99,6 +100,7 @@ export function loadCustomThemes(dir = THEMES_DIR): Theme[] {
       const raw = JSON.parse(readFileSync(join(dir, f), "utf8")) as Partial<Theme> & { extends?: string };
       const base = THEMES.find((t) => t.name === raw.extends) ?? THEMES.find((t) => t.name === DEFAULT_THEME)!;
       const tokens = Object.fromEntries(Object.entries(raw).filter(([k, v]) => k in base && typeof v === "string"));
+      if ((raw.bg || raw.panel) && !raw.dim) tokens.dim = mixHex((tokens.bg as string) ?? base.bg, (tokens.panel as string) ?? base.panel, 0.3) ?? base.dim;
       out.push({ ...base, ...tokens, name: raw.name || basename(f, ".json") } as Theme);
     } catch (err) {
       log.warn({ file: f, err: String(err) }, "skipping invalid theme");

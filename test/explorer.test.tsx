@@ -4,7 +4,7 @@ import { CHANGES_MODES, effectiveMode, emptyChanges, toCheckoutInfo, toPrState, 
 import { emptyFiles, sortEntries, toDirEntries, toFileContent, type DirEntry } from "../src/paseo/files";
 import { DEFAULT_SETTINGS } from "../src/config/settings";
 import { dispatchGlobal, installDispatcher } from "../src/keyboard/dispatch";
-import { AppContext } from "../src/stores/context";
+import { AppContext, useUi } from "../src/stores/context";
 import { changesKey, createSessionStore } from "../src/stores/session";
 import { createSettingsStore } from "../src/stores/settings";
 import { createUiStore } from "../src/stores/ui";
@@ -86,6 +86,16 @@ describe("file tree model", () => {
   });
 });
 
+/** What a split would show for the open tab. */
+function OpenDiff() {
+  const path = useUi((s) => s.diffPath);
+  return path ? <DiffView hostId="h" workspaceId="w" path={path} width={72} height={22} /> : null;
+}
+function OpenFile() {
+  const path = useUi((s) => s.filePath);
+  return path ? <FileView hostId="h" workspaceId="w" path={path} width={70} height={14} /> : null;
+}
+
 describe("diff header", () => {
   test("a long path is cut to leave room for the counts instead of running into them", async () => {
     const store = createSessionStore();
@@ -97,14 +107,13 @@ describe("diff header", () => {
       pr: { url: "u", state: "OPEN", number: 482, checksStatus: "FAILURE", checks: [] },
     }));
     const ui = createUiStore();
-    ui.actions.setDiffPath("src/checkout/components/payment/forms/card-field-with-a-very-long-name.tsx");
     const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
     const origError = console.error;
     console.error = () => {};
     const render = async (width: number) => {
       const t = await testRender(
         <AppContext.Provider value={{ store, ui, runtimes: {} as never, settings }}>
-          <box width={width} height={8}><DiffView hostId="h" workspaceId="w" width={width} height={8} /></box>
+          <box width={width} height={8}><DiffView hostId="h" workspaceId="w" path="src/checkout/components/payment/forms/card-field-with-a-very-long-name.tsx" width={width} height={8} /></box>
         </AppContext.Provider>,
         { width, height: 8 },
       );
@@ -290,7 +299,7 @@ describe("explorer panel", () => {
       <AppContext.Provider value={{ store: h.store, ui: h.ui, runtimes: h.runtimes, settings: h.settings }}>
         <box flexDirection="row" width={110} height={22}>
           <ExplorerPanel hostId="h" workspaceId="w" width={38} height={22} openUrl={(u) => { h.opened.push(u); return true; }} />
-          <box width={72} height={22}><DiffView hostId="h" workspaceId="w" width={72} height={22} /></box>
+          <box width={72} height={22}><OpenDiff /></box>
         </box>
       </AppContext.Provider>,
       { width: 110, height: 22 },
@@ -489,7 +498,7 @@ describe("explorer panel", () => {
     console.error = () => {};
     const t = await testRender(
       <AppContext.Provider value={{ store: h.store, ui: h.ui, runtimes: h.runtimes, settings: h.settings }}>
-        <box width={70} height={14}><FileView hostId="h" workspaceId="w" width={70} height={14} /></box>
+        <box width={70} height={14}><OpenFile /></box>
       </AppContext.Provider>,
       { width: 70, height: 14 },
     );

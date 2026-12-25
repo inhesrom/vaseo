@@ -1,6 +1,5 @@
 /**
- * One file's diff, shown in the main pane in place of the conversation while
- * `ui.diffPath` is set. Esc returns to the panel.
+ * One file's diff, as a tab. Esc closes it and returns to the panel it came from.
  */
 import { TOUCH } from "../../util/touch";
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
@@ -8,10 +7,12 @@ import { useKeyboard } from "@opentui/react";
 import { useRef } from "react";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { changesKey } from "../../stores/session";
-import { useApp, useSession, useUi } from "../../stores/context";
+import { useApp, useSession } from "../../stores/context";
 import { emptyChanges } from "../../paseo/changes";
 import { useTheme } from "../../theme/theme";
 import { truncate } from "../text";
+import { useLeafIsFocused } from "../workspace/leaf-context";
+import { scrollKeys } from "../workspace/scroll-keys";
 import { mixHex } from "../../theme/color";
 import { fileGlyph, hunkHeader, numberedLines, prBadge } from "./model";
 import { cleanCode, clipTokens, syntaxRole, tokenColor } from "./syntax";
@@ -22,11 +23,11 @@ const EMPTY_CHANGES = emptyChanges();
 /** Beyond this many lines a file is drawn without per-token colour: thousands of spans slow the pane. */
 const HIGHLIGHT_LINE_LIMIT = 3000;
 
-export function DiffView({ hostId, workspaceId, width, height }: { hostId: string; workspaceId: string; width: number; height: number }) {
+export function DiffView({ hostId, workspaceId, path, width, height }: { hostId: string; workspaceId: string; path: string; width: number; height: number }) {
   const t = useTheme();
   const { ui } = useApp();
   const state = useSession((s) => s.changes[changesKey(hostId, workspaceId)] ?? emptyChanges());
-  const path = useUi((s) => s.diffPath);
+  const mine = useLeafIsFocused();
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const files = state.files;
   const index = Math.max(0, files.findIndex((f) => f.path === path));
@@ -40,28 +41,17 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
 
   useKeyboard((k) => {
     if (viewShouldIgnore(k)) return;
-    if (ui.getState().focus !== "main" || !ui.getState().diffPath) return;
-    const sb = scrollRef.current;
-    if (sb) {
-      const page = Math.max(1, height - 2);
-      if (k.name === "j" || k.name === "down") return sb.scrollBy(1);
-      if (k.name === "k" || k.name === "up") return sb.scrollBy(-1);
-      if (k.ctrl && k.name === "d") return sb.scrollBy(Math.floor(page / 2));
-      if (k.ctrl && k.name === "u") return sb.scrollBy(-Math.floor(page / 2));
-      if (k.name === "pagedown" || k.name === "space") return sb.scrollBy(page);
-      if (k.name === "pageup") return sb.scrollBy(-page);
-      if (k.name === "g" && k.shift) return sb.scrollTo(sb.scrollHeight);
-      if (k.name === "g" || k.name === "home") return sb.scrollTo(0);
-    }
+    if (ui.getState().focus !== "main" || !mine()) return;
+    if (scrollRef.current && scrollKeys(k, scrollRef.current, height)) return;
     if (k.name === "escape") {
       ui.actions.setDiffPath(null);
-      return ui.actions.setFocus("panel");
+      return ui.actions.setFocus(ui.getState().panelOpen ? "panel" : "main");
     }
     if (k.name === "]") return step(1);
     if (k.name === "[") return step(-1);
   });
 
-  const inner = Math.max(10, width - 4);
+  const inner = Math.max(10, width - 1);
   // Added and removed code is a tinted row, not a +/- prefix. Tints blend with the solid
   // overlay colour: the theme's own background may be transparent.
   const addBg = mixHex(t.success, t.overlay, 0.22) ?? t.element;
@@ -115,7 +105,7 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
       <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between">
         <text wrapMode="none">
           <span fg={file?.isNew ? t.success : file?.isDeleted ? t.error : t.warning}>{`${file ? fileGlyph(file) : "?"} `}</span>
-          <span fg={t.text}>{truncate(path ?? "", pathW)}</span>
+          <span fg={t.text}>{truncate(path, pathW)}</span>
           {renamed ? <span fg={t.subtle}>{renamed}</span> : null}
         </text>
         <text wrapMode="none">

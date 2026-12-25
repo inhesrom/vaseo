@@ -69,6 +69,9 @@ function without(node: LayoutNode, id: string): LayoutNode | null {
   return a === node.a && b === node.b ? node : { ...node, a, b };
 }
 
+/** Sets a leaf's tabs as they are, even when empty. */
+export const withTabs = (l: Layout, id: string, tabs: WorkspaceTabs): Layout => ({ ...l, root: mapNode(l.root, id, (n) => ({ ...(n as Leaf), tabs })) });
+
 export function focusLeaf(l: Layout, id: string): Layout {
   return l.focus === id || !findLeaf(l, id) ? l : { ...l, focus: id };
 }

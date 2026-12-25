@@ -57,7 +57,7 @@ function Divider({ name, width, min, max, grow, onResize, onCollapse }: {
     setDragging(false);
   };
   return <box id={`resize-${name}`} width={1} height="100%" flexShrink={0} justifyContent="center"
-    backgroundColor={dragging ? t.accent : t.border}
+    backgroundColor={dragging ? t.accent : t.panel}
     onMouseDown={(event) => {
       if (event.button !== 0 || ui.getState().modal) return;
       event.stopPropagation();
@@ -104,7 +104,6 @@ export function App() {
   usePermissionToasts();
 
   const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
-  const viewer = useUi((s) => !!(s.diffPath || s.filePath));
   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
   // Collapsed, the sidebar leaves a strip of status marks where there is room for it.
   const railCols = !TOUCH && !sidebarVisible && width >= COMPACT_COLS ? RAIL_COLS : 0;
@@ -147,7 +146,7 @@ export function App() {
         <ErrorBoundary label="Main pane" resetKey={`${hostId}:${workspaceId}`}>
           <box flexDirection="row" height={bodyHeight}>
             {compact
-              ? panelOpen && explorer && !viewer ? explorer : sidebarVisible ? list : detail
+              ? panelOpen && explorer ? explorer : sidebarVisible ? list : detail
               : sidebarVisible
                 ? <>{panelOpen && explorer ? explorer : list}<CollapseGutter height={bodyHeight} />{detail}</>
                 : <><Rail height={bodyHeight} />{detail}</>}

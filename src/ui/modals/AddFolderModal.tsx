@@ -11,6 +11,7 @@ import { useRef, useState } from "react";
 import { selection } from "../../keyboard/commands";
 import { useApp } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { Field } from "../soft";
 import { Overlay } from "./Overlay";
 import { completeFolder } from "./folder-complete";
 
@@ -112,7 +113,7 @@ export function AddFolderModal({ thenAgent }: { thenAgent?: boolean } = {}) {
       footer={busy ? "opening…" : "tab complete · ⏎ open · ^N open + new agent · ^G create · esc"}
     >
       <text fg={t.muted} attributes={TextAttributes.BOLD}>{"Folder"}</text>
-      <box border borderStyle="rounded" borderColor={t.accent} height={3} paddingLeft={1}>
+      <Field active>
         <input
           focused={!busy}
           value={path}
@@ -123,11 +124,11 @@ export function AddFolderModal({ thenAgent }: { thenAgent?: boolean } = {}) {
           }}
           textColor={t.text}
           placeholderColor={t.subtle}
-          backgroundColor={t.overlay}
-          focusedBackgroundColor={t.overlay}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
           cursorColor={t.accent}
         />
-      </box>
+      </Field>
       {candidates.length > 0 ? (
         <box flexDirection="column" flexShrink={0}>
           {candidates.slice(0, 6).map((name) => (

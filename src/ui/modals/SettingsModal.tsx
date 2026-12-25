@@ -9,6 +9,8 @@ import { keyLabel } from "../../keyboard/keys";
 import { selection } from "../../keyboard/commands";
 import { useApp, useSession, useSettings } from "../../stores/context";
 import { THEMES } from "../../theme/themes";
+import { TOUCH } from "../../util/touch";
+import { Backdrop } from "./Overlay";
 import { useTheme } from "../../theme/theme";
 import { padEnd, truncate } from "../text";
 import { usableProviders } from "./simple";
@@ -165,24 +167,24 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
   const cols = { label: labelCol, value: valueCol, hint: Math.max(0, rowsW - labelCol - valueCol - 2) };
   const start = Math.max(0, Math.min(cur - view + 1, list.length - view));
   return (
+    <>
+    <Backdrop />
     <box
       position="absolute"
       left={Math.floor((dims.width - width) / 2)}
-      top={Math.max(0, Math.floor((dims.height - height) / 3))}
+      top={Math.max(0, Math.floor((dims.height - height - 2) / 3))}
       width={width}
-      height={height}
+      height={Math.min(dims.height, height + 2)}
       zIndex={100}
-      border
-      borderStyle="rounded"
-      borderColor={t.accent}
-      backgroundColor={t.overlay}
-      title=" Settings "
-      titleColor={t.accent}
-      bottomTitle={col === "nav" ? " ↑↓ section · ⏎ open · esc close " : " ↑↓ move · ←→/⏎ change · esc back "}
-      bottomTitleAlignment="right"
+      backgroundColor={t.raised}
       flexDirection="row"
-      paddingTop={1}
+      paddingTop={3}
+      paddingLeft={1}
+      paddingRight={1}
+      paddingBottom={2}
     >
+      <box position="absolute" left={3} top={1}><text fg={t.text} attributes={TextAttributes.BOLD}>{"Settings"}</text></box>
+      <box position="absolute" right={3} bottom={0}><text fg={t.subtle}>{TOUCH ? "" : col === "nav" ? "↑↓ section · ⏎ open · esc close" : "↑↓ move · ←→/⏎ change · esc back"}</text></box>
       <box width={navW} flexDirection="column" flexShrink={0} paddingLeft={1}>
         {SECTIONS.map((sec) => {
           const on = sec === section;
@@ -223,6 +225,7 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
         {section === "appearance" ? <ThemePreview /> : null}
       </box>
     </box>
+    </>
   );
 }
 
@@ -230,7 +233,7 @@ export function SettingsModal({ initialSection }: { initialSection?: string }) {
 function ThemePreview() {
   const t = useTheme();
   return (
-    <box marginTop={1} flexDirection="column" border borderStyle="rounded" borderColor={t.border} title=" preview " titleColor={t.subtle} paddingLeft={1}>
+    <box marginTop={1} flexDirection="column" backgroundColor={t.bg} paddingLeft={1} paddingTop={1} paddingBottom={1}>
       <text wrapMode="none">
         <span fg={t.accent}>{"┃ "}</span>
         <span fg={t.text}>{"Fix the flaky test"}</span>
