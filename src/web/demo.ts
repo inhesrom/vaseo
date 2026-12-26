@@ -20,6 +20,10 @@ export function demo(): AppContextValue {
   const runtime = {
     ...base,
     mentionFiles: async () => ["src/checkout/card-field.tsx", "src/checkout/luhn.ts", "src/checkout/brands.ts", "src/index.tsx", "docs/checkout.md", "package.json"],
+    agentCommands: async () => [
+      { name: "compact", description: "Summarise the conversation to free up context", argumentHint: "[what to keep]", kind: "command" },
+      { name: "review", description: "Review the changes on this branch", argumentHint: "", kind: "skill" },
+    ],
     providers: async () => ({ entries: [] }),
     branches: async () => ({ branches: ["main", "develop"], default: "main" }),
     createWorktree: async () => {

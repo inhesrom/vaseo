@@ -100,46 +100,75 @@ export function slashQuery(text: string): string | null {
   return t.slice(1);
 }
 
-/** Matching commands for the current draft, alphabetically. */
-export function slashMatches(text: string, list: SlashCommand[]): SlashCommand[] {
-  const q = slashQuery(text);
-  if (q === null) return [];
+/** One of the agent's own commands or skills. The agent runs it: it is sent as a message. */
+export interface AgentSlash {
+  name: string;
+  title: string;
+  hint?: string;
+  agent: true;
+}
+export type SlashItem = SlashCommand | AgentSlash;
+
+/** vaseo's commands and the agent's. Where both have a name, vaseo's wins: /model opens its picker. */
+export function withAgentCommands(own: SlashCommand[], agent: readonly { name: string; description: string; argumentHint: string }[]): SlashItem[] {
+  const taken = new Set(own.map((c) => c.name));
+  const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+  return [
+    ...own,
+    ...agent.filter((c) => c.name && !taken.has(c.name.toLowerCase())).map((c): AgentSlash => ({
+      name: c.name,
+      title: oneLine(c.description),
+      hint: [c.argumentHint, c.description].map(oneLine).filter(Boolean).join(" · "),
+      agent: true,
+    })),
+  ];
+}
+
+const starts = (c: { name: string }, q: string) => c.name.toLowerCase().startsWith(q);
+/** "review" also finds "my-plugin:review". */
+const startsPart = (c: { name: string }, q: string) => !!q && c.name.toLowerCase().split(":").slice(1).some((part) => part.startsWith(q));
+
+/** Matching commands for the current draft, alphabetically; matches on the part after a plugin's name come last. */
+export function slashMatches<C extends { name: string }>(text: string, list: C[]): C[] {
+  const q = slashQuery(text)?.toLowerCase();
+  if (q === undefined) return [];
   return list
-    .filter((c) => c.name.startsWith(q.toLowerCase()))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .filter((c) => starts(c, q) || startsPart(c, q))
+    .sort((a, b) => Number(starts(b, q)) - Number(starts(a, q)) || a.name.localeCompare(b.name));
 }
 
 /**
  * A typed line as a command plus its arguments (`/btw why is auth slow?`). The command is an
  * exact name or a unique prefix; anything else is null. `args` is "" when nothing follows it.
  */
-export function parseSlash(text: string, list: SlashCommand[]): { command: SlashCommand; args: string } | null {
+export function parseSlash<C extends { name: string }>(text: string, list: C[]): { command: C; args: string } | null {
   const trimmed = text.trim();
   if (!trimmed.startsWith("/")) return null;
   const space = trimmed.search(/\s/);
   const name = (space < 0 ? trimmed : trimmed.slice(0, space)).slice(1).toLowerCase();
   const args = space < 0 ? "" : trimmed.slice(space).trim();
   if (!name) return null;
-  const exact = list.find((c) => c.name === name);
+  const exact = list.find((c) => c.name.toLowerCase() === name);
   if (exact) return { command: exact, args };
-  const prefixed = list.filter((c) => c.name.startsWith(name));
-  return prefixed.length === 1 ? { command: prefixed[0]!, args } : null;
+  const matches = slashMatches(`/${name}`, list);
+  const prefixed = matches.filter((c) => starts(c, name));
+  const only = prefixed.length ? prefixed : matches;
+  return only.length === 1 ? { command: only[0]!, args } : null;
 }
 
 /**
  * Tab in the composer: fills the command the draft is heading for.
  *
  * A unique match is filled (`/fo` → `/fork`); several matches extend to what they share
- * (`/m` → `/mode`), and a name that is already complete stays as it is. Null means "not a
- * command line" (so Tab can indent instead).
+ * (`/m` → `/mode`). A name that is already complete stays as it is, and so does a draft whose
+ * matches share nothing more. Null means there is nothing to complete.
  */
-export function slashCompletion(text: string, list: SlashCommand[]): { value: string; candidates: SlashCommand[] } | null {
+export function slashCompletion<C extends { name: string }>(text: string, list: C[]): { value: string; candidates: C[] } | null {
   const q = slashQuery(text);
   if (q === null || q === "") return null;
   const candidates = slashMatches(text, list);
   if (candidates.length === 0) return null;
-  if (candidates.some((c) => c.name === q)) return { value: `/${q}`, candidates }; // already complete
+  if (candidates.length === 1) return { value: `/${candidates[0]!.name}`, candidates };
   const shared = longestCommonPrefix(candidates.map((c) => c.name));
-  if (shared.length > q.length) return { value: `/${shared}`, candidates };
-  return { value: `/${candidates[0]!.name}`, candidates };
+  return { value: shared.length > q.length ? `/${shared}` : `/${q}`, candidates };
 }

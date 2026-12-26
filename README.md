@@ -53,6 +53,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `gt` `gT` `3gt` | Change tabs |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
 | `i`, `Esc` | Write a message / back to Normal mode |
+| `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |
 
 - Closing a tab only hides it on this device; the agent or terminal keeps running. `Space a x` stops an agent's turn.

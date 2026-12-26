@@ -2,7 +2,7 @@
  * One HostRuntime per configured daemon. This (and the rest of src/paseo/) is the
  * only code that talks to @getpaseo/client, so protocol churn stays contained.
  */
-import { createPaseoApi, type PaseoAgent, type PaseoAgentCreateOptions, type PaseoApi } from "@getpaseo/client";
+import { createPaseoApi, type PaseoAgent, type PaseoAgentCommandsResult, type PaseoAgentCreateOptions, type PaseoApi } from "@getpaseo/client";
 import { DaemonClient, type TerminalStreamEvent } from "@getpaseo/client/internal/daemon-client";
 import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
@@ -67,10 +67,14 @@ interface OpenTimeline {
 const MENTION_MAX_DIRS = 150;
 const MENTION_MAX_FILES = 5000;
 const MENTION_CACHE_MS = 60_000;
+const COMMAND_CACHE_MS = 60_000;
 const MENTION_SKIP = new Set([
   ".git", "node_modules", "dist", "build", "out", "target", "vendor", ".venv", "venv",
   "__pycache__", ".next", ".nuxt", ".cache", "coverage", ".turbo", ".gradle", ".idea",
 ]);
+
+/** One of an agent's own slash commands or skills. */
+export type AgentCommand = PaseoAgentCommandsResult["commands"][number];
 
 export class HostRuntime {
   readonly id: string;
@@ -83,6 +87,8 @@ export class HostRuntime {
   private lastSig = "";
   private cleanups: Unsub[] = [];
   private timelines = new Map<string, OpenTimeline>();
+  /** Agents' own commands and skills, kept for COMMAND_CACHE_MS. */
+  private commandCache = new Map<string, { at: number; list: Promise<AgentCommand[]> }>();
   /** Workspace file lists for "@" completion, kept for MENTION_CACHE_MS. */
   private mentionCache = new Map<string, { at: number; files: string[] }>();
 
@@ -634,6 +640,22 @@ export class HostRuntime {
     }
     this.mentionCache.set(workspaceId, { at: Date.now(), files });
     return files;
+  }
+
+  /**
+   * The slash commands and skills an agent has loaded. Its provider answers, which can mean starting
+   * it first, so the answer is kept for a while; a failure is not.
+   */
+  agentCommands(agentId: string): Promise<AgentCommand[]> {
+    const cached = this.commandCache.get(agentId);
+    if (cached && Date.now() - cached.at < COMMAND_CACHE_MS) return cached.list;
+    const list = this.api.agents.ref(agentId).commands().then(({ commands, error }) => {
+      if (error && !/not support/i.test(error)) throw new Error(error);
+      return commands.map((c) => ({ ...c, name: c.name.replace(/^\//, "") }));
+    });
+    this.commandCache.set(agentId, { at: Date.now(), list });
+    list.catch(() => this.commandCache.get(agentId)?.list === list && this.commandCache.delete(agentId));
+    return list;
   }
 
   /** Reads a file for the viewer; large files come back truncated. */

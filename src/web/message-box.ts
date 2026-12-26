@@ -1,7 +1,8 @@
 import { selection } from "../keyboard/commands";
 import type { AppContextValue } from "../stores/context";
 import { applyMention, filterMentions, mentionAt } from "../ui/agent/mentions";
-import { parseSlash, slashMatches, visibleSlash } from "../ui/agent/slash";
+import type { AgentCommand } from "../paseo/host-runtime";
+import { parseSlash, slashMatches, visibleSlash, withAgentCommands } from "../ui/agent/slash";
 
 const LINE = 22;
 const PAD = 22;
@@ -20,6 +21,7 @@ export function mountMessageBox(state: AppContextValue, options: { keyboardUp: (
   const attach = document.getElementById("attach") as HTMLButtonElement;
   const picker = document.getElementById("images") as HTMLInputElement;
   let shownFor = "";
+  let commands: { key: string; list: AgentCommand[] } | null = null;
   let files: { key: string; list: string[] } | null = null;
 
   const now = () => {
@@ -46,12 +48,28 @@ export function mountMessageBox(state: AppContextValue, options: { keyboardUp: (
     update();
   };
 
+  const slashList = () => withAgentCommands(visibleSlash({ ui, store, runtimes }), commands?.key === now().key ? commands.list : []);
+  /** The agent's own commands and skills; read when a / is typed. */
+  const readCommands = () => {
+    const { hostId, agentId, key } = now();
+    if (!hostId || !agentId || commands?.key === key) return;
+    commands = { key, list: [] };
+    void runtimes.get(hostId)?.agentCommands(agentId).then((list) => {
+      if (commands?.key !== key) return;
+      commands = { key, list };
+      suggest();
+    }).catch(() => {
+      if (commands?.key === key) commands = null; // the next letter tries again
+    });
+  };
+
   // ── "/" commands and "@" files, as a row of buttons above the box ──
   const suggest = () => {
     const choices: { label: string; note?: string; pick: () => void }[] = [];
     const { hostId, workspaceId } = now();
     if (box.value.startsWith("/")) {
-      for (const c of slashMatches(box.value, visibleSlash({ ui, store, runtimes })).slice(0, 8)) choices.push({ label: `/${c.name}`, note: c.title, pick: () => set(`/${c.name} `) });
+      readCommands();
+      for (const c of slashMatches(box.value, slashList()).slice(0, 8)) choices.push({ label: `/${c.name}`, note: c.title, pick: () => set(`/${c.name} `) });
     } else {
       const mention = document.activeElement === box ? mentionAt(box.value, box.selectionStart) : null;
       const key = `${hostId}:${workspaceId}`;
@@ -121,16 +139,17 @@ export function mountMessageBox(state: AppContextValue, options: { keyboardUp: (
     const { hostId, agentId, key } = now();
     const runtime = hostId ? runtimes.get(hostId) : undefined;
     if (!runtime || !agentId) return;
-    const text = box.value.trim();
+    let text = box.value.trim();
     const images = ui.getState().images[key] ?? [];
     try {
       if (!text && !images.length) {
         if (busy()) await runtime.cancel(agentId);
         return;
       }
-      const slash = text.startsWith("/") ? parseSlash(text, visibleSlash({ ui, store, runtimes })) : null;
+      const slash = text.startsWith("/") ? parseSlash(text, slashList()) : null;
       set("");
-      if (slash) return void (await slash.command.run({ ui, store, runtimes }, slash.args));
+      if (slash && "run" in slash.command) return void (await slash.command.run({ ui, store, runtimes }, slash.args));
+      if (slash) text = `/${slash.command.name}${slash.args ? ` ${slash.args}` : ""}`;
       ui.actions.dropImages(key);
       options.onSent();
       await runtime.send(agentId, text, images.length ? { images } : undefined);
