@@ -1,9 +1,10 @@
 import { useKeyboard } from "@opentui/react";
+import { count } from "../../keyboard/motions";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
 import { TextAttributes, type MouseEvent } from "@opentui/core";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useActiveHost, useApp, useUi } from "../../stores/context";
+import { useActiveHost, useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { isVersionSkewed } from "../../paseo/host-runtime";
 import { buildSidebarRows, moveCursor, resolveCursor, type SidebarRow } from "./model";
@@ -12,6 +13,7 @@ import { padEnd, truncate } from "../text";
 import { placeRows, scrollToShow, type PlacedRow } from "./layout";
 import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
 import type { SidebarMenuTarget } from "../../stores/ui";
+import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { hideWorkspace, setFavourite, type WorkspaceCtx } from "./workspace-actions";
 
 export const SIDEBAR_MAX_WIDTH = 38;
@@ -53,8 +55,10 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   }, [cursor, cursorRaw]);
 
   // Line-based windowing (rows have different heights); keeps the cursor's row fully visible.
-  // Borders (2) + host header + spacer.
-  const listHeight = Math.max(2, height - 4);
+  // Padding + host header + spacer + a last blank line, and the host list when there are several.
+  const others = useSession((x) => x.hostOrder.length) > 1 && height > 16;
+  const hostRows = others ? Math.min(6, store.getState().hostOrder.length) * (TOUCH ? 2 : 1) + 2 : 0;
+  const listHeight = Math.max(2, height - 4 - hostRows);
   const { placed, totalLines } = useMemo(() => placeRows(rows), [rows]);
   const [scroll, setScroll] = useState(0);
   const nextScroll = scrollToShow(placed, totalLines, cursor, scroll, listHeight);
@@ -107,10 +111,10 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
         return;
       case "j":
       case "down":
-        return move(1);
+        return move(count());
       case "k":
       case "up":
-        return move(-1);
+        return move(-count());
       case "pagedown":
         return move(Math.max(1, Math.floor(listHeight / 2)));
       case "pageup":
@@ -134,8 +138,6 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       case "return":
       case "enter":
         return row && activate(row, true);
-      case "space":
-        return row && activate(row, false);
       case "l":
       case "right":
         if (row?.kind === "project") return ui.actions.toggleCollapsed(row.key, false);
@@ -152,7 +154,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   const view = nextScroll;
   // Rows fully inside the window; a project's gap line is dropped when it would sit at the top.
   const visible = placed.filter((p) => p.top + (p.gapBefore ? 1 : 0) >= view && p.top + p.height <= view + listHeight);
-  const inner = width - 4;
+  const inner = width - 2;
   const above = placed.some((p) => p.top + p.height <= view);
   const below = placed.some((p) => p.top + p.height > view + listHeight);
 
@@ -162,15 +164,10 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       flexShrink={0}
       flexDirection="column"
       backgroundColor={t.panel}
-      border
-      borderStyle="rounded"
-      borderColor={focused ? t.borderActive : t.border}
-      title=" Workspaces "
-      titleColor={focused ? t.accent : t.muted}
-      bottomTitle={above || below ? ` ${above ? "▲" : " "}${below ? "▼" : " "} ` : undefined}
-      bottomTitleAlignment="right"
+      paddingTop={1}
       paddingLeft={1}
       paddingRight={1}
+      onMouseScroll={(e) => TOUCH && ui.actions.setCursor(moveCursor(rowsRef.current, ui.getState().cursor ?? cursor, e.scroll?.direction === "up" ? -1 : 1))}
     >
       <HostHeader width={inner} />
       <box height={1} flexShrink={0} />
@@ -200,11 +197,51 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
               if (e.button === 2) return openMenu(p.row, e.x, e.y);
               if (e.button !== 0) return;
               ui.actions.setFocus("sidebar");
-              activate(p.row, false);
+              activate(p.row, TOUCH);
+              if (TOUCH && p.row.kind === "workspace" && width < COMPACT_COLS && ui.getState().sidebarVisible) ui.actions.toggleSidebar();
             }}
           />
         ))
       )}
+      {above || below ? (
+        <box position="absolute" right={1} bottom={hostRows}>
+          <text fg={t.subtle}>{`${above ? "▲" : " "}${below ? "▼" : " "}`}</text>
+        </box>
+      ) : null}
+      {others ? <HostList width={inner} height={hostRows} /> : null}
+    </box>
+  );
+}
+
+/** Every saved host, so switching is one click. */
+function HostList({ width, height }: { width: number; height: number }) {
+  const t = useTheme();
+  const { runtimes, store } = useApp();
+  const hosts = useSession((s) => s.hosts);
+  const order = useSession((s) => s.hostOrder);
+  const active = useSession((s) => s.activeHostId);
+  return (
+    <box position="absolute" left={1} bottom={1} width={width} height={height - 1} flexDirection="column" backgroundColor={t.panel}>
+      <text fg={t.muted} attributes={TextAttributes.BOLD}>{" hosts"}</text>
+      {order.slice(0, 6).map((id) => {
+        const h = hosts[id];
+        if (!h) return null;
+        const waiting = Object.values(h.agents).filter((a) => !a.archivedAt && a.pendingPermissions?.length).length;
+        const color = h.connection.status === "connected" ? t.success : h.connection.status === "connecting" ? t.warning : t.error;
+        return (
+          <box key={id} height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={(e) => {
+            e.stopPropagation();
+            store.actions.setActiveHost(id);
+            runtimes.setDefaultHost(id);
+          }}>
+            <text wrapMode="none">
+              <span fg={color}>{" ● "}</span>
+              <span fg={id === active ? t.text : t.muted}>{padEnd(truncate(h.config.label, width - 8), width - 8)}</span>
+              <span fg={t.warning}>{waiting ? `▲${waiting}` : ""}</span>
+            </text>
+          </box>
+        );
+      })}
     </box>
   );
 }
@@ -219,7 +256,8 @@ function HostHeader({ width }: { width: number }) {
   const skew = isVersionSkewed(host.serverVersion);
   const label = truncate(host.config.label, Math.max(4, width - version.length - 5));
   return (
-    <text flexShrink={0}>
+    <text flexShrink={0} wrapMode="none">
+      <span>{" "}</span>
       {c.status === "connected" ? <span fg={dot}>{"●"}</span> : <SpinnerSpan color={dot} />}
       <span>{" "}</span>
       <span fg={t.text} attributes={TextAttributes.BOLD}>{label}</span>
@@ -253,7 +291,7 @@ function Row(props: {
     return (
       <>
         {gap}
-        <box height={1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+        <box height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
           <text>
             <span fg={t.subtle}>{`${caret} `}</span>
             <span fg={empty ? t.subtle : t.muted} attributes={empty ? TextAttributes.NONE : TextAttributes.BOLD}>
@@ -267,36 +305,33 @@ function Row(props: {
     );
   }
 
-  // Workspace: two lines (title, then branch/agents), the selected one as a filled block with an accent bar.
+  // Workspace: status, name, and how many agents (or how many are waiting for you).
   const st = workspaceStatusGlyph(row.status, t);
-  const glyph = row.status === "done" ? { glyph: "○", color: t.subtle } : st;
+  const glyph = st.glyph.trim() ? st : { glyph: "○", color: t.subtle };
   const bg = isCursor && focused ? t.element : isSelected ? t.raised : undefined;
-  const bar = isSelected ? "▌" : " ";
-  const agents = row.agents.total === 0 ? "no agents" : `${row.agents.total} agent${row.agents.total === 1 ? "" : "s"}`;
-  const meta = [row.branch ? `⑂ ${row.branch}` : row.isWorktree ? "worktree" : null, agents].filter(Boolean).join(" · ");
-  const warn = row.agents.permissions > 0 ? `⚠ ${row.agents.permissions} waiting` : "";
-  const textWidth = Math.max(4, width - 4 - (row.pinned ? 2 : 0));
+  const waiting = row.agents.permissions;
+  const count = waiting ? `▲${waiting}` : row.agents.total ? String(row.agents.total) : "";
+  const textWidth = Math.max(4, width - 6 - count.length - (row.pinned ? 2 : 0));
+  const meta = [row.branch, row.isWorktree ? "worktree" : null].filter(Boolean).join(" · ");
   return (
-    <box flexDirection="column" flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
-      <text>
-        <span fg={t.accent}>{bar}</span>
-        <span>{" "}</span>
+    <box flexDirection="column" height={TOUCH ? 3 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+      <text wrapMode="none">
+        <span fg={t.accent}>{isSelected ? "▌" : " "}</span>
+        <span>{"  "}</span>
         {row.status === "running" ? <SpinnerSpan color={glyph.color} /> : <span fg={glyph.color}>{glyph.glyph}</span>}
         <span>{" "}</span>
         {row.pinned ? <span fg={t.warning}>{"★ "}</span> : null}
-        <span fg={row.hidden ? t.subtle : isSelected ? t.text : t.muted} attributes={isSelected ? TextAttributes.BOLD : TextAttributes.NONE}>
+        <span fg={row.hidden ? t.subtle : isSelected ? t.text : row.status === "done" ? t.subtle : t.muted} attributes={isSelected ? TextAttributes.BOLD : TextAttributes.NONE}>
           {padEnd(truncate(row.label, textWidth), textWidth)}
         </span>
+        <span fg={waiting ? t.warning : t.subtle}>{count}</span>
       </text>
-      <text>
-        <span fg={t.accent}>{bar}</span>
-        <span>{"   "}</span>
-        {warn ? (
-          <span fg={t.warning}>{truncate(warn, textWidth)}</span>
-        ) : (
-          <span fg={t.subtle}>{padEnd(truncate(meta, textWidth), textWidth)}</span>
-        )}
-      </text>
+      {TOUCH ? (
+        <text wrapMode="none">
+          <span fg={t.accent}>{isSelected ? "▌" : " "}</span>
+          <span fg={t.subtle}>{`    ${truncate(meta, Math.max(4, width - 6))}`}</span>
+        </text>
+      ) : null}
     </box>
   );
 }

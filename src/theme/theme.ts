@@ -21,6 +21,10 @@ export interface Theme {
   warning: string;
   error: string;
   info: string;
+  /** Background of a split that does not have the focus. */
+  dim: string;
+  /** Terminal mode. */
+  term: string;
   /** Reasoning ("Thought: …") text. */
   thought: string;
 }
@@ -44,6 +48,8 @@ export const catppuccinMocha: Theme = {
   warning: "#f9e2af",
   error: "#f38ba8",
   info: "#89b4fa",
+  dim: "#1a1a28",
+  term: "#f6b49c",
   thought: "#b9a98a",
 };
 
@@ -56,8 +62,22 @@ export const TRANSPARENT = "transparent";
  * because they carry meaning: selection, your messages, code panels.
  */
 export function withTransparency(theme: Theme, transparent: boolean): Theme {
-  return transparent ? { ...theme, bg: TRANSPARENT, panel: TRANSPARENT } : theme;
+  return transparent ? { ...theme, bg: TRANSPARENT, panel: TRANSPARENT, dim: TRANSPARENT } : theme;
 }
 
 export const ThemeContext = createContext<Theme>(catppuccinMocha);
 export const useTheme = () => useContext(ThemeContext);
+
+const TOKENS = Object.keys(catppuccinMocha).filter((k) => k !== "name") as (keyof Theme)[];
+/** A theme that came from another device: every token must be a colour, or it is refused. */
+export function sanitizeTheme(raw: unknown): Theme | null {
+  const r = raw as Record<string, unknown> | null;
+  if (!r || typeof r !== "object" || typeof r.name !== "string" || !r.name || r.name.length > 80) return null;
+  const out: Record<string, string> = { name: r.name };
+  for (const k of TOKENS) {
+    const v = r[k];
+    if (typeof v !== "string" || !/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)) return null;
+    out[k] = v;
+  }
+  return out as unknown as Theme;
+}

@@ -8,6 +8,8 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import { useTheme } from "../../theme/theme";
+import { Field } from "../soft";
+import { TOUCH } from "../../util/touch";
 import { truncate } from "../text";
 import { wrapText } from "../explorer/pr-model";
 import { keepVisible } from "../explorer/window";
@@ -121,8 +123,10 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
                 <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
                 <span fg={picked ? t.success : t.subtle}>{` ${q.multiSelect ? (picked ? "☑" : "☐") : picked ? "◉" : "○"} `}</span>
                 <span fg={on ? t.text : t.muted} attributes={picked ? TextAttributes.BOLD : TextAttributes.NONE}>{truncate(`${r.option + 1}. ${o.label}`, inner - 6)}</span>
-                {o.description ? <span fg={t.subtle}>{`  ${truncate(o.description, Math.max(0, inner - 10 - [...o.label].length))}`}</span> : null}
+                {o.description && !TOUCH ? <span fg={t.subtle}>{`  ${truncate(o.description, Math.max(0, inner - 10 - [...o.label].length))}`}</span> : null}
               </text>
+              {TOUCH && o.description ? <box paddingLeft={6}><text fg={t.subtle} wrapMode="word">{o.description}</text></box> : null}
+              {TOUCH ? <text> </text> : null}
             </box>
           ),
         });
@@ -136,7 +140,7 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
         items.push({
           cursor: index,
           node: (
-            <box key={`t${qi}`} border borderStyle="rounded" borderColor={t.accent} height={3} paddingLeft={1} flexShrink={0}>
+            <Field key={`t${qi}`} active>
               <input
                 focused={!busy}
                 value={text}
@@ -144,11 +148,11 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
                 onInput={(v: string) => apply({ type: "typed", text: v })}
                 textColor={t.text}
                 placeholderColor={t.subtle}
-                backgroundColor={t.overlay}
-                focusedBackgroundColor={t.overlay}
+                backgroundColor={t.element}
+                focusedBackgroundColor={t.element}
                 cursorColor={t.accent}
               />
-            </box>
+            </Field>
           ),
         });
         return;
@@ -192,7 +196,7 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
   const view = Math.min(items.length, Math.max(4, termHeight - 8));
   const top = keepVisible(cursorItem, start, view, items.length);
   if (top !== start) setStart(top);
-  const height = Math.min(termHeight - 2, Math.min(items.length, view) + 4); // header, content, footer, border
+  const height = TOUCH ? termHeight - 2 : Math.min(termHeight - 2, Math.min(items.length, view) + 4); // header, content, footer, border
 
   const hints = editingQuestion
     ? ["⏎ done", "esc cancel"]
@@ -202,15 +206,22 @@ export function QuestionForm({ questions, input, agentTitle, busy, error, onResp
   let footer = hints.join(" · ");
   for (let n = hints.length; cells(footer) > width - 14 && n > 1; n--) footer = hints.slice(0, n - 1).join(" · ");
 
+  const row = (item: Item, id: number) => (
+    <box key={id} flexShrink={0} paddingBottom={TOUCH && item.cursor !== null && rows[item.cursor]?.kind !== "option" ? 1 : 0} onMouseDown={(e) => {
+      if (e.button !== 0 || item.cursor === null || busy) return;
+      if (rows[item.cursor]?.kind !== "submit") return apply({ type: "pick", row: item.cursor });
+      apply({ type: "move", delta: item.cursor - live.current.cursor });
+      apply({ type: "confirm" });
+    }}>{item.node}</box>
+  );
+
   return (
     <Overlay title="Question" width={88} height={height} footer={busy ? "sending…" : footer}>
       <text fg={t.subtle} wrapMode="none">
         {truncate(`from ${agentTitle}`, Math.max(10, inner - 22))}
         <span fg={t.subtle}>{`  ${questions.filter((x, i) => isAnswered(x, i, form.selections, form.others)).length}/${questions.length} answered`}</span>
       </text>
-      {items.slice(top, top + view).map((item, i) => (
-        <box key={top + i} flexShrink={0}>{item.node}</box>
-      ))}
+      {TOUCH ? <scrollbox flexGrow={1} scrollY>{items.map((item, i) => row(item, i))}</scrollbox> : items.slice(top, top + view).map((item, i) => row(item, top + i))}
       {error ? <text fg={t.error} wrapMode="none">{truncate(error, inner)}</text> : null}
     </Overlay>
   );

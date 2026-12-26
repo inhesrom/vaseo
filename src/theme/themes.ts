@@ -2,6 +2,7 @@
  * Built-in themes as semantic tokens. Palettes follow each theme's published colors.
  * Components only use tokens (see Theme), so a theme is just this mapping.
  */
+import { mixHex } from "./color";
 import type { Theme } from "./theme";
 
 interface Palette {
@@ -42,6 +43,8 @@ const make = (name: string, label: string, p: Palette): Theme & { label: string;
   error: p.error,
   info: p.info,
   thought: p.muted,
+  dim: mixHex(p.bg, p.panel, 0.3) ?? p.panel,
+  term: mixHex(p.warning, p.error, 0.55) ?? p.warning,
 });
 
 export const THEMES = [

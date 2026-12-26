@@ -12,26 +12,49 @@ import { RenameWorkspaceModal } from "./modals/RenameWorkspaceModal";
 import { ArchiveWorkspaceModal } from "./modals/ArchiveWorkspaceModal";
 import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
 import { NewAgentModal } from "./modals/NewAgentModal";
+import { JumpModal } from "./modals/JumpModal";
+import { NewWorktreeModal } from "./modals/NewWorktreeModal";
+import { IS_WEB } from "#platform";
+import { PasswordModal } from "./modals/PasswordModal";
+import { PromptModal } from "./modals/PromptModal";
+import { KeyPopup } from "./KeyPopup";
+import { VisualLayer } from "./VisualLayer";
 import { PermissionsModal } from "./modals/PermissionsModal";
+import { KeysModal } from "./modals/KeysModal";
 import { SettingsModal } from "./modals/SettingsModal";
 import { ConfirmModal, HelpModal, ModeModal, ModelModal, PaletteModal, AgentsModal, ThinkingModal } from "./modals/simple";
 import { SidebarMenu } from "./sidebar/ContextMenu";
+import { Rail, RAIL_COLS } from "./sidebar/Rail";
 import { Sidebar, sidebarWidth } from "./sidebar/Sidebar";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "./Toaster";
 import { useSelectedWorkspace } from "./workspace/use-workspace";
 import { closeTab } from "./workspace/tabs-model";
 import { WorkspacePane } from "./workspace/WorkspacePane";
-import { TerminalPane } from "./workspace/TerminalPane";
 import { BtwPane } from "./btw/BtwPane";
+import { COMPACT_COLS, TOUCH } from "../util/touch";
 
 const SIDEBAR_SIZES = { narrow: 28, normal: 38, wide: 48 } as const;
 const MAIN_MIN = 20;
-const TERMINAL_MIN = 20;
 const clampWidth = (width: number, min: number, max: number) => Math.min(Math.max(width, min), max);
 
-function Divider({ name, width, min, max, grow, onResize }: {
-  name: string; width: number; min: number; max: number; grow: 1 | -1; onResize: (width: number) => void;
+/** On touch screens the whole gutter is the button: a single column is too thin for a finger. */
+const GUTTER_COLS = 3;
+function CollapseGutter({ height }: { height: number }) {
+  const t = useTheme();
+  const { ui } = useApp();
+  return (
+    <box id="sidebar-collapse" width={GUTTER_COLS} height={height} flexShrink={0} alignItems="center" justifyContent="center" backgroundColor={t.panel}
+      onMouseDown={() => ui.actions.toggleSidebar()}>
+      <box width={GUTTER_COLS} height={5} alignItems="center" justifyContent="center" backgroundColor={t.element}>
+        <text fg={t.accent}>{"‹"}</text>
+      </box>
+    </box>
+  );
+}
+
+function Divider({ name, width, min, max, grow, onResize, onCollapse }: {
+  name: string; width: number; min: number; max: number; grow: 1 | -1; onResize: (width: number) => void; onCollapse?: () => void;
 }) {
   const t = useTheme();
   const { ui } = useApp();
@@ -41,8 +64,8 @@ function Divider({ name, width, min, max, grow, onResize }: {
     start.current = null;
     setDragging(false);
   };
-  return <box id={`resize-${name}`} width={1} height="100%" flexShrink={0}
-    backgroundColor={dragging ? t.accent : t.border}
+  return <box id={`resize-${name}`} width={1} height="100%" flexShrink={0} justifyContent="center"
+    backgroundColor={dragging ? t.accent : t.panel}
     onMouseDown={(event) => {
       if (event.button !== 0 || ui.getState().modal) return;
       event.stopPropagation();
@@ -55,7 +78,18 @@ function Divider({ name, width, min, max, grow, onResize }: {
       onResize(clampWidth(drag.width + grow * (event.x - drag.x), drag.min, drag.max));
     }}
     onMouseUp={finish}
-    onMouseDragEnd={finish} />;
+    onMouseDragEnd={finish}>
+    {onCollapse ? (
+      <box id={`collapse-${name}`} width={1} height={3} justifyContent="center" backgroundColor={t.element}
+        onMouseDown={(event) => {
+          if (event.button !== 0 || ui.getState().modal) return;
+          event.stopPropagation();
+          onCollapse();
+        }}>
+        <text fg={t.accent}>{"‹"}</text>
+      </box>
+    ) : null}
+  </box>;
 }
 
 export function App() {
@@ -64,7 +98,6 @@ export function App() {
   const { width, height } = useTerminalDimensions();
   const sidebarVisible = useUi((s) => s.sidebarVisible);
   const panelOpen = useUi((s) => s.panelOpen);
-  const terminalOpen = useUi((s) => s.terminalOpen);
   const btwOpen = useUi((s) => s.btwOpen);
   const size = useSettings((s) => s.settings.sidebar);
   const panelSide = useSettings((s) => s.settings.panelSide);
@@ -75,12 +108,14 @@ export function App() {
   });
   const [sidebarWidthOverride, setSidebarWidth] = useState<number>();
   const [explorerWidthOverride, setExplorerWidth] = useState<number>();
-  const [terminalWidthOverride, setTerminalWidth] = useState<number>();
 
   usePermissionToasts();
+  usePasswordPrompt();
 
-  const bodyHeight = Math.max(3, height - 1);
+  const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
+  // Collapsed, the sidebar leaves a strip of status marks where there is room for it.
+  const railCols = !TOUCH && !sidebarVisible && width >= COMPACT_COLS ? RAIL_COLS : 0;
   const layoutChat = (available: number) => {
     const sbWidth = Math.min(SIDEBAR_SIZES[size], sidebarWidth(available) + (SIDEBAR_SIZES[size] - 38));
     const narrowSidebar = Math.max(22, sidebarWidth(available) + SIDEBAR_SIZES.narrow - SIDEBAR_SIZES.normal);
@@ -96,12 +131,8 @@ export function App() {
   const btwCols = btwOpen && hostId && btwAgentId && width >= 90
     ? clampWidth(Math.floor(width * 0.36), 32, 56)
     : 0;
-  const terminalCols = terminalOpen
-    ? clampWidth(terminalWidthOverride ?? Math.floor(layoutChat(width).mainCols / 2), TERMINAL_MIN, Math.max(0, width - MAIN_MIN - 1))
-    : 0;
-  const leftWidth = width - terminalCols - Number(terminalCols > 0);
   const { narrowSidebar, showSidebar, showPanel, leftBudget, sidebarCols, panelCols, mainCols } = layoutChat(
-    leftWidth - (btwCols ? btwCols + 1 : 0),
+    width - railCols - (btwCols ? btwCols + 1 : 0),
   );
   const panelDivider = showPanel ? (
     <Divider name="explorer" width={panelCols} min={explorerMin} max={leftBudget - sidebarCols}
@@ -112,14 +143,38 @@ export function App() {
       <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={panelCols} height={bodyHeight} />
     </ErrorBoundary>
   ) : null;
+  if (TOUCH) {
+    const compact = width < COMPACT_COLS;
+    const side = compact ? 0 : Math.max(28, Math.floor(width * 0.34));
+    const rest = width - (compact ? 0 : sidebarVisible ? side + GUTTER_COLS : RAIL_COLS);
+    const list = <Sidebar height={bodyHeight} width={compact ? width : side} />;
+    const explorer = hostId && workspaceId ? <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={compact ? width : side} height={bodyHeight} /> : null;
+    const detail = <WorkspacePane width={rest} height={bodyHeight} />;
+    return (
+      <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
+        <ErrorBoundary label="Main pane" resetKey={`${hostId}:${workspaceId}`}>
+          <box flexDirection="row" height={bodyHeight}>
+            {compact
+              ? panelOpen && explorer ? explorer : sidebarVisible ? list : detail
+              : sidebarVisible
+                ? <>{panelOpen && explorer ? explorer : list}<CollapseGutter height={bodyHeight} />{detail}</>
+                : <><Rail height={bodyHeight} />{detail}</>}
+          </box>
+        </ErrorBoundary>
+        <Dialogs />
+        <Toaster />
+      </box>
+    );
+  }
   return (
     <box flexDirection="column" width={width} height={height} backgroundColor={t.bg}>
       <box flexDirection="row" height={bodyHeight}>
-        <box flexDirection="row" width={leftWidth} flexShrink={0} overflow="hidden" onMouseDown={() => {
+        <box flexDirection="row" width={width} flexShrink={0} overflow="hidden" onMouseDown={() => {
           if (ui.getState().focus === "terminal") ui.actions.setFocus("main");
         }}>
+          {railCols ? <Rail height={bodyHeight} /> : null}
           {sidebarCols ? <Sidebar height={bodyHeight} width={sidebarCols} /> : null}
-          {showSidebar ? <Divider name="sidebar" width={sidebarCols} min={narrowSidebar} max={leftBudget - panelCols} grow={1} onResize={setSidebarWidth} /> : null}
+          {showSidebar ? <Divider name="sidebar" width={sidebarCols} min={narrowSidebar} max={leftBudget - panelCols} grow={1} onResize={setSidebarWidth} onCollapse={() => ui.actions.toggleSidebar()} /> : null}
           {panelSide === "left" ? panel : null}
           {panelSide === "left" ? panelDivider : null}
           {btwCols > 0 ? (
@@ -127,7 +182,7 @@ export function App() {
               <ErrorBoundary label="Side chat" resetKey={`${hostId}:${btwAgentId}`}>
                 <BtwPane width={btwCols} height={bodyHeight} />
               </ErrorBoundary>
-              <Divider name="btw" width={btwCols} min={32} max={Math.max(32, leftWidth - 24)} grow={1} onResize={() => {}} />
+              <Divider name="btw" width={btwCols} min={32} max={Math.max(32, width - 24)} grow={1} onResize={() => {}} />
             </>
           ) : null}
           <ErrorBoundary label="Main pane">
@@ -136,23 +191,27 @@ export function App() {
           {panelSide === "right" ? panelDivider : null}
           {panelSide === "right" ? panel : null}
         </box>
-        {terminalCols > 0 ? (
-          <>
-            <Divider name="terminal" width={terminalCols} min={Math.min(TERMINAL_MIN, terminalCols)}
-              max={width - 1 - (showPanel ? PANEL_MIN_TERM_WIDTH : MAIN_MIN + (showSidebar ? narrowSidebar + 1 : 0))}
-              grow={-1} onResize={setTerminalWidth} />
-            <ErrorBoundary label="Terminal" resetKey={`${hostId}:${workspaceId}`}>
-              <TerminalPane key={`${hostId}:${workspaceId}`} hostId={hostId} workspaceId={workspaceId} width={terminalCols} height={bodyHeight} />
-            </ErrorBoundary>
-          </>
-        ) : null}
       </box>
       <StatusBar />
-      <ErrorBoundary label="Dialog">
-        <ModalLayer />
-      </ErrorBoundary>
+      <VisualLayer />
+      <KeyPopup />
+      <Dialogs />
       <Toaster />
     </box>
+  );
+}
+
+/** The open dialog. One that fails closes and says so, instead of blocking the next one. */
+function Dialogs() {
+  const { ui } = useApp();
+  const kind = useUi((s) => s.modal?.kind);
+  return (
+    <ErrorBoundary label="Dialog" resetKey={kind ?? "none"} onError={(e) => {
+      ui.actions.closeModal();
+      ui.actions.toast(`That dialog failed: ${e.message}`, "error", 8000);
+    }}>
+      <ModalLayer />
+    </ErrorBoundary>
   );
 }
 
@@ -182,7 +241,9 @@ function ModalLayer() {
     case "removeProject":
       return <ArchiveWorkspaceModal projects />;
     case "settings":
-      return <SettingsModal initialSection={modal.section} />;
+      return <SettingsModal initialSection={modal.section} initialRow={modal.row} />;
+    case "keys":
+      return <KeysModal command={modal.command} />;
     case "renameWorkspace":
       return <RenameWorkspaceModal hostId={modal.hostId} workspaceId={modal.workspaceId} />;
     case "openIn":
@@ -191,6 +252,16 @@ function ModalLayer() {
       return <SidebarMenu hostId={modal.hostId} target={modal.target} x={modal.x} y={modal.y} />;
     case "mode":
       return <ModeModal />;
+    case "jump":
+      return <JumpModal only={modal.only} />;
+    case "prompt":
+      return <PromptModal prompt={modal.prompt} />;
+    case "password":
+      return <PasswordModal hostId={modal.hostId} refused={modal.refused} />;
+    case "text":
+      return null; // the page shows it, as text you can select (src/web/copy-sheet.ts)
+    case "newWorktree":
+      return <NewWorktreeModal />;
     case "model":
       return <ModelModal />;
     case "thinking":
@@ -209,8 +280,6 @@ function useConfirmAction() {
   const { ui, store, runtimes } = useApp();
   const forgetWorkspace = (hostId: string, workspaceId: string) => {
     if (store.getState().activeHostId === hostId && ui.getState().selectedWorkspace[hostId] === workspaceId) {
-      ui.actions.setDiffPath(null);
-      ui.actions.setFilePath(null);
       ui.actions.setFocus(ui.getState().sidebarVisible ? "sidebar" : "main");
     }
     ui.actions.forgetWorkspace(hostId, workspaceId);
@@ -235,13 +304,23 @@ function useConfirmAction() {
       } else if (modal.action === "host.remove") {
         await runtimes.removeHost(modal.payload as string);
         ui.actions.toast("Host removed", "success");
-      } else if (modal.action === "workspace.archive") {
-        const { hostId, workspaceId } = modal.payload as { hostId: string; workspaceId: string };
+      } else if (modal.action === "terminal.kill") {
+        const { hostId, terminalId } = modal.payload as { hostId: string; terminalId: string };
         const runtime = runtimes.get(hostId);
         if (!runtime) throw new Error("Host unavailable");
-        await runtime.archiveWorkspace(workspaceId);
+        await runtime.killTerminal(terminalId);
+      } else if (modal.action === "workspace.archive") {
+        const { hostId, workspaceId, checked } = modal.payload as { hostId: string; workspaceId: string; checked?: boolean };
+        const runtime = runtimes.get(hostId);
+        if (!runtime) throw new Error("Host unavailable");
+        const risk = checked ? null : await runtime.archiveRisk?.(workspaceId);
+        if (risk) {
+          ui.actions.openModal({ kind: "confirm", title: "Unsaved work here", body: `This worktree has ${risk}. vaseo never forces an archive, but Paseo may still remove the folder. Archive anyway?`, confirmLabel: "Archive anyway", action: "workspace.archive", payload: { hostId, workspaceId, checked: true } });
+          return;
+        }
+        const { kept } = (await runtime.archiveWorkspace(workspaceId)) ?? {};
         forgetWorkspace(hostId, workspaceId);
-        ui.actions.toast("Workspace archived", "success");
+        ui.actions.toast(kept ? `Archived. Its folder was kept: ${kept}` : "Workspace archived", "success", kept ? 10000 : undefined);
       } else if (modal.action === "project.remove") {
         const { hostId, projectId } = modal.payload as { hostId: string; projectId: string };
         const runtime = runtimes.get(hostId);
@@ -260,6 +339,20 @@ function useConfirmAction() {
       ui.actions.toast(err instanceof Error ? err.message : String(err), "error", 6000);
     }
   };
+}
+
+/** Asks for a host's password when it refuses without one. The web client has a form of its own. */
+function usePasswordPrompt() {
+  const { ui } = useApp();
+  const hostId = useSession((s) => s.activeHostId);
+  const error = useSession((s) => {
+    const c = hostId ? s.hosts[hostId]?.connection : undefined;
+    return c?.status === "disconnected" ? (c.error ?? "") : "";
+  });
+  useEffect(() => {
+    if (IS_WEB || !hostId || !/password/i.test(error) || ui.getState().modal) return;
+    ui.actions.openModal({ kind: "password", hostId, refused: /incorrect/i.test(error) });
+  }, [hostId, error]);
 }
 
 /** A toast the first time each permission request shows up (the status bar keeps the count). */

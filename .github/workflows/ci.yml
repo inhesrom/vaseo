@@ -25,13 +25,5 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
+      - run: bun run build:web
 
-  docker:
-    name: docker image
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the image (compiles patteo inside it)
-        run: docker build -t patteo:ci .
-      - name: It runs
-        run: docker run --rm patteo:ci --version

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR } from "../config/paths";
 import { log } from "../log";
+import { focusedLeaf, sanitizeLayout } from "../ui/workspace/layout-model";
 import { HISTORY_MAX } from "../ui/agent/history";
 import type { PersistedUi, UiStore } from "./ui";
 
@@ -18,6 +19,17 @@ export function loadUiState(file = STATE_FILE): Partial<PersistedUi> {
       out.tabs = Object.fromEntries(
         Object.entries(raw.tabs).filter(([, t]) => t && Array.isArray(t.tabs) && Array.isArray(t.mru)),
       );
+    }
+    if (raw.layouts && typeof raw.layouts === "object") {
+      const layouts = Object.entries(raw.layouts).flatMap(([key, l]) => {
+        const layout = sanitizeLayout(l);
+        return layout ? [[key, layout] as const] : [];
+      });
+      out.layouts = Object.fromEntries(layouts);
+      out.tabs = { ...out.tabs, ...Object.fromEntries(layouts.map(([key, l]) => [key, focusedLeaf(l).tabs])) };
+    }
+    if (raw.closedTabs && typeof raw.closedTabs === "object") {
+      out.closedTabs = Object.fromEntries(Object.entries(raw.closedTabs).filter(([, v]) => Array.isArray(v) && v.every((x) => typeof x === "string")));
     }
     if (Array.isArray(raw.history)) out.history = raw.history.filter((h): h is string => typeof h === "string" && h.length > 0).slice(0, HISTORY_MAX);
     if (raw.hiddenWorkspaces && typeof raw.hiddenWorkspaces === "object") {
@@ -41,6 +53,8 @@ export function persistUiState(ui: UiStore, file = STATE_FILE, delayMs = 400): (
       collapsed: s.collapsed,
       selectedWorkspace: s.selectedWorkspace,
       tabs: s.tabs,
+      layouts: s.layouts,
+      closedTabs: s.closedTabs,
       sidebarVisible: s.sidebarVisible,
       history: s.history,
       hiddenWorkspaces: s.hiddenWorkspaces,

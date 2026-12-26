@@ -2,8 +2,9 @@
  * Changes tab: the files that differ — by default the branch against its base (what the
  * PR contains), switchable to uncommitted or all. Enter opens one file's diff.
  */
+import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { TextAttributes } from "@opentui/core";
-import { useKeyboard } from "@opentui/react";
+import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { CHANGES_MODES, effectiveMode, emptyChanges, type ChangesMode } from "../../paseo/changes";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
@@ -24,6 +25,7 @@ export function modeLabel(mode: ChangesMode, baseRef: string | null | undefined)
 }
 
 export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: string; workspaceId: string; width: number; height: number }) {
+  const dims = useTerminalDimensions();
   const t = useTheme();
   const { ui, runtimes } = useApp();
   const key = changesKey(hostId, workspaceId);
@@ -39,7 +41,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
   const [start, setStart] = useState(0);
   const files = state.files;
   const mode = effectiveMode(state);
-  const view = Math.max(3, height - 3);
+  const view = TOUCH ? Math.max(1, Math.floor((height - 4) / 2)) : Math.max(3, height - 3);
   const cur = Math.max(0, Math.min(cursor, files.length - 1));
   const first = keepVisible(cur, start, view, files.length);
   useEffect(() => {
@@ -53,6 +55,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
     const target = path ?? live.current.files[Math.min(cursorRef.current, live.current.files.length - 1)]?.path;
     if (!target) return;
     ui.actions.setDiffPath(target);
+    if (TOUCH && dims.width < COMPACT_COLS && ui.getState().panelOpen) ui.actions.togglePanel();
     ui.actions.setFocus("main");
   };
   const cycleMode = () => {
@@ -87,10 +90,10 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
   const shown = files.slice(first, first + view);
   return (
     <box flexDirection="column" height={height} flexShrink={0}>
-      <box height={1} flexShrink={0}>
+      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => TOUCH && cycleMode()}>
         <text fg={t.accent} wrapMode="none">{truncate(`‹ ${modeLabel(mode, state.checkout?.baseRef ?? state.pr?.baseRefName)} ›  m`, inner)}</text>
       </box>
-      <box flexDirection="column" flexGrow={1} overflow="hidden">
+      <box flexDirection="column" flexGrow={1} overflow="hidden" onMouseScroll={(e) => setCursor(Math.max(0, Math.min(live.current.files.length - 1, cursorRef.current + (e.scroll?.direction === "up" ? -1 : 1))))}>
         {state.error ? (
           <text fg={t.warning} wrapMode="word">{truncate(state.error, inner * 2)}</text>
         ) : state.loading && files.length === 0 ? (
@@ -107,7 +110,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
             const counts = `+${f.additions} −${f.deletions}`;
             const labelW = Math.max(6, inner - 4 - counts.length);
             return (
-              <box key={f.path} height={1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursor(i); open(f.path); }}>
+              <box key={f.path} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursor(i); open(f.path); }}>
                 <text wrapMode="none">
                   <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
                   <span fg={glyphColor} attributes={TextAttributes.BOLD}>{`${glyph} `}</span>
@@ -131,7 +134,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
         </text>
       </box>
       <box height={1} flexShrink={0}>
-        <text fg={t.subtle} wrapMode="none">{truncate(focused ? "⏎ diff · m compare · r refresh" : "tab/C to focus", inner)}</text>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "" : truncate(focused ? "⏎ diff · m compare · r refresh" : "tab/C to focus", inner)}</text>
       </box>
     </box>
   );

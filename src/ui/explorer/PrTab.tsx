@@ -15,7 +15,7 @@ import { prLines, type Tone } from "./pr-model";
 
 const EMPTY_CHANGES = emptyChanges();
 
-const toneColor = (tone: Tone, t: Theme) =>
+export const toneColor = (tone: Tone, t: Theme) =>
   tone === "ok" ? t.success : tone === "warn" ? t.warning : tone === "err" ? t.error : tone === "accent" ? t.accent : tone === "info" ? t.info : tone === "muted" ? t.subtle : t.text;
 
 export function PrTab({ hostId, workspaceId, width, height, openUrl }: { hostId: string; workspaceId: string; width: number; height: number; openUrl: (url: string) => boolean }) {

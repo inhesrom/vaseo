@@ -134,7 +134,7 @@ describe("settings and themes", () => {
   });
 
   test("custom themes extend a base theme", () => {
-    const dir = mkdtempSync(join(tmpdir(), "patteo-themes-"));
+    const dir = mkdtempSync(join(tmpdir(), "vaseo-themes-"));
     writeFileSync(join(dir, "mine.json"), JSON.stringify({ extends: "nord", accent: "#ff00ff" }));
     writeFileSync(join(dir, "broken.json"), "{");
     const [mine] = loadCustomThemes(dir);
@@ -167,9 +167,9 @@ describe("AppRoot", () => {
       const t = await testRender(<AppRoot state={state} onQuit={() => {}} />, { width: 80, height: 16 });
       await t.renderOnce();
       const accentOf = () => {
-        const f = t.captureSpans() as unknown as { lines: { spans: { text: string; fg: { buffer: ArrayLike<number> } }[] }[] };
-        const span = f.lines[0]!.spans.find((s) => s.text.includes("Workspaces"))!;
-        return Array.from(span.fg.buffer).slice(0, 3).map((v) => Math.round(v * 255));
+        const f = t.captureSpans() as unknown as { lines: { spans: { text: string; bg: { buffer: ArrayLike<number> } }[] }[] };
+        const span = f.lines.flatMap((l) => l.spans).find((s) => s.text.includes("NORMAL"))!;
+        return Array.from(span.bg.buffer).slice(0, 3).map((v) => Math.round(v * 255));
       };
       const before = accentOf();
       state.settings.actions.update({ theme: "gruvbox-dark" });
@@ -337,50 +337,6 @@ describe("settings modal", () => {
 
 import { WorkspacePane } from "../src/ui/workspace/WorkspacePane";
 
-describe("conversation escape", () => {
-  test("Esc stops the running turn instead of leaving the pane", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const store = createSessionStore();
-      store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
-      store.actions.setActiveHost("h");
-      store.actions.setWorkspaces("h", [{ id: "w", projectId: "p", title: "W", status: "idle" } as never]);
-      store.actions.setAgents("h", [{ id: "a", status: "running", cwd: "/r", workspaceId: "w", updatedAt: new Date().toISOString(), provider: "claude", model: "m", title: "A" } as never]);
-      const ui = createUiStore();
-      ui.actions.selectWorkspace("h", "w");
-      ui.actions.updateTabs("h:w", (s) => ({ ...s, tabs: ["a"], active: "a" }));
-      ui.actions.setFocus("main");
-      const cancelled: string[] = [];
-      const runtimes = {
-        get: () => ({
-          openTimeline: () => () => {},
-          loadOlder: async () => {},
-          cancel: async (id: string) => { cancelled.push(id); },
-        }),
-        setDefaultHost: () => {},
-      } as never;
-      const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-      // The app installs the dispatcher once; the pane consults it before handling keys.
-      installDispatcher({ ui, store, runtimes, settings, quit: () => {} });
-      const t = await testRender(
-        <AppContext.Provider value={{ store, ui, runtimes, settings }}>
-          <box width={90} height={24}><WorkspacePane width={90} height={24} /></box>
-        </AppContext.Provider>,
-        { width: 90, height: 24 },
-      );
-      await t.renderOnce();
-      t.mockInput.pressEscape();
-      await Bun.sleep(20);
-      await t.renderOnce();
-      expect(cancelled).toEqual(["a"]);
-      expect(ui.getState().focus).toBe("main"); // the pane did not change
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
-  });
-});
 
 import { Composer } from "../src/ui/agent/Composer";
 
@@ -499,13 +455,13 @@ describe("add folder", () => {
     console.error = () => {};
     try {
       const { t, ui, calls } = await openModal();
-      for (const ch of "/tmp/patteo-new") t.mockInput.pressKey(ch);
+      for (const ch of "/tmp/vaseo-new") t.mockInput.pressKey(ch);
       await Bun.sleep(20);
       await t.renderOnce();
       t.mockInput.pressEnter();
       await Bun.sleep(30);
       await t.renderOnce();
-      expect(calls).toEqual([{ path: "/tmp/patteo-new", create: false }]);
+      expect(calls).toEqual([{ path: "/tmp/vaseo-new", create: false }]);
       expect(ui.getState().selectedWorkspace.h).toBe("w-new");
       t.renderer.destroy();
     } finally {

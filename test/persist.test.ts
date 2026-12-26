@@ -8,7 +8,7 @@ import { openTab, emptyTabs } from "../src/ui/workspace/tabs-model";
 
 describe("ui persistence", () => {
   test("round-trips tabs, selection and collapse; ignores transient state", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "patteo-")), "state.json");
+    const file = join(mkdtempSync(join(tmpdir(), "vaseo-")), "state.json");
     const ui = createUiStore();
     const stop = persistUiState(ui, file, 5);
     ui.actions.selectWorkspace("local", "w1");
@@ -25,7 +25,7 @@ describe("ui persistence", () => {
   });
 
   test("corrupt or partial files load as empty/filtered", () => {
-    const dir = mkdtempSync(join(tmpdir(), "patteo-"));
+    const dir = mkdtempSync(join(tmpdir(), "vaseo-"));
     writeFileSync(join(dir, "bad.json"), "{nope");
     expect(loadUiState(join(dir, "bad.json"))).toEqual({});
     writeFileSync(join(dir, "partial.json"), JSON.stringify({ tabs: { ok: { tabs: [], active: null, mru: [] }, bad: { tabs: 3 } } }));

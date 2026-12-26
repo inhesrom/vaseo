@@ -2,6 +2,8 @@
 
 Written 2026-12-25. The user approved the proof and asked to start building, with changes to follow. Items marked **(default)** were chosen by the agent to keep moving; the user has not reviewed them one by one, and any can change.
 
+**Built 2026-12-25.** Everything below is in the code. Checked with tests, Chromium, and a throwaway Paseo 0.19.2 daemon. Not yet checked: Safari on a real iPhone (dictation, keyboard, copying), a live agent turn, and a daemon newer than 0.19.2.
+
 ## What it is
 
 A vim-style client for Paseo daemons. The same interface runs in a terminal (TypeScript, Bun, OpenTUI, React) and in a browser, where OpenTUI is compiled to WebAssembly. Scope, access and out-of-scope items are in [`map.md`](map.md).

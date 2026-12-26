@@ -56,7 +56,7 @@ describe("prompt history model", () => {
   });
 
   test("history survives a restart; junk entries are dropped", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "patteo-")), "state.json");
+    const file = join(mkdtempSync(join(tmpdir(), "vaseo-")), "state.json");
     const ui = createUiStore();
     const stop = persistUiState(ui, file, 5);
     ui.actions.recordPrompt("fix the bug");

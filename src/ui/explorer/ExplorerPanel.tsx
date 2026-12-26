@@ -3,6 +3,7 @@
  * one daemon-backed view of the checkout. Owns tab switching and the data polling the
  * Changes/PR tabs share; each tab owns its own keys.
  */
+import { TOUCH } from "../../util/touch";
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect } from "react";
@@ -62,10 +63,9 @@ export function ExplorerPanel({ hostId, workspaceId, width, height, openUrl = de
     if (k.name === "escape") return ui.actions.setFocus("main");
   });
 
-  const inner = Math.max(10, width - 4);
-  const bodyHeight = Math.max(4, height - 3);
+  const inner = Math.max(10, width - 2);
+  const bodyHeight = Math.max(4, height - (TOUCH ? 4 : 3));
   const labels = tabLabels({ changeCount: state.files.length, prNumber: state.pr?.number, compact: inner < 34 });
-  const title = state.checkout?.branch ? ` ${truncate(state.checkout.branch, Math.max(6, width - 6))} ` : " Workspace ";
 
   return (
     <box
@@ -73,15 +73,12 @@ export function ExplorerPanel({ hostId, workspaceId, width, height, openUrl = de
       width={width}
       height={height}
       flexShrink={0}
-      border
-      borderStyle="rounded"
-      borderColor={focused ? t.borderActive : t.border}
-      title={title}
-      titleColor={focused ? t.accent : t.subtle}
+      backgroundColor={t.panel}
+      paddingTop={1}
       paddingLeft={1}
       paddingRight={1}
     >
-      <box height={1} flexShrink={0} flexDirection="row">
+      <box height={TOUCH ? 2 : 1} flexShrink={0} flexDirection="row">
         {PANEL_TABS.map((id) => {
           const on = id === tab;
           return (

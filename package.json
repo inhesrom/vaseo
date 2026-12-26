@@ -1,21 +1,21 @@
 {
-  "name": "patteo",
-  "version": "0.10.0",
-  "description": "A fast, keyboard-first terminal client for Paseo",
+  "name": "vaseo",
+  "version": "0.1.0",
+  "description": "A vim-style terminal and web client for Paseo",
   "license": "Apache-2.0",
-  "author": "Achintya",
+  "author": "Ian Hersom",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/achintya-7/patteo.git"
+    "url": "git+https://github.com/inhesrom/vaseo.git"
   },
-  "homepage": "https://github.com/achintya-7/patteo",
+  "homepage": "https://github.com/inhesrom/vaseo",
   "bugs": {
-    "url": "https://github.com/achintya-7/patteo/issues"
+    "url": "https://github.com/inhesrom/vaseo/issues"
   },
   "type": "module",
   "private": true,
   "bin": {
-    "patteo": "dist/patteo"
+    "vaseo": "dist/vaseo"
   },
   "scripts": {
     "dev": "bun src/index.tsx",
@@ -23,29 +23,32 @@
     "typecheck": "tsc --noEmit -p .",
     "check:runtime": "bun scripts/check-runtime.ts",
     "check:stress": "bun scripts/stress.tsx",
-    "build": "bun build --compile --minify ./src/index.tsx --outfile dist/patteo",
-    "check:e2e": "bun scripts/e2e-agent.ts",
-    "package": "bun scripts/package.ts",
-    "screenshots": "bun scripts/screenshots.tsx",
-    "demo": "vhs docs/demo.tape && bun scripts/demo-gif.ts"
+    "build": "bun build --compile --minify ./src/index.tsx --outfile dist/vaseo",
+    "build:web": "bun scripts/build-web.ts",
+    "check:web": "bun run build:web && node scripts/check-web.mjs"
   },
   "dependencies": {
-    "@getpaseo/client": "0.16.1",
-    "@getpaseo/protocol": "0.16.1",
-    "@opentui/core": "0.9.7",
-    "@opentui/react": "0.9.7",
+    "@getpaseo/client": "0.22.4",
+    "@getpaseo/protocol": "0.22.4",
+    "@opentui/core": "0.9.19",
+    "@opentui/react": "0.9.19",
     "beautiful-mermaid": "1.1.3",
     "react": "^19.3.1",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.0",
+    "ghostty-web": "0.4.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@types/react": "^19.3.0"
+    "@types/react": "^19.3.0",
+    "playwright": "1.65.1"
   },
   "peerDependencies": {
     "typescript": "^7.0.2"
   },
-  "patchedDependencies": {
-    "@opentui/core@0.9.7": "patches/@opentui%2Fcore@0.9.7.patch"
+  "imports": {
+    "#platform": {
+      "browser": "./src/platform/web.ts",
+      "default": "./src/platform/native.ts"
+    }
   }
 }

@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { TOUCH } from "../util/touch";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { basename, dirname, join } from "node:path";
 import { CONFIG_DIR, THEMES_DIR } from "./paths";
 import { DEFAULT_THEME, THEMES } from "../theme/themes";
 import type { Theme } from "../theme/theme";
+import { mixHex } from "../theme/color";
 import { log } from "../log";
 
 export const SETTINGS_FILE = join(CONFIG_DIR, "config.json");
@@ -22,6 +24,8 @@ export interface Settings {
   sidebar: SidebarSize;
   /** Which side the Files / Changes / PR panel opens on. */
   panelSide: "left" | "right";
+  /** Pixels, in the browser only; unset uses the default for the device. Not synced: screens differ. */
+  textSize?: number;
   /** Executable on the Paseo host; unset uses its default shell. */
   terminalShell?: string;
   /** Defaults for the New agent form. */
@@ -30,9 +34,13 @@ export interface Settings {
   keymap: Record<string, string[]>;
 }
 
+export const TEXT_SIZES = { min: 9, max: 24 } as const;
+export const defaultTextSize = () => (TOUCH ? 15 : 14);
+export const clampTextSize = (n: number) => Math.min(TEXT_SIZES.max, Math.max(TEXT_SIZES.min, Math.round(n)));
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: DEFAULT_THEME,
-  transparent: true,
+  transparent: false,
   reduceMotion: false,
   showThoughts: false,
   expandActivity: false,
@@ -65,6 +73,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     panelSide: r.panelSide === "left" ? "left" : "right",
     ...(typeof r.terminalShell === "string" && r.terminalShell.trim() && !r.terminalShell.includes("\0")
       ? { terminalShell: r.terminalShell.trim() } : {}),
+    ...(typeof r.textSize === "number" && Number.isFinite(r.textSize) ? { textSize: clampTextSize(r.textSize) } : {}),
     agentDefaults: { provider: str(ad.provider), model: str(ad.model), modeId: str(ad.modeId) },
     keymap,
   };
@@ -87,7 +96,7 @@ export function saveSettings(s: Settings, file = SETTINGS_FILE): void {
 }
 
 /**
- * Custom themes: ~/.config/patteo/themes/<name>.json. Any subset of Theme tokens,
+ * Custom themes: ~/.config/vaseo/themes/<name>.json. Any subset of Theme tokens,
  * merged over the theme named in "extends" (default: catppuccin-mocha).
  */
 export function loadCustomThemes(dir = THEMES_DIR): Theme[] {
@@ -99,6 +108,7 @@ export function loadCustomThemes(dir = THEMES_DIR): Theme[] {
       const raw = JSON.parse(readFileSync(join(dir, f), "utf8")) as Partial<Theme> & { extends?: string };
       const base = THEMES.find((t) => t.name === raw.extends) ?? THEMES.find((t) => t.name === DEFAULT_THEME)!;
       const tokens = Object.fromEntries(Object.entries(raw).filter(([k, v]) => k in base && typeof v === "string"));
+      if ((raw.bg || raw.panel) && !raw.dim) tokens.dim = mixHex((tokens.bg as string) ?? base.bg, (tokens.panel as string) ?? base.panel, 0.3) ?? base.dim;
       out.push({ ...base, ...tokens, name: raw.name || basename(f, ".json") } as Theme);
     } catch (err) {
       log.warn({ file: f, err: String(err) }, "skipping invalid theme");

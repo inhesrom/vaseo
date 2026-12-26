@@ -11,15 +11,10 @@ import { truncate } from "../text";
 import { toolBody, toolSummary, type Tone } from "./tool-format";
 import { Markdown } from "./Markdown";
 import { SpinnerSpan } from "../motion/Motion";
+import { BAR } from "../soft";
 
 /** Left gutter for everything the agent produced, so the user's ┃ block stands out. */
 export const GUTTER = 3;
-
-/** Half-block bar, like opencode's SplitBorder. */
-const BAR = {
-  topLeft: "", bottomLeft: "", topRight: "", bottomRight: "", horizontal: " ",
-  vertical: "┃", topT: "", bottomT: "", leftT: "", rightT: "", cross: "",
-};
 
 export interface ItemProps {
   entry: TimelineEntry;
@@ -44,7 +39,7 @@ export function TimelineItem(p: ItemProps) {
   switch (item.type) {
     case "user_message":
       return (
-        <box border={["left"]} customBorderChars={BAR} borderColor={t.accent} backgroundColor={t.raised} flexShrink={0}>
+        <box border={["left"]} customBorderChars={BAR} borderColor={t.info} backgroundColor={t.raised} flexShrink={0}>
           <box paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
             <text fg={t.text} wrapMode="word">{item.text.trim()}</text>
           </box>

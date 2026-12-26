@@ -3,13 +3,14 @@
  * or a permission to review. The modal is one key (p) away; this makes sure you can see
  * that something is blocking the agent without having noticed a toast.
  */
+import { TOUCH } from "../../util/touch";
 import type { PaseoAgent } from "@getpaseo/client";
 import { useApp } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { parseQuestions } from "../modals/question-model";
 import { truncate } from "../text";
 
-export const PENDING_BAR_ROWS = 1;
+export const PENDING_BAR_ROWS = TOUCH ? 3 : 1;
 
 export interface PendingSummary {
   kind: "question" | "permission";
@@ -37,9 +38,9 @@ export function PendingBar({ agent, width }: { agent: PaseoAgent | undefined; wi
   const s = summarizePending(agent);
   if (!s) return null;
   const q = s.kind === "question";
-  const tail = `  ·  p to ${q ? "answer" : "review"}${s.more ? `  (+${s.more})` : ""}`;
+  const tail = TOUCH ? "  ·  tap" : `  ·  p to ${q ? "answer" : "review"}${s.more ? `  (+${s.more})` : ""}`;
   return (
-    <box height={PENDING_BAR_ROWS} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "permissions" })}>
+    <box height={PENDING_BAR_ROWS} flexShrink={0} paddingLeft={1} justifyContent="center" backgroundColor={TOUCH ? t.raised : undefined} onMouseDown={() => ui.actions.openModal({ kind: "permissions" })}>
       <text wrapMode="none">
         <span fg={q ? t.info : t.warning}>{q ? "? asks  " : "⚠ needs you  "}</span>
         <span fg={t.text}>{truncate(s.text, Math.max(10, width - tail.length - 14))}</span>

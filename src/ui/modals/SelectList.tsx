@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import type { KeyLike } from "../../keyboard/keys";
 import { useTheme } from "../../theme/theme";
 import { padEnd, truncate } from "../text";
+import { TOUCH } from "../../util/touch";
 
 export interface ListItem {
   id: string;
@@ -112,14 +113,14 @@ export function SelectList(props: {
   });
 
   const rowsAvail = Math.max(1, props.height - (filterable ? 2 : 0));
-  const lineH = props.items.some((i) => i.detail) ? 2 : 1;
+  const lineH = (props.items.some((i) => i.detail) ? 2 : 1) + (TOUCH ? 1 : 0);
   const perPage = Math.max(1, Math.floor(rowsAvail / lineH));
   const cur = live.current.cursor;
   const start = Math.max(0, Math.min(cur - perPage + 1, visible.length - perPage));
   const page = visible.slice(Math.max(0, start), Math.max(0, start) + perPage);
 
   return (
-    <box flexDirection="column" flexGrow={1}>
+    <box flexDirection="column" flexGrow={1} onMouseScroll={(e) => move(e.scroll?.direction === "up" ? -1 : 1)}>
       {filterable ? (
         <>
           <box height={1} flexShrink={0}>
@@ -138,7 +139,8 @@ export function SelectList(props: {
         const hint = it.hint ?? "";
         const labelW = Math.max(4, props.width - hint.length - 4);
         return (
-          <box key={it.id} flexDirection="column" flexShrink={0} backgroundColor={sel ? t.element : undefined}>
+          <box key={it.id} flexDirection="column" height={lineH} flexShrink={0} backgroundColor={sel ? t.element : undefined}
+            onMouseDown={(e) => { if (e.button === 0 && !it.disabled) props.onSelect(it); }}>
             <text wrapMode="none">
               <span fg={sel ? t.accent : t.subtle}>{sel ? "▌" : " "}</span>
               <span fg={it.marker?.color ?? t.subtle}>{it.marker ? `${it.marker.glyph} ` : " "}</span>

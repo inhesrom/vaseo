@@ -1,8 +1,8 @@
 /**
- * Shows the Paseo agents patteo can see in herdr's sidebar.
+ * Shows the Paseo agents vaseo can see in herdr's sidebar.
  *
  * herdr tracks one agent per terminal pane, and only for programs running in that pane. Paseo's
- * agents live on the daemon, so patteo, the one process in the pane that sees all of them,
+ * agents live on the daemon, so vaseo, the one process in the pane that sees all of them,
  * reports for its pane: `working` while any agent runs, `blocked` while any waits for an answer
  * or a permission, `idle` otherwise. That is the same rollup herdr applies to tabs and workspaces.
  * See https://herdr.dev/tui/docs/add-herdr-support/
@@ -42,7 +42,7 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** herdr shows this next to a blocked agent. */
 export const blockedMessage = (s: AgentSummary) => `${plural(s.waiting, "Paseo agent")} waiting for you`;
 
-export const HERDR_SOURCE = "patteo";
+export const HERDR_SOURCE = "vaseo";
 export const HERDR_AGENT = "paseo";
 
 export interface HerdrEnv {
@@ -50,17 +50,17 @@ export interface HerdrEnv {
   bin: string;
 }
 
-/** Only inside a herdr pane (herdr sets these for every process in it); PATTEO_HERDR=0 opts out. */
+/** Only inside a herdr pane (herdr sets these for every process in it); VASEO_HERDR=0 opts out. */
 export function herdrEnv(env: Record<string, string | undefined> = process.env): HerdrEnv | null {
-  if (env.PATTEO_HERDR === "0") return null;
+  if (env.VASEO_HERDR === "0") return null;
   if (env.HERDR_ENV !== "1" || !env.HERDR_PANE_ID || !env.HERDR_BIN_PATH) return null;
   return { paneId: env.HERDR_PANE_ID, bin: env.HERDR_BIN_PATH };
 }
 
 /**
  * herdr keeps the right button for its own menu unless a pane asks for it
- * (`herdr pane input <pane> --right-click pane`). patteo's sidebar menu is on the right
- * button, so it claims the pane's clicks; PATTEO_HERDR_RIGHT_CLICK=0 leaves herdr's menu.
+ * (`herdr pane input <pane> --right-click pane`). vaseo's sidebar menu is on the right
+ * button, so it claims the pane's clicks; VASEO_HERDR_RIGHT_CLICK=0 leaves herdr's menu.
  */
 export function herdrRightClickArgs(paneId: string): string[] {
   return ["pane", "input", paneId, "--right-click", "pane"];
@@ -69,7 +69,7 @@ export function herdrRightClickArgs(paneId: string): string[] {
 export function claimHerdrRightClicks(
   env: HerdrEnv | null = herdrEnv(),
   io: HerdrIo = realIo,
-  optOut: string | undefined = process.env.PATTEO_HERDR_RIGHT_CLICK,
+  optOut: string | undefined = process.env.VASEO_HERDR_RIGHT_CLICK,
 ): void {
   if (!env || optOut === "0") return;
   void io.run(env.bin, herdrRightClickArgs(env.paneId)).catch(() => {});

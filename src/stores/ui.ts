@@ -1,4 +1,5 @@
 import { createStore } from "zustand/vanilla";
+import * as L from "../ui/workspace/layout-model";
 import * as T from "../ui/workspace/tabs-model";
 import { pushHistory } from "../ui/agent/history";
 import type { ClipboardImage } from "../util/clipboard-image";
@@ -39,10 +40,16 @@ export type Modal =
   | { kind: "addFolder"; thenAgent?: boolean }
   | { kind: "archiveWorkspace" }
   | { kind: "removeProject" }
-  | { kind: "settings"; section?: string }
+  | { kind: "settings"; section?: string; row?: string }
+  | { kind: "keys"; command: string }
   | { kind: "sidebarMenu"; hostId: string; target: SidebarMenuTarget; /** Screen cell the menu opens at. */ x: number; y: number }
   | { kind: "openIn"; hostId: string; workspaceId: string }
   | { kind: "renameWorkspace"; hostId: string; workspaceId: string }
+  | { kind: "jump"; only?: "files" | "tabs" }
+  | { kind: "prompt"; prompt: ":" | "/" | "grep" }
+  | { kind: "newWorktree" }
+  | { kind: "password"; hostId: string; refused: boolean }
+  | { kind: "text"; text: string }
   | { kind: "model" }
   | { kind: "mode" }
   | { kind: "thinking" }
@@ -65,19 +72,29 @@ export interface UiState {
   cursor: string | null;
   /** Workspace shown in the main pane, per host. */
   selectedWorkspace: Record<string, string | undefined>;
-  /** Agent tabs per workspace, keyed by tabsKey(hostId, workspaceId). */
+  /** Host whose workspace is on screen (mirrors the session store's active host). */
+  viewHost: string | null;
+  /** Splits per workspace, keyed like `tabs`. Missing means one undivided pane. */
+  layouts: Record<string, L.Layout>;
+  /** Tabs of the focused split, per workspace; always the same as in `layouts`. Keyed by tabsKey(hostId, workspaceId). */
   tabs: Record<string, T.WorkspaceTabs>;
+  /** Tabs closed on this device, so they are not opened again from the daemon's list. Keyed like `tabs`. */
+  closedTabs: Record<string, string[]>;
   /** Main pane shows the agent picker instead of the active tab. */
   pickerOpen: boolean;
   modal: Modal | null;
   toasts: Toast[];
+  /** Keys typed so far of a count or sequence, as they are written in key settings. */
+  pendingKeys: string[];
+  visual: VisualState | null;
+  /** Last thing searched for with /, and where it is up to ("3/12"). */
+  search: { query: string; at: string | null } | null;
   /** Unsent composer text per agent, so switching tabs keeps drafts. */
   drafts: Record<string, string>;
   /** Prompts sent from the composer, newest first; Up in an empty box walks them. */
   history: readonly string[];
   /** The Files / Changes / PR panel is showing. */
   panelOpen: boolean;
-  terminalOpen: boolean;
   /** The side conversation ("/btw") shows on the left of the chat. */
   btwOpen: boolean;
   /** Side conversations, keyed by the main agent's `${hostId}:${agentId}`. */
@@ -87,9 +104,9 @@ export interface UiState {
   /** Images pasted into a message, per agent key; sent with the next message. */
   images: Record<string, ClipboardImage[]>;
   panelTab: PanelTab;
-  /** File whose diff replaces the conversation in the main pane. */
+  /** File whose diff is in the open tab. Derived from the tabs; change it with setDiffPath. */
   diffPath: string | null;
-  /** File whose contents replace the conversation in the main pane. */
+  /** File in the open tab. Derived from the tabs; change it with setFilePath. */
   filePath: string | null;
   /** Files tab: show dotfiles (Desktop's eye toggle). */
   showHidden: boolean;
@@ -101,13 +118,54 @@ export interface UiState {
   showHiddenWorkspaces: boolean;
 }
 
+/** Lines selected in Visual mode, counted from the top of the content. */
+export interface VisualState {
+  anchor: number;
+  cursor: number;
+}
+
 export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${workspaceId}`;
 
 /** The subset of UI state saved to state.json. */
 export type PersistedUi = Pick<
   UiState,
-  "collapsed" | "selectedWorkspace" | "tabs" | "sidebarVisible" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
+  "collapsed" | "selectedWorkspace" | "tabs" | "layouts" | "closedTabs" | "sidebarVisible" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
 >;
+
+/** A workspace's splits, with the focused one's current tabs. */
+export function layoutOf(s: Pick<UiState, "layouts" | "tabs">, key: string): L.Layout {
+  const tabs = s.tabs[key] ?? T.emptyTabs();
+  const l = s.layouts[key];
+  if (!l) return L.single(tabs);
+  return L.focusedLeaf(l).tabs === tabs ? l : L.withTabs(l, l.focus, tabs);
+}
+
+/** Key of the workspace on screen. */
+export const viewKey = (s: Pick<UiState, "viewHost" | "selectedWorkspace">) => {
+  const id = s.viewHost ? s.selectedWorkspace[s.viewHost] : undefined;
+  return s.viewHost && id ? tabsKey(s.viewHost, id) : null;
+};
+
+/** The open tab, for code that only cares about viewers. */
+function viewers(s: UiState): Pick<UiState, "diffPath" | "filePath"> {
+  const key = viewKey(s);
+  const id = key && !s.pickerOpen ? s.tabs[key]?.active : null;
+  const tab = id ? L.parseTab(id) : null;
+  return { diffPath: tab?.kind === "diff" ? tab.ref : null, filePath: tab?.kind === "file" ? tab.ref : null };
+}
+
+/** Puts a changed layout back, keeping `tabs` and the closed list in step. */
+function commit(s: UiState, key: string, layout: L.Layout): Partial<UiState> {
+  const open = new Set(L.leaves(layout.root).flatMap((x) => x.tabs.tabs));
+  const closed = s.closedTabs[key];
+  const still = closed?.filter((id) => !open.has(id));
+  return {
+    layouts: { ...s.layouts, [key]: layout },
+    tabs: { ...s.tabs, [key]: L.focusedLeaf(layout).tabs },
+    // Opening a tab again takes it off the closed list.
+    ...(closed && still!.length !== closed.length ? { closedTabs: { ...s.closedTabs, [key]: still! } } : {}),
+  };
+}
 
 let toastSeq = 0;
 
@@ -118,14 +176,19 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     collapsed: {},
     cursor: null,
     selectedWorkspace: {},
+    viewHost: null,
+    layouts: {},
     tabs: {},
+    closedTabs: {},
     pickerOpen: false,
     modal: null,
     toasts: [],
+    pendingKeys: [],
+    visual: null,
+    search: null,
     drafts: {},
     history: [],
     panelOpen: false,
-    terminalOpen: false,
     btwOpen: false,
     btwSessions: {},
     btwDrafts: {},
@@ -139,7 +202,33 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     showHiddenWorkspaces: false,
     ...initial,
   }));
-  const set = store.setState;
+  const set = (change: Partial<UiState> | ((s: UiState) => Partial<UiState> | UiState)) =>
+    store.setState((s) => {
+      const part = typeof change === "function" ? change(s) : change;
+      if (part === s) return s;
+      // A selection belongs to what it was made in.
+      const left = s.visual && !("visual" in part) && (("focus" in part && part.focus !== s.focus) || "tabs" in part || "selectedWorkspace" in part || !!part.modal);
+      return { ...part, ...(left ? { visual: null } : {}), ...viewers({ ...s, ...part }) };
+    });
+  /** Changes one workspace's splits; an unchanged layout does not notify. */
+  const change = (key: string | null, fn: (l: L.Layout) => L.Layout, extra: Partial<UiState> = {}) =>
+    set((s) => {
+      if (!key) return s;
+      const prev = layoutOf(s, key);
+      const next = fn(prev);
+      return next === prev ? (Object.keys(extra).length ? extra : s) : { ...commit(s, key, next), ...extra };
+    });
+  const here = () => viewKey(store.getState());
+  /** Shows a diff or file in the focused split; a second one takes the first one's tab. */
+  const view = (kind: "diff" | "file", path: string | null) =>
+    change(here(), (l) => {
+      const leaf = L.focusedLeaf(l);
+      const active = leaf.tabs.active;
+      const same = !!active && L.parseTab(active).kind === kind;
+      if (path === null) return same ? L.updateLeaf(l, leaf.id, (t) => T.closeTab(t)) : l;
+      const id = L.tabId(kind, path);
+      return L.updateLeaf(l, leaf.id, (t) => (same && !t.tabs.includes(id) ? T.replaceTab(t, active!, id) : T.openTab(t, id, { after: "active" })));
+    }, path === null ? {} : { pickerOpen: false });
   const actions = {
     setFocus: (focus: FocusArea) => set({ focus }),
     /** Opens (or keeps open) the side chat and puts the cursor in it. */
@@ -179,10 +268,6 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const { [key]: _, ...rest } = s.btwDrafts;
         return { btwDrafts: text ? { ...rest, [key]: text } : rest };
       }),
-    toggleTerminal: () => set((s) => ({
-      terminalOpen: !s.terminalOpen,
-      focus: s.terminalOpen ? (s.focus === "terminal" ? "main" : s.focus) : "terminal",
-    })),
     /** Tab order follows the screen: sidebar, then the panel and the main pane in layout order. */
     cycleFocus: (panelSide: "left" | "right" = "right") =>
       set((s) => {
@@ -192,7 +277,6 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
           ...(s.sidebarVisible ? (["sidebar"] as const) : []),
           ...(s.btwOpen ? (["btw"] as const) : []),
           ...rest,
-          ...(s.terminalOpen ? (["terminal"] as const) : []),
         ];
         const i = Math.max(0, order.indexOf(s.focus));
         return { focus: order[(i + 1) % order.length] ?? "main" };
@@ -201,15 +285,15 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     togglePanel: () =>
       set((s) =>
         s.panelOpen
-          ? { panelOpen: false, diffPath: null, filePath: null, focus: s.focus === "panel" ? "main" : s.focus }
+          ? { panelOpen: false, focus: s.focus === "panel" ? "main" : s.focus }
           : { panelOpen: true, focus: "panel" },
       ),
     /** Shows one tab (opening the panel if needed) and focuses it. */
     openPanel: (panelTab: PanelTab) => set({ panelOpen: true, panelTab, focus: "panel" }),
     setPanelTab: (panelTab: PanelTab) => set({ panelTab }),
     /** The main pane shows one thing at a time: a diff, a file, or the conversation. */
-    setDiffPath: (diffPath: string | null) => set((s) => ({ diffPath, filePath: diffPath ? null : s.filePath })),
-    setFilePath: (filePath: string | null) => set((s) => ({ filePath, diffPath: filePath ? null : s.diffPath })),
+    setDiffPath: (path: string | null) => view("diff", path),
+    setFilePath: (path: string | null) => view("file", path),
     toggleHidden: () => set((s) => ({ showHidden: !s.showHidden })),
     toggleExpanded: (key: string, expanded?: boolean) =>
       set((s) => {
@@ -249,7 +333,8 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         return { collapsed: next ? { ...rest, [key]: true } : rest };
       }),
     selectWorkspace: (hostId: string, workspaceId: string) =>
-      set((s) => ({ selectedWorkspace: { ...s.selectedWorkspace, [hostId]: workspaceId }, pickerOpen: false })),
+      set((s) => ({ selectedWorkspace: { ...s.selectedWorkspace, [hostId]: workspaceId }, viewHost: s.viewHost ?? hostId, pickerOpen: false })),
+    setViewHost: (viewHost: string | null) => set((s) => (s.viewHost === viewHost ? s : { viewHost })),
     /**
      * Takes a workspace out of the sidebar. Hiding the one on screen moves to `fallback`
      * (or nothing) so the main pane never shows a workspace the sidebar calls hidden.
@@ -272,19 +357,48 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
       set((s) => {
         const key = tabsKey(hostId, workspaceId);
         const { [key]: _tabs, ...tabs } = s.tabs;
+        const { [key]: _layout, ...layouts } = s.layouts;
         const { [key]: _hidden, ...hiddenWorkspaces } = s.hiddenWorkspaces;
-        if (s.selectedWorkspace[hostId] !== workspaceId) return { tabs, hiddenWorkspaces };
+        if (s.selectedWorkspace[hostId] !== workspaceId) return { tabs, layouts, hiddenWorkspaces };
         const { [hostId]: _selected, ...selectedWorkspace } = s.selectedWorkspace;
-        return { tabs, hiddenWorkspaces, selectedWorkspace };
+        return { tabs, layouts, hiddenWorkspaces, selectedWorkspace };
       }),
-    /** Applies a pure tab transition to one workspace; no-op transitions don't notify. */
-    updateTabs: (key: string, fn: (t: T.WorkspaceTabs) => T.WorkspaceTabs) =>
+    /** Applies a pure tab transition to the focused split; no-op transitions don't notify. */
+    updateTabs: (key: string, fn: (t: T.WorkspaceTabs) => T.WorkspaceTabs) => change(key, (l) => L.updateLeaf(l, l.focus, fn)),
+    /** Changes the splits of a workspace (the one on screen by default). */
+    updateLayout: (fn: (l: L.Layout) => L.Layout, key: string | null = here()) => change(key, fn, { pickerOpen: false }),
+    /** Brings every split in line with what exists on the daemon. */
+    syncTabs: (key: string, input: Parameters<typeof T.reconcileTabs>[1]) =>
+      change(key, (l) => {
+        const pruned = L.pruneLayout(l, input.alive);
+        const elsewhere = new Set(L.leaves(pruned.root).flatMap((x) => (x.id === pruned.focus ? [] : x.tabs.tabs)));
+        return L.updateLeaf(pruned, pruned.focus, (t) => T.reconcileTabs(t, { ...input, open: input.open.filter((id) => !elsewhere.has(id)) }));
+      }),
+    /** Shows a tab where it already is, or opens it in the focused split. */
+    showTab: (key: string, id: string) => change(key, (l) => L.revealTab(l, id) ?? L.updateLeaf(l, l.focus, (t) => T.openTab(t, id, { after: "active" })), { pickerOpen: false }),
+    /** Closes a tab here only: the agent or terminal keeps running. */
+    closeTab: (key: string, id?: string, leafId?: string) =>
       set((s) => {
-        const prev = s.tabs[key] ?? T.emptyTabs();
-        const next = fn(prev);
-        if (next === prev) return s;
-        return { tabs: { ...s.tabs, [key]: next } };
+        const prev = layoutOf(s, key);
+        const leaf = (leafId && L.findLeaf(prev, leafId)) || L.focusedLeaf(prev);
+        const target = id ?? leaf.tabs.active;
+        if (!target || !leaf.tabs.tabs.includes(target)) return s;
+        const next = L.updateLeaf(prev, leaf.id, (t) => T.closeTab(t, target));
+        const part = commit(s, key, next);
+        const { kind } = L.parseTab(target);
+        const still = L.leaves(next.root).some((x) => x.tabs.tabs.includes(target));
+        if (still || (kind !== "agent" && kind !== "terminal")) return part;
+        const closed = [...(s.closedTabs[key] ?? []).filter((x) => x !== target), target].slice(-200);
+        return { ...part, closedTabs: { ...s.closedTabs, [key]: closed } };
       }),
+    reopenTabs: (key: string) =>
+      set((s) => {
+        const { [key]: _, ...closedTabs } = s.closedTabs;
+        return { closedTabs };
+      }),
+    setPendingKeys: (pendingKeys: string[]) => set((s) => (s.pendingKeys.join(" ") === pendingKeys.join(" ") ? s : { pendingKeys })),
+    setVisual: (visual: VisualState | null) => set({ visual }),
+    setSearch: (search: UiState["search"]) => set({ search }),
     setPickerOpen: (pickerOpen: boolean) => set({ pickerOpen }),
   };
   return Object.assign(store, { actions });

@@ -1,8 +1,13 @@
+import { TOUCH } from "../../util/touch";
+import { useTerminalDimensions } from "@opentui/react";
 import { TextAttributes, type TextareaRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { BAR } from "../soft";
+import { composerHandle } from "./composer-handle";
+import { useFocusLeaf, useLeafFocused } from "../workspace/leaf-context";
 import { truncate } from "../text";
 import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, type SlashCommand } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
@@ -12,15 +17,6 @@ import { browseHistory, shouldBrowse, type Browse } from "./history";
 const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
 
 /** Lets the global Ctrl+C know whether to clear the composer instead of quitting. */
-/** What the app (and the global key handler) can ask the open composer to do. */
-export const composerHandle = {
-  hasText: () => false,
-  clear: () => {},
-  /** Inserts text at the cursor; used when a terminal sends ⌘V as a key instead of pasting. */
-  insert: (_text: string) => {},
-  /** A screenshot on the clipboard, for the next message; false outside the composer. */
-  attachImage: (_image: { data: string; mimeType: string }) => false,
-};
 
 /** Used until the pane passes its own cap (half the body height). */
 export const COMPOSER_MAX_LINES = 8;
@@ -28,7 +24,9 @@ export const COMPOSER_MAX_LINES = 8;
 export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES, onHeight }: { hostId: string; agentId: string; width: number; maxLines?: number; onHeight?: (h: number) => void }) {
   const t = useTheme();
   const { ui, store, runtimes } = useApp();
-  const focused = useUi((s) => s.focus === "composer" && !s.modal);
+  const mine = useLeafFocused();
+  const focusLeaf = useFocusLeaf();
+  const focused = useUi((s) => s.focus === "composer" && !s.modal) && mine;
   const draftKey = `${hostId}:${agentId}`;
   const draftText = useUi((x) => x.drafts[draftKey] ?? "");
   const images = useUi((x) => x.images[draftKey]);
@@ -43,8 +41,8 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     slashPick.current = name;
     setSlashName(name);
   };
-  /** Usable text columns: border (2) + padding (2) + the "› " marker (2). */
-  const textWidth = Math.max(8, width - 6);
+  /** Usable text columns: the bar (1) and padding (4). */
+  const textWidth = Math.max(8, width - 5);
   const [lines, setLines] = useState(composerLineCount(initial, textWidth));
   const [sending, setSending] = useState(false);
   /** Set while Up/Down walk the prompt history; `shown` is the entry on screen. Typing ends the walk. */
@@ -64,7 +62,9 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const mentionOpen = focused && !!mention && matches.length > 0;
 
   // A restored draft sizes the layout immediately.
-  useEffect(() => onHeight?.(composerHeight(lines, maxLines)), []);
+  // With a phone keyboard open there are few rows left: give them to the conversation.
+  const cramped = useTerminalDimensions().height < 16;
+  useEffect(() => onHeight?.(TOUCH ? (cramped ? 0 : 2) : composerHeight(lines, maxLines)), [cramped]);
   // Another workspace means another file list (the composer can be reused when the agent changes).
   useEffect(() => {
     setFiles(null);
@@ -95,6 +95,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     }
   };
 
+  if (mine) {
   composerHandle.hasText = () => focused && !!ref.current?.plainText.length;
   composerHandle.clear = () => {
     ref.current?.setText("");
@@ -110,6 +111,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     ui.actions.setFocus("composer");
     return true;
   };
+  }
 
   const clear = () => {
     ref.current?.setText("");
@@ -299,19 +301,31 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     leftWidth,
   );
 
+  if (TOUCH && cramped) return null;
+  if (TOUCH) {
+    return (
+      <box height={2} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "model" })}>
+        <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{truncate([model.split("/").pop(), agent?.thinkingOptionId && agent.thinkingOptionId !== "default" ? agent.thinkingOptionId : null, mode].filter(Boolean).join(" · "), width - 2)}</text>
+      </box>
+    );
+  }
   return (
     <box flexDirection="column" flexShrink={0}>
       <box
-        border
-        borderStyle="rounded"
-        borderColor={focused ? t.accent : t.border}
+        border={["left"]}
+        customBorderChars={BAR}
+        borderColor={focused ? t.success : t.accent}
+        backgroundColor={t.element}
         height={shown + 2}
-        paddingLeft={1}
-        paddingRight={1}
+        paddingTop={1}
+        paddingLeft={2}
+        paddingRight={2}
         flexDirection="row"
-        onMouseDown={() => ui.actions.setFocus("composer")}
+        onMouseDown={() => {
+          focusLeaf();
+          ui.actions.setFocus("composer");
+        }}
       >
-        <text fg={focused ? t.accent : t.subtle} flexShrink={0}>{"› "}</text>
         <textarea
           ref={ref}
           flexGrow={1}
@@ -321,7 +335,9 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
           placeholderColor={t.subtle}
           textColor={t.text}
           focusedTextColor={t.text}
-          cursorColor={t.accent}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
+          cursorColor={t.success}
           // Specific bindings first: a plain `return` binding would also swallow shift+return,
           // which submitted half-typed messages instead of adding a line.
           keyBindings={[

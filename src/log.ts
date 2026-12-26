@@ -1,10 +1,10 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "#platform";
 import { join } from "node:path";
 import { CONFIG_DIR } from "./config/paths";
 
-/** The TUI owns stdout, so diagnostics go to a file, and only when PATTEO_DEBUG is set. */
-const enabled = !!process.env.PATTEO_DEBUG;
-const file = join(CONFIG_DIR, "patteo.log");
+/** The TUI owns stdout, so diagnostics go to a file, and only when VASEO_DEBUG is set. */
+const enabled = !!process.env.VASEO_DEBUG;
+const file = join(CONFIG_DIR, "vaseo.log");
 if (enabled) mkdirSync(CONFIG_DIR, { recursive: true });
 
 function write(level: string, obj: unknown, msg?: string) {

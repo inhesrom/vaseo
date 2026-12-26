@@ -92,6 +92,41 @@ export interface ChangesState {
   fetchedAt: number;
 }
 
+/** One review or comment on the pull request. */
+export interface PrComment {
+  id: string;
+  author: string;
+  body: string;
+  /** epoch ms */
+  at: number;
+  verdict?: "approved" | "changes_requested";
+  /** "path:line" for a comment on code. */
+  where?: string;
+  resolved?: boolean;
+}
+
+/** Daemon PR-timeline items, oldest first. A review with nothing to say but "commented" is noise. */
+export function toPrComments(items: Record<string, any>[]): PrComment[] {
+  return items
+    .map((x, i): PrComment => ({
+      id: String(x.id || i),
+      author: String(x.author ?? "unknown"),
+      body: String(x.body ?? "").trim(),
+      at: Number(x.createdAt ?? 0),
+      ...(x.kind === "review" && (x.reviewState === "approved" || x.reviewState === "changes_requested") ? { verdict: x.reviewState } : {}),
+      ...(x.location?.path ? { where: `${x.location.path}${x.location.line ? `:${x.location.line}` : ""}` } : {}),
+      ...(x.location?.isResolved || x.threadIsResolved ? { resolved: true } : {}),
+    }))
+    .filter((c) => c.body || c.verdict)
+    .sort((a, b) => a.at - b.at);
+}
+
+/** owner/name from a pull request's address, on GitHub or a forge with the same shape. */
+export function repoOfPr(url: string): { repoOwner: string; repoName: string } | null {
+  const m = /^https?:\/\/[^/]+\/(.+?)\/([^/]+)\/(?:-\/)?(?:pull|pulls|merge_requests)\/\d+/.exec(url);
+  return m ? { repoOwner: m[1]!, repoName: m[2]! } : null;
+}
+
 export const emptyChanges = (): ChangesState => ({
   cwd: null,
   loading: false,

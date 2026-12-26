@@ -1,16 +1,20 @@
 /**
- * One file's diff, shown in the main pane in place of the conversation while
- * `ui.diffPath` is set. Esc returns to the panel.
+ * One file's diff, as a tab. Esc closes it and returns to the panel it came from.
  */
+import { TOUCH } from "../../util/touch";
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useRef } from "react";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { changesKey } from "../../stores/session";
-import { useApp, useSession, useUi } from "../../stores/context";
+import { useApp, useSession } from "../../stores/context";
 import { emptyChanges } from "../../paseo/changes";
 import { useTheme } from "../../theme/theme";
 import { truncate } from "../text";
+import { useLeafIsFocused } from "../workspace/leaf-context";
+import { scrollKeys } from "../workspace/scroll-keys";
+import { findLine } from "../workspace/find-line";
+import { useMotions } from "../../keyboard/motions";
 import { mixHex } from "../../theme/color";
 import { fileGlyph, hunkHeader, numberedLines, prBadge } from "./model";
 import { cleanCode, clipTokens, syntaxRole, tokenColor } from "./syntax";
@@ -21,11 +25,11 @@ const EMPTY_CHANGES = emptyChanges();
 /** Beyond this many lines a file is drawn without per-token colour: thousands of spans slow the pane. */
 const HIGHLIGHT_LINE_LIMIT = 3000;
 
-export function DiffView({ hostId, workspaceId, width, height }: { hostId: string; workspaceId: string; width: number; height: number }) {
+export function DiffView({ hostId, workspaceId, path, width, height }: { hostId: string; workspaceId: string; path: string; width: number; height: number }) {
   const t = useTheme();
   const { ui } = useApp();
   const state = useSession((s) => s.changes[changesKey(hostId, workspaceId)] ?? emptyChanges());
-  const path = useUi((s) => s.diffPath);
+  const mine = useLeafIsFocused();
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const files = state.files;
   const index = Math.max(0, files.findIndex((f) => f.path === path));
@@ -39,28 +43,23 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
 
   useKeyboard((k) => {
     if (viewShouldIgnore(k)) return;
-    if (ui.getState().focus !== "main" || !ui.getState().diffPath) return;
-    const sb = scrollRef.current;
-    if (sb) {
-      const page = Math.max(1, height - 2);
-      if (k.name === "j" || k.name === "down") return sb.scrollBy(1);
-      if (k.name === "k" || k.name === "up") return sb.scrollBy(-1);
-      if (k.ctrl && k.name === "d") return sb.scrollBy(Math.floor(page / 2));
-      if (k.ctrl && k.name === "u") return sb.scrollBy(-Math.floor(page / 2));
-      if (k.name === "pagedown" || k.name === "space") return sb.scrollBy(page);
-      if (k.name === "pageup") return sb.scrollBy(-page);
-      if (k.name === "g" && k.shift) return sb.scrollTo(sb.scrollHeight);
-      if (k.name === "g" || k.name === "home") return sb.scrollTo(0);
-    }
+    if (ui.getState().focus !== "main" || !mine()) return;
+    if (scrollRef.current && scrollKeys(k, scrollRef.current, height)) return;
     if (k.name === "escape") {
       ui.actions.setDiffPath(null);
-      return ui.actions.setFocus("panel");
+      return ui.actions.setFocus(ui.getState().panelOpen ? "panel" : "main");
     }
-    if (k.name === "]") return step(1);
-    if (k.name === "[") return step(-1);
   });
 
-  const inner = Math.max(10, width - 4);
+  // Where each change starts, in lines from the top.
+  const starts: number[] = [];
+  const texts: string[] = [];
+  for (const h of file?.hunks ?? []) {
+    starts.push(texts.length);
+    texts.push("", ...h.lines.map((l) => l.content));
+  }
+  const found = useRef(-1);
+  const inner = Math.max(10, width - 1);
   // Added and removed code is a tinted row, not a +/- prefix. Tints blend with the solid
   // overlay colour: the theme's own background may be transparent.
   const addBg = mixHex(t.success, t.overlay, 0.22) ?? t.element;
@@ -68,6 +67,19 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
   const maxNo = file ? Math.max(1, ...file.hunks.flatMap((h) => [h.oldStart + h.oldCount, h.newStart + h.newCount])) : 1;
   const gutterW = String(maxNo).length;
   const codeW = Math.max(4, inner - gutterW - 2);
+  useMotions({
+    box: () => scrollRef.current,
+    gutter: gutterW + 2,
+    file: step,
+    hunk: (d) => {
+      const sb = scrollRef.current;
+      if (!sb || !starts.length) return;
+      const at = d > 0 ? starts.findIndex((x) => x > sb.scrollTop) : starts.findLastIndex((x) => x < sb.scrollTop);
+      const to = at < 0 ? (d > 0 ? starts.length - 1 : 0) : at + d - Math.sign(d);
+      sb.scrollTo(starts[Math.max(0, Math.min(starts.length - 1, to))]!);
+    },
+    find: (q, d) => findLine(texts, q, d, found, scrollRef.current),
+  });
   const highlight = !!file && file.hunks.reduce((n, h) => n + h.lines.length, 0) <= HIGHLIGHT_LINE_LIMIT;
   /** One code line as coloured spans (daemon tokens), or plain text when there are none. */
   const code = (line: { type: string; content: string; tokens?: { text: string; style: string | null }[] }, width: number) => {
@@ -114,7 +126,7 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
       <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between">
         <text wrapMode="none">
           <span fg={file?.isNew ? t.success : file?.isDeleted ? t.error : t.warning}>{`${file ? fileGlyph(file) : "?"} `}</span>
-          <span fg={t.text}>{truncate(path ?? "", pathW)}</span>
+          <span fg={t.text}>{truncate(path, pathW)}</span>
           {renamed ? <span fg={t.subtle}>{renamed}</span> : null}
         </text>
         <text wrapMode="none">
@@ -141,8 +153,8 @@ export function DiffView({ hostId, workspaceId, width, height }: { hostId: strin
           body
         )}
       </scrollbox>
-      <box height={1} flexShrink={0}>
-        <text fg={t.subtle} wrapMode="none">{"j/k · [ ] file · esc back · P PR"}</text>
+      <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.openPanel(ui.getState().panelTab); } }}>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "]c [c change · ]f [f file · / search · v copy · esc close"}</text>
       </box>
     </box>
   );

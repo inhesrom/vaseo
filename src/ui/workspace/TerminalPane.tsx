@@ -2,8 +2,9 @@ import { EmbeddedTerminalRenderable } from "@opentui/core";
 import { extend } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import type { HostRuntime } from "../../paseo/host-runtime";
-import { useApp, useSettings, useUi } from "../../stores/context";
+import { useApp, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { useFocusLeaf, useLeafFocused } from "./leaf-context";
 
 declare module "@opentui/react" {
   interface OpenTUIComponents {
@@ -12,27 +13,25 @@ declare module "@opentui/react" {
 }
 extend({ "workspace-terminal": EmbeddedTerminalRenderable });
 
-export function TerminalPane({ hostId, workspaceId, width, height }: { hostId?: string | null; workspaceId?: string; width: number; height: number }) {
+/** One terminal on the daemon. Paseo and other clients can have the same one open. */
+export function TerminalPane({ hostId, terminalId, width, height }: { hostId: string; terminalId: string; width: number; height: number }) {
   const { ui, runtimes } = useApp();
   const t = useTheme();
-  const command = useSettings((s) => s.settings.terminalShell);
-  const focused = useUi((s) => s.focus === "terminal" && !s.modal);
+  const mine = useLeafFocused();
+  const focusLeaf = useFocusLeaf();
+  const focused = useUi((s) => s.focus === "terminal" && !s.modal) && mine;
   const view = useRef<EmbeddedTerminalRenderable>(null);
-  const shell = useRef<Awaited<ReturnType<HostRuntime["attachShell"]>>>(null);
+  const shell = useRef<Awaited<ReturnType<HostRuntime["attachTerminal"]>>>(null);
   const replaying = useRef(false);
-  const [status, setStatus] = useState("Opening shell…");
-  const cols = Math.max(1, width - 2);
-  const rows = Math.max(1, height - 2);
+  const [status, setStatus] = useState("Opening terminal…");
+  const cols = Math.max(1, width);
+  const rows = Math.max(1, height);
   const size = useRef({ cols, rows });
   size.current = { cols, rows };
 
   useEffect(() => {
-    if (!hostId || !workspaceId) return;
     const runtime = runtimes.get(hostId);
-    if (!runtime) {
-      setStatus("Host unavailable. Toggle the terminal to retry.");
-      return;
-    }
+    if (!runtime) return setStatus("This host is not connected.");
     const controller = new AbortController();
     const { signal } = controller;
     let ended = false;
@@ -40,50 +39,56 @@ export function TerminalPane({ hostId, workspaceId, width, height }: { hostId?: 
       if (signal.aborted) return;
       ended = true;
       shell.current = null;
-      setStatus(error ? `${error} · toggle to retry` : "Shell exited. Toggle to start a new shell.");
+      setStatus(error ? `Terminal stopped: ${error}` : "This terminal has ended.");
     };
-    void runtime.attachShell(workspaceId, command, size.current, (event) => {
-      if (signal.aborted) return;
-      if (event.type === "output") view.current?.write(event.data);
-      else if (event.replay.type === "begin") {
-        replaying.current = true;
-        view.current?.write("\x1bc");
-      } else if (event.replay.type === "data") view.current?.write(event.replay.data);
-      else {
-        replaying.current = false;
-        shell.current?.resize(size.current.cols, size.current.rows);
-      }
-    }, end, signal).then((session) => {
-      if (signal.aborted || ended) return;
-      shell.current = session;
-      session.resize(size.current.cols, size.current.rows);
-      setStatus("");
-    }).catch((err: unknown) => end(err instanceof Error ? err.message : String(err)));
+    setStatus("Opening terminal…");
+    void runtime
+      .attachTerminal(terminalId, size.current, (event) => {
+        if (signal.aborted) return;
+        if (event.type === "output") view.current?.write(event.data);
+        else if (event.replay.type === "begin") {
+          replaying.current = true;
+          view.current?.write("\x1bc");
+        } else if (event.replay.type === "data") view.current?.write(event.replay.data);
+        else replaying.current = false;
+      }, end, signal)
+      .then((session) => {
+        if (signal.aborted || ended) return;
+        shell.current = session;
+        session.resize(size.current.cols, size.current.rows);
+        setStatus("");
+      })
+      .catch((err: unknown) => end(err instanceof Error ? err.message : String(err)));
     return () => {
       shell.current = null;
       controller.abort();
     };
-  }, [hostId, workspaceId, runtimes, command]);
+  }, [hostId, terminalId, runtimes]);
 
   useEffect(() => {
     const terminal = view.current;
-    if (focused && !status) terminal?.focus();
-    else terminal?.blur();
+    if (focused && !status) {
+      terminal?.focus();
+      // Another client may have resized it since: using it here takes the size back.
+      shell.current?.resize(size.current.cols, size.current.rows, "claim");
+    } else terminal?.blur();
     return () => terminal?.blur();
   }, [focused, status]);
 
   return (
-    <box width={width} height={height} flexShrink={0} overflow="hidden" border title=" Terminal "
-      borderColor={focused ? t.borderActive : t.border} onMouseDown={() => ui.actions.setFocus("terminal")}>
+    <box width={width} height={height} flexShrink={0} overflow="hidden" onMouseDown={() => {
+      focusLeaf();
+      ui.actions.setFocus("terminal");
+    }}>
       <workspace-terminal ref={view} width={cols} height={rows}
-        onTerminalResize={(cols, rows) => shell.current?.resize(cols, rows)}
+        onTerminalResize={(c, r) => shell.current?.resize(c, r)}
         onData={(data, source) => {
           if (source === "response" && replaying.current) return;
           shell.current?.write(new TextDecoder().decode(data));
         }} />
-      {!workspaceId || status ? (
-        <box position="absolute" left={0} top={0} width={cols} backgroundColor={t.bg}>
-          <text fg={t.muted} wrapMode="word">{workspaceId ? status : "Select a workspace to open its shell."}</text>
+      {status ? (
+        <box position="absolute" left={0} top={0} width={cols} height={rows} backgroundColor={t.bg}>
+          <text fg={t.muted} wrapMode="word">{status}</text>
         </box>
       ) : null}
     </box>

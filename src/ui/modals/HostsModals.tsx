@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { normalizeHostInput } from "../../config/hosts";
 import { useApp, useSession } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { Field } from "../soft";
 import { Overlay, overlayInner } from "./Overlay";
 import { SelectList, type ListItem } from "./SelectList";
 
@@ -115,7 +116,7 @@ export function AddHostModal() {
   const row = (name: "address" | "label", title: string, value: string, set: (v: string) => void, placeholder: string) => (
     <box flexDirection="column" marginBottom={1}>
       <text fg={field === name ? t.accent : t.muted} attributes={field === name ? TextAttributes.BOLD : TextAttributes.NONE}>{title}</text>
-      <box border borderStyle="rounded" borderColor={field === name ? t.accent : t.border} height={3} paddingLeft={1}>
+      <Field active={field === name}>
         <input
           focused={field === name}
           value={value}
@@ -126,11 +127,11 @@ export function AddHostModal() {
           }}
           textColor={t.text}
           placeholderColor={t.subtle}
-          backgroundColor={t.overlay}
-          focusedBackgroundColor={t.overlay}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
           cursorColor={t.accent}
         />
-      </box>
+      </Field>
     </box>
   );
 
@@ -167,7 +168,7 @@ export function EditHostModal({ hostId, label }: { hostId: string; label: string
   return (
     <Overlay title="Rename host" width={58} height={9} footer="⏎ save · esc cancel">
       <text fg={t.muted}>{"Name"}</text>
-      <box border borderStyle="rounded" borderColor={t.accent} height={3} paddingLeft={1}>
+      <Field active>
         <input
           ref={inputRef}
           focused
@@ -176,11 +177,11 @@ export function EditHostModal({ hostId, label }: { hostId: string; label: string
           onInput={(v: string) => setValue(v)}
           textColor={t.text}
           placeholderColor={t.subtle}
-          backgroundColor={t.overlay}
-          focusedBackgroundColor={t.overlay}
+          backgroundColor={t.element}
+          focusedBackgroundColor={t.element}
           cursorColor={t.accent}
         />
-      </box>
+      </Field>
     </Overlay>
   );
 }

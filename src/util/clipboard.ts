@@ -3,6 +3,8 @@
  * instead of pasting itself. Native tools first (they work in Terminal.app, which ignores
  * OSC 52); OSC 52 as well, which is what saves you over SSH.
  */
+import { copyText, readText } from "#platform";
+
 export type ClipPlatform = "darwin" | "win32" | "linux" | "other";
 
 export interface ClipTool {
@@ -39,6 +41,7 @@ export function readTool(platform: ClipPlatform = process.platform as ClipPlatfo
 
 /** Puts `text` on the system clipboard; true if a native tool took it. */
 export async function writeClipboardNative(text: string): Promise<boolean> {
+  if (copyText) return copyText(text);
   const tool = writeTool();
   if (!tool) return false;
   try {
@@ -53,6 +56,7 @@ export async function writeClipboardNative(text: string): Promise<boolean> {
 
 /** Reads the system clipboard, or null when it can't be read. */
 export async function readClipboard(): Promise<string | null> {
+  if (readText) return readText();
   const cmd = readTool();
   if (!cmd) return null;
   try {

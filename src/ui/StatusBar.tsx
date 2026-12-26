@@ -1,67 +1,91 @@
+import { TextAttributes } from "@opentui/core";
 import { useTerminalDimensions } from "@opentui/react";
-import { useActiveHost, useUi } from "../stores/context";
-import { tabsKey } from "../stores/ui";
-import { useTheme } from "../theme/theme";
-import { SpinnerSpan } from "./motion/Motion";
+import { useActiveHost, useSession, useUi } from "../stores/context";
+import { changesKey } from "../stores/session";
+import type { UiState } from "../stores/ui";
+import { useTheme, type Theme } from "../theme/theme";
+import { keyLabel } from "../keyboard/keys";
+import { checkKind } from "./explorer/pr-model";
+import { workspaceBranch, workspaceLabel } from "./sidebar/model";
+import { truncate } from "./text";
+import { useSelectedWorkspace } from "./workspace/use-workspace";
 
-/** One quiet line: connection + activity on the left, the keys that matter right now on the right. */
+export type Mode = "NORMAL" | "INSERT" | "TERMINAL" | "VISUAL" | "SPACE" | "COMMAND";
+
+/** What typed keys mean right now. */
+export function modeOf(s: Pick<UiState, "focus" | "modal" | "visual" | "pendingKeys">): Mode {
+  if (s.modal) return s.modal.kind === "prompt" ? "COMMAND" : "NORMAL";
+  if (s.visual) return "VISUAL";
+  if (s.pendingKeys.includes("space")) return "SPACE";
+  return s.focus === "composer" || s.focus === "btw" ? "INSERT" : s.focus === "terminal" ? "TERMINAL" : "NORMAL";
+}
+const modeColor = (m: Mode, t: Theme) => (m === "INSERT" ? t.success : m === "TERMINAL" ? t.term : m === "VISUAL" || m === "SPACE" || m === "COMMAND" ? t.accent : t.info);
+
+/** One line: the mode, where you are, what changed, who is waiting, and the host. */
 export function StatusBar() {
   const t = useTheme();
-  const host = useActiveHost();
   const { width } = useTerminalDimensions();
-  const focus = useUi((s) => s.focus);
-  const diffPath = useUi((s) => s.diffPath);
-  const panelOpen = useUi((s) => s.panelOpen);
-  const panelTab = useUi((s) => s.panelTab);
-  const filePath = useUi((s) => s.filePath);
-  const pickerShown = useUi((s) => {
-    if (s.pickerOpen) return true;
-    const ws = host ? s.selectedWorkspace[host.config.id] : undefined;
-    return !ws || !(s.tabs[tabsKey(host!.config.id, ws)]?.tabs.length);
-  });
+  const host = useActiveHost();
+  const { hostId, workspace, tabs } = useSelectedWorkspace();
+  const mode = useUi(modeOf);
+  const typed = useUi((s) => s.pendingKeys);
+  const search = useUi((s) => s.search);
+  const visual = useUi((s) => s.visual);
+  const pr = useSession((s) => (hostId && workspace ? s.changes[changesKey(hostId, workspace.id)]?.pr : null));
   const agents = host ? Object.values(host.agents).filter((a) => !a.archivedAt) : [];
+  const waiting = agents.filter((a) => a.pendingPermissions?.length).length;
   const running = agents.filter((a) => a.status === "running").length;
-  const permissions = agents.reduce((n, a) => n + (a.pendingPermissions?.length ?? 0), 0);
-  const questions = agents.reduce((n, a) => n + ((a.pendingPermissions ?? []) as { kind?: string }[]).filter((p) => p.kind === "question").length, 0);
-
+  const agent = tabs.active ? host?.agents[tabs.active] : undefined;
+  const usage = agent?.lastUsage;
+  const share = usage?.contextWindowUsedTokens && usage.contextWindowMaxTokens ? Math.min(1, usage.contextWindowUsedTokens / usage.contextWindowMaxTokens) : null;
   const c = host?.connection;
-  const conn =
-    !c ? { text: "no host", color: t.subtle }
-    : c.status === "connected" ? null
-    : c.status === "connecting" ? { text: "connecting…", color: t.warning }
-    : c.status === "disconnected"
-      ? { text: `disconnected${c.retryAt ? ` · retry ${Math.max(0, Math.ceil((c.retryAt - Date.now()) / 1000))}s` : ""}`, color: t.error }
-      : null;
-
-  const PANEL_HINTS = {
-    files: "↑↓ move  ⏎ open  h/l fold  . dotfiles  [ ] tab  esc back",
-    changes: "↑↓ file  ⏎ diff  m compare  r refresh  [ ] tab  esc back",
-    pr: "o open  ⏎ create  r refresh  [ ] tab  esc back",
-  } as const;
-  const toggle = panelOpen ? "C hide panel  " : "";
-  let hints: string;
-  if (focus === "terminal") hints = "F2 hide terminal · click another pane to leave";
-  else if (diffPath) hints = "j/k scroll  [ ] file  esc back";
-  else if (filePath) hints = "j/k scroll  g/G top/bottom  esc back";
-  else if (focus === "panel") hints = PANEL_HINTS[panelTab];
-  else if (focus === "composer") hints = "⏎ send  ⌥⏎ newline  ⇧tab mode  esc leave  ^k commands";
-  else if (focus === "sidebar") hints = `${toggle}↑↓ move  ⏎ open  ^k commands  ? help`;
-  else hints = pickerShown ? "↑↓ select  ⏎ open  n new  esc back" : `${panelOpen ? toggle : "C panel  "}i write  ↑↓ scroll  e activity  ^k commands`;
+  const problem =
+    !c ? "no host"
+    : c.status === "connecting" ? "connecting…"
+    : c.status === "disconnected" ? `offline${c.retryAt ? ` · retry ${Math.max(0, Math.ceil((c.retryAt - Date.now()) / 1000))}s` : ""}`
+    : null;
+  const branch = workspace ? workspaceBranch(workspace) : null;
+  const name = workspace ? workspaceLabel(workspace) : "";
+  const failing = pr?.checks.some((x) => checkKind(x.status) === "fail");
+  const pending = pr?.checks.some((x) => checkKind(x.status) === "pending");
+  const filled = share === null ? 0 : Math.round(share * 8);
 
   return (
-    <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between" paddingLeft={2} paddingRight={2} backgroundColor={t.bg}>
-      <text>
-        {conn ? <span fg={conn.color}>{`${conn.text}  `}</span> : null}
-        {running > 0 ? (
+    <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between" backgroundColor={t.element} overflow="hidden">
+      <text wrapMode="none">
+        <span fg={t.element === "transparent" ? t.overlay : t.panel === "transparent" ? t.overlay : t.panel} bg={modeColor(mode, t)} attributes={TextAttributes.BOLD}>{` ${mode} `}</span>
+        <span fg={t.text}>{`  ${truncate(name, Math.max(8, Math.floor(width / 4)))}`}</span>
+        {width >= 90 && branch && branch !== name ? <span fg={t.subtle}>{`  ${truncate(branch, 28)}`}</span> : null}
+        {width >= 60 && workspace?.diffStat && workspace.diffStat.additions + workspace.diffStat.deletions > 0 ? (
           <>
-            <SpinnerSpan color={t.info} />
-            <span fg={t.info}>{` ${running} running  `}</span>
+            <span fg={t.success}>{`  +${workspace.diffStat.additions}`}</span>
+            <span fg={t.error}>{` −${workspace.diffStat.deletions}`}</span>
           </>
         ) : null}
-        {questions > 0 ? <span fg={t.info}>{`? ${questions} asking · p  `}</span> : null}
-        {permissions - questions > 0 ? <span fg={t.warning}>{`⚠ ${permissions - questions} waiting · p  `}</span> : null}
+        {width >= 70 && pr ? (
+          <>
+            <span fg={t.muted}>{`  PR ${pr.number ?? ""} `}</span>
+            <span fg={failing ? t.error : pending ? t.warning : t.success}>{failing ? "✗" : pending ? "◌" : "✓"}</span>
+          </>
+        ) : null}
+        {waiting ? <span fg={t.warning}>{`   ▲ ${waiting} waiting${width >= 80 ? " · p" : ""}`}</span> : null}
+        {running && width >= 80 ? <span fg={t.info}>{`   ● ${running} running`}</span> : null}
       </text>
-      <text fg={t.subtle}>{width >= 70 ? hints : ""}</text>
+      <text wrapMode="none">
+        {visual ? <span fg={t.accent}>{`${Math.abs(visual.anchor - visual.cursor) + 1} lines · y copies  `}</span> : null}
+        {typed.length && !typed.includes("space") ? <span fg={t.accent}>{`${typed.map(keyLabel).join("")}  `}</span> : null}
+        {search && width >= 60 ? <span fg={t.muted}>{`/${truncate(search.query, 20)} ${search.at ?? "none"}  `}</span> : null}
+        {problem ? <span fg={c?.status === "connecting" ? t.warning : t.error}>{`${problem}  `}</span> : null}
+        {share !== null && width >= 100 ? (
+          <>
+            <span fg={share > 0.85 ? t.warning : t.accent}>{"▰".repeat(filled)}</span>
+            <span fg={t.subtle}>{"▱".repeat(8 - filled)}</span>
+          </>
+        ) : null}
+        {share !== null && width >= 50 ? <span fg={t.muted}>{` ${Math.round(share * 100)}%  `}</span> : null}
+        {width >= 80 && host ? <span fg={t.subtle}>{`${truncate(host.config.label, 20)} `}</span> : null}
+        <span fg={!c || c.status === "disconnected" ? t.error : c.status === "connecting" ? t.warning : t.success}>{"● "}</span>
+      </text>
     </box>
   );
 }

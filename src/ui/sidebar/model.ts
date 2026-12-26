@@ -58,6 +58,9 @@ export interface SidebarInput {
 /** Most urgent first; used to roll workspace status up to the project. */
 const STATUS_PRIORITY: WorkspaceStatus[] = ["needs_input", "attention", "failed", "running", "done"];
 
+/** Paseo 0.22 allows workspaces without a project; they share one group that is not a real project. */
+export const NO_PROJECT = "~none";
+
 export const projectKey = (hostId: string, projectId: string) => `${hostId}:${projectId}`;
 export const workspaceKey = (hostId: string, workspaceId: string) => `${hostId}:ws:${workspaceId}`;
 
@@ -102,17 +105,18 @@ export function buildSidebarRows(input: SidebarInput): SidebarRow[] {
   const hiddenByProject = new Map<string, number>();
   for (const w of Object.values(workspaces)) {
     if (w.archivingAt) continue;
+    const projectId = w.projectId ?? NO_PROJECT;
     // A hidden workspace is still the same project: count it, but only list it when asked.
     if (isHidden(w.id)) {
-      hiddenByProject.set(w.projectId, (hiddenByProject.get(w.projectId) ?? 0) + 1);
+      hiddenByProject.set(projectId, (hiddenByProject.get(projectId) ?? 0) + 1);
       if (!showHiddenWorkspaces) {
-        if (!byProject.has(w.projectId)) byProject.set(w.projectId, []);
+        if (!byProject.has(projectId)) byProject.set(projectId, []);
         continue;
       }
     }
-    const list = byProject.get(w.projectId) ?? [];
+    const list = byProject.get(projectId) ?? [];
     list.push(w);
-    byProject.set(w.projectId, list);
+    byProject.set(projectId, list);
   }
 
   // Projects known only through a workspace still get a header.
@@ -120,7 +124,7 @@ export function buildSidebarRows(input: SidebarInput): SidebarRow[] {
   const groups = [...projectIds].map((projectId) => {
     const list = (byProject.get(projectId) ?? []).sort(compareWorkspaces);
     const p = projects[projectId];
-    const label = p?.projectCustomName || p?.projectDisplayName || list[0]?.projectDisplayName || projectId;
+    const label = p?.projectCustomName || p?.projectDisplayName || list[0]?.projectDisplayName || (projectId === NO_PROJECT ? "No project" : projectId);
     return { projectId, label, list, latest: list.length ? Math.max(...list.map(recency)) : 0, hiddenCount: hiddenByProject.get(projectId) ?? 0 };
   });
   // Active projects first (by latest workspace activity), then empty ones alphabetically.
