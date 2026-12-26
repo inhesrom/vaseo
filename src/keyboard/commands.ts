@@ -188,6 +188,14 @@ async function attempt(ctx: CommandCtx, work: () => Promise<unknown>, ok?: strin
 }
 
 const inMain = (c: CommandCtx) => c.ui.getState().focus === "main" && !!selection(c).workspace;
+/** The focused split shows the "new tab" page instead of a tab. */
+export const pickerVisible = (c: Pick<CommandCtx, "ui" | "store">) => {
+  const { hostId, workspaceId, workspace } = selection(c);
+  const u = c.ui.getState();
+  return !!workspace && (u.pickerOpen || !u.tabs[tabsKey(hostId!, workspaceId!)]?.tabs.length);
+};
+const inPicker = (c: CommandCtx) => inMain(c) && pickerVisible(c);
+const searching = (c: CommandCtx) => inMain(c) && !!c.ui.getState().search && !pickerVisible(c);
 const layout = (c: CommandCtx, fn: (l: L.Layout) => L.Layout) => {
   c.ui.actions.updateLayout(fn);
   if (["sidebar", "panel"].includes(c.ui.getState().focus)) c.ui.actions.setFocus("main");
@@ -271,9 +279,9 @@ function changeTextSize(c: CommandCtx, by: number) {
 
 export const COMMANDS: Command[] = [
   // Search comes first: while something is searched for, n and N step through it.
-  { id: "search.next", title: "Next match", group: "Search", keys: ["n"], hidden: true, when: (c) => inMain(c) && !!c.ui.getState().search, run: (c) => findNext(c, 1) },
-  { id: "search.previous", title: "Previous match", group: "Search", keys: ["N"], hidden: true, when: (c) => inMain(c) && !!c.ui.getState().search, run: (c) => findNext(c, -1) },
-  { id: "search.clear", title: "Stop searching", group: "Search", keys: ["escape"], hidden: true, when: (c) => inMain(c) && !!c.ui.getState().search, run: (c) => c.ui.actions.setSearch(null) },
+  { id: "search.next", title: "Next match", group: "Search", keys: ["n"], hidden: true, when: searching, run: (c) => findNext(c, 1) },
+  { id: "search.previous", title: "Previous match", group: "Search", keys: ["N"], hidden: true, when: searching, run: (c) => findNext(c, -1) },
+  { id: "search.clear", title: "Stop searching", group: "Search", keys: ["escape"], hidden: true, when: searching, run: (c) => c.ui.actions.setSearch(null) },
   { id: "search.start", title: "Search in this tab", short: "in this tab", group: "Search", keys: ["/", "space s s"], when: (c) => !!motion(c).find, run: (c) => c.ui.actions.openModal({ kind: "prompt", prompt: "/" }) },
   { id: "search.files", title: "Find a file", short: "files", group: "Search", keys: ["space s f"], when: (c) => !!selection(c).workspace, run: (c) => c.ui.actions.openModal({ kind: "jump", only: "files" }) },
   { id: "search.grep", title: "Search inside files", short: "grep", group: "Search", keys: ["space s g"], when: (c) => !!selection(c).workspace, run: (c) => c.ui.actions.openModal({ kind: "prompt", prompt: "grep" }) },
@@ -326,6 +334,8 @@ export const COMMANDS: Command[] = [
       c.ui.actions.setPickerOpen(true);
       c.ui.actions.setFocus("main");
     } },
+  { id: "newtab.terminal", title: "New terminal, on the new tab page", group: "Tabs", keys: ["t"], hidden: true, when: inPicker, run: newTerminal },
+  { id: "newtab.file", title: "Find a file, on the new tab page", group: "Tabs", keys: ["f"], hidden: true, when: inPicker, run: (c) => c.ui.actions.openModal({ kind: "jump", only: "files" }) },
 
   { id: "palette.open", title: "Command palette", group: "General", keys: ["ctrl+k", "ctrl+p"], inComposer: true, hidden: true, run: (c) => c.ui.actions.openModal({ kind: "palette" }) },
   { id: "help.open", title: "Keyboard shortcuts", short: "all keys", group: "General", keys: ["?", "space ?"], run: (c) => c.ui.actions.openModal({ kind: "help" }) },
@@ -521,6 +531,9 @@ export const COMMANDS: Command[] = [
     const on = !c.settings.getState().settings.transparent;
     c.settings.actions.update({ transparent: on });
     c.ui.actions.toast(on ? "Transparent background" : "Solid background");
+  } },
+  { id: "hints.toggle", title: "Toggle key hints", group: "Appearance", keys: [], run: (c) => {
+    c.settings.actions.update({ keyHints: !c.settings.getState().settings.keyHints });
   } },
   { id: "motion.toggle", title: "Toggle animations", group: "Appearance", keys: [], run: (c) => {
     const reduce = !c.settings.getState().settings.reduceMotion;

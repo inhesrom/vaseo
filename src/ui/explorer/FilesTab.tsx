@@ -131,7 +131,11 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
         const color = row.kind === "directory" ? t.text : row.kind === "note" ? t.subtle : row.change ? t.warning : t.muted;
         const markColor = row.change === "A" ? t.success : row.change === "D" ? t.error : t.warning;
         return (
-          <box key={row.key} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursorPath(row.key); activate(row); }}>
+          <box key={row.key} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={(e) => {
+            if (row.kind === "file") e.stopPropagation(); // the file takes the focus, not the panel
+            setCursorPath(row.key);
+            activate(row);
+          }}>
             <text wrapMode="none">
               <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
               <span fg={t.subtle}>{`${indent}${glyph}`}</span>

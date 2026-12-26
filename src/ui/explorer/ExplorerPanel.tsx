@@ -77,12 +77,13 @@ export function ExplorerPanel({ hostId, workspaceId, width, height, openUrl = de
       paddingTop={1}
       paddingLeft={1}
       paddingRight={1}
+      onMouseDown={() => ui.actions.setFocus("panel")}
     >
       <box height={TOUCH ? 2 : 1} flexShrink={0} flexDirection="row">
         {PANEL_TABS.map((id) => {
           const on = id === tab;
           return (
-            <box key={id} flexShrink={0} paddingRight={1} backgroundColor={on ? t.element : undefined} onMouseDown={() => { ui.actions.setPanelTab(id); ui.actions.setFocus("panel"); }}>
+            <box key={id} flexShrink={0} paddingRight={1} backgroundColor={on ? t.element : undefined} onMouseDown={() => ui.actions.setPanelTab(id)}>
               <text wrapMode="none">
                 <span fg={on ? t.accent : t.subtle} attributes={on ? TextAttributes.BOLD : TextAttributes.NONE}>{` ${labels[id]}`}</span>
               </text>

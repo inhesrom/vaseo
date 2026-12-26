@@ -11,12 +11,25 @@ import { PENDING_BAR_ROWS, PendingBar, summarizePending } from "../agent/Pending
 import { DiffView } from "../changes/DiffView";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { FileView } from "../explorer/FileView";
+import { runCommand } from "../../keyboard/dispatch";
+import { useActions } from "../use-actions";
 import { AgentPicker } from "./AgentPicker";
 import { parseTab, type Leaf } from "./layout-model";
 import { LeafContext } from "./leaf-context";
 import { PrView } from "./PrView";
 import { TabBar } from "./TabBar";
 import { TerminalPane } from "./TerminalPane";
+
+const always = () => true;
+/** What the new tab page offers. The first ones have a key of their own there. */
+const NEW_TAB = [
+  { id: "agent.new", title: "New agent" },
+  { id: "newtab.terminal", title: "New terminal", when: always },
+  { id: "newtab.file", title: "Find a file", when: always },
+  { id: "search.grep", title: "Search inside files" },
+  { id: "pr.open", title: "Pull request" },
+  { id: "tabs.reopen", title: "Show closed tabs again" },
+];
 
 /** One split: its tabs, and what the open one shows. */
 export function LeafPane(props: {
@@ -39,6 +52,7 @@ export function LeafPane(props: {
   const { layoutKey, leaf, host, workspaceId, width, height, focused } = props;
   const area = useUi((s) => s.focus);
   const pickerOpen = useUi((s) => s.pickerOpen);
+  const actions = useActions(NEW_TAB);
   const { tabs, active } = leaf.tabs;
   const picking = (focused && pickerOpen) || tabs.length === 0;
   const tab = active && !picking ? parseTab(active) : null;
@@ -102,7 +116,13 @@ export function LeafPane(props: {
           <ErrorBoundary label="Tab" resetKey={`${active}:${picking}`}>
             {picking ? (
               <AgentPicker agents={props.agents} terminals={Object.values(host.terminals).filter((x) => x.workspaceId === workspaceId && !x.isScript)}
-                cursor={focused ? props.pickerCursor : -1} width={inner} height={content} onOpen={show} />
+                cursor={focused ? props.pickerCursor : -1} width={inner} height={content} onOpen={show}
+                actions={actions} live={focused && area === "main"}
+                onAction={(id) => {
+                  focusHere();
+                  ui.actions.setFocus("main");
+                  runCommand(id);
+                }} />
             ) : tab?.kind === "terminal" ? (
               <TerminalPane key={active} hostId={hostId} terminalId={tab.ref} width={inner} height={content} />
             ) : tab?.kind === "diff" ? (

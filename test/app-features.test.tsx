@@ -823,12 +823,12 @@ describe("Tab in the composer", () => {
       await settle();
       t.mockInput.pressTab();
       await settle();
-      expect(h.ui.getState().drafts["h:a"]).toBe("/fork");
+      expect(h.ui.getState().drafts["h:a"]).toBe("/fork ");
       expect(h.ui.getState().focus).toBe("composer");
       // The cursor stays at the end: typing after a completion appends.
       t.mockInput.pressKey("x");
       await settle();
-      expect(h.ui.getState().drafts["h:a"]).toBe("/forkx");
+      expect(h.ui.getState().drafts["h:a"]).toBe("/fork x");
       expect(h.ui.getState().focus).toBe("composer");
     } finally {
       done();

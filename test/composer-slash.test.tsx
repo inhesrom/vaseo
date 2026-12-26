@@ -20,7 +20,7 @@ async function composerWith(draft: string) {
   ui.actions.setDraft("h:a", draft);
   ui.actions.setFocus("composer");
   const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-  const runtimes = { get: () => ({ fork: async () => "b" }) } as never;
+  const runtimes = { get: () => ({ fork: async () => "b", agentCommands: async () => [] }) } as never;
   const t = await testRender(
     <AppContext.Provider value={{ store, ui, runtimes, settings } as never}>
       <box width={80} height={24}><Composer hostId="h" agentId="a" width={70} /></box>

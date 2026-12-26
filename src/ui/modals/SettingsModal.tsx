@@ -67,6 +67,7 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
       ...(IS_WEB ? [{ id: "textSize", label: "Text size", value: String(s.textSize ?? defaultTextSize()), hint: "this device only", change: (d: 1 | -1) => set({ textSize: clampTextSize((live().textSize ?? defaultTextSize()) + d) }) }] : []),
       { id: "transparent", label: "Transparent background", value: onOff(s.transparent), hint: "keep your terminal's own background", change: () => set({ transparent: !live().transparent }) },
       { id: "motion", label: "Animations", value: onOff(!s.reduceMotion), hint: "spinners, shimmer, skeletons", change: () => set({ reduceMotion: !live().reduceMotion }) },
+      ...(TOUCH ? [] : [{ id: "keyHints", label: "Key hints", value: onOff(s.keyHints), hint: "what the keys do, above the status bar", change: () => set({ keyHints: !live().keyHints }) }]),
       { id: "thoughts", label: "Show thoughts in full", value: onOff(s.showThoughts), change: () => set({ showThoughts: !live().showThoughts }) },
       { id: "activity", label: "Expand finished activity", value: onOff(s.expandActivity), change: () => set({ expandActivity: !live().expandActivity }) },
       { id: "panelSide", label: "Files & changes panel", value: s.panelSide === "left" ? "left" : "right", hint: "which side it opens on (C)", change: () => set({ panelSide: live().panelSide === "left" ? "right" : "left" }) },

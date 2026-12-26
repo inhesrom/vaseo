@@ -9,7 +9,8 @@ import { BAR } from "../soft";
 import { composerHandle } from "./composer-handle";
 import { useFocusLeaf, useLeafFocused } from "../workspace/leaf-context";
 import { truncate } from "../text";
-import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, type SlashCommand } from "./slash";
+import type { AgentCommand } from "../../paseo/host-runtime";
+import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, withAgentCommands, type SlashItem } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
 import { applyMention, filterMentions, mentionAt, type MentionQuery } from "./mentions";
 import { browseHistory, shouldBrowse, type Browse } from "./history";
@@ -30,7 +31,22 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const draftKey = `${hostId}:${agentId}`;
   const draftText = useUi((x) => x.drafts[draftKey] ?? "");
   const images = useUi((x) => x.images[draftKey]);
-  const slashList = visibleSlash({ ui, store, runtimes });
+  // The agent's own commands and skills, read when a / is first typed.
+  const [agentCommands, setAgentCommands] = useState<AgentCommand[] | null>(null);
+  const [commandsNote, setCommandsNote] = useState("");
+  const slashList = withAgentCommands(visibleSlash({ ui, store, runtimes }), agentCommands ?? []);
+  /** Null when they could not be read. */
+  const loadCommands = async (): Promise<AgentCommand[] | null> => {
+    try {
+      const list = (await runtimes.get(hostId)?.agentCommands(agentId)) ?? [];
+      setAgentCommands(list);
+      setCommandsNote("");
+      return list;
+    } catch (err) {
+      setCommandsNote(`Could not read this agent's own commands: ${err instanceof Error ? err.message : String(err)}`);
+      return null;
+    }
+  };
   const initial = useRef(ui.getState().drafts[draftKey] ?? "").current;
   const agent = useSession((s) => s.hosts[hostId]?.agents[agentId]);
   const ref = useRef<TextareaRenderable>(null);
@@ -60,6 +76,13 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const loadingFor = useRef<string | null>(null);
   const matches = useMemo(() => (mention && files ? filterMentions(files, mention.query) : []), [mention, files]);
   const mentionOpen = focused && !!mention && matches.length > 0;
+
+  const slashOpen = focused && slashQuery(draftText) !== null;
+  useEffect(() => {
+    if (!slashOpen) return;
+    if (!agentCommands) setCommandsNote("Reading this agent's commands and skills…");
+    void loadCommands();
+  }, [slashOpen, hostId, agentId]);
 
   // A restored draft sizes the layout immediately.
   // With a phone keyboard open there are few rows left: give them to the conversation.
@@ -120,7 +143,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
 
   const send = async () => {
     const raw = ref.current?.plainText ?? "";
-    const text = raw.trim();
+    let text = raw.trim();
     const attached = ui.getState().images[draftKey] ?? [];
     // An image on its own is a message ("look at this"); a "/" line never is.
     if ((!text && attached.length === 0) || sending) return;
@@ -136,25 +159,38 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
       }
       return;
     }
-    // "/fork" and friends act locally; anything else is a prompt.
+    // "/fork" and friends act locally; the agent's own commands and anything else are a prompt.
     if (text.startsWith("/")) {
-      const list = visibleSlash({ ui, store, runtimes });
+      const own = visibleSlash({ ui, store, runtimes });
+      const name = text.slice(1).split(/\s/)[0]!.toLowerCase();
+      let known = agentCommands;
+      if (!known && !own.some((c) => c.name === name)) {
+        setSending(true);
+        known = await loadCommands();
+        setSending(false);
+        if ((ref.current?.plainText ?? "") !== raw) return; // still being written
+      }
+      const list = withAgentCommands(own, known ?? []);
       // A row the arrows highlighted wins: Enter runs what the menu is showing.
       const picked = slashPick.current ? slashMatches(raw, list).find((c) => c.name === slashPick.current) : undefined;
       // A picked row was chosen before any arguments were typed, so it takes none.
       const parsed = picked ? { command: picked, args: "" } : parseSlash(text, list);
-      if (!parsed) {
+      if (!parsed && known) {
         ui.actions.toast(`No command for "${text.split(" ")[0]}". Use ↑↓ to pick a command or Tab to complete it.`, "error", 5000);
         return;
       }
-      clear();
-      const { command, args } = parsed;
-      try {
-        await command.run({ ui, store, runtimes }, args);
-      } catch (err) {
-        ui.actions.toast(`${command.name}: ${err instanceof Error ? err.message : String(err)}`, "error", 6000);
+      if (parsed && "run" in parsed.command) {
+        clear();
+        const { command, args } = parsed;
+        try {
+          await command.run({ ui, store, runtimes }, args);
+        } catch (err) {
+          ui.actions.toast(`${command.name}: ${err instanceof Error ? err.message : String(err)}`, "error", 6000);
+        }
+        return;
       }
-      return;
+      // Without the agent's list there is no telling what it knows, so the line goes as typed.
+      if (parsed) text = `/${parsed.command.name}${parsed.args ? ` ${parsed.args}` : ""}`;
     }
     setSending(true);
     ui.actions.recordPrompt(text);
@@ -249,20 +285,24 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     if (k.name !== "tab" || k.shift || k.defaultPrevented) return;
     k.preventDefault();
     const text = ref.current?.plainText ?? "";
-    const completion = slashCompletion(text, slashList);
-    if (completion) {
+    if (slashQuery(text) !== null) {
       const field = ref.current;
-      if (!field) return;
-      if (completion.value.startsWith(text) && field.cursorOffset === text.length) {
-        field.insertText(completion.value.slice(text.length)); // keeps the cursor at the end
-      } else {
-        field.setText(completion.value);
-        field.cursorOffset = completion.value.length;
-      }
-      sync();
-      return;
+      const matches = slashMatches(text, slashList);
+      if (!field || !matches.length) return; // no match: leave the line alone
+      const typed = text.trim();
+      const fill = (value: string) => {
+        field.setText(value);
+        field.cursorOffset = value.length;
+        sync();
+      };
+      const picked = matches.find((c) => c.name === slashPick.current);
+      if (picked) return fill(`/${picked.name} `);
+      const value = slashCompletion(text, slashList)?.value ?? typed;
+      const done = matches.length === 1 || (value === typed && matches.some((c) => `/${c.name}` === typed));
+      if (done) return fill(`${value} `); // ready for its arguments
+      if (value !== typed) return fill(value);
+      return pickSlash(matches[0]!.name); // nothing more in common: start choosing
     }
-    if (slashQuery(text) !== null) return; // a command with no match: leave the line alone
     ref.current?.insertText("  ");
     sync();
   });
@@ -361,6 +401,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
         </text>
       ) : null}
       <SlashHints matches={slashMatchesNow} selected={slashName} width={width} />
+      {slashOpen && commandsNote ? <text fg={t.subtle} wrapMode="none" paddingLeft={2}>{` ${truncate(commandsNote, width - 4)}`}</text> : null}
       <box height={1} flexDirection="row" justifyContent="space-between" paddingLeft={1} paddingRight={1}>
         <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{left}</text>
         <text fg={t.subtle} wrapMode="none">{right}</text>
@@ -389,14 +430,14 @@ function MentionHints({ matches, pick, width }: { matches: string[]; pick: numbe
   );
 }
 
-function SlashHints({ matches, selected, width }: { matches: SlashCommand[]; selected: string | null; width: number }) {
+function SlashHints({ matches, selected, width }: { matches: SlashItem[]; selected: string | null; width: number }) {
   const t = useTheme();
   if (matches.length === 0) return null;
   const max = 6;
   const index = matches.findIndex((c) => c.name === selected);
   const start = Math.max(0, Math.min(index - max + 1, matches.length - max));
   const shown = matches.slice(start, start + max);
-  const nameW = Math.max(...shown.map((c) => c.name.length)) + 1;
+  const nameW = Math.min(Math.max(...shown.map((c) => c.name.length)) + 1, Math.max(12, Math.floor(width / 2)));
   return (
     <box flexDirection="column" flexShrink={0} paddingLeft={2} paddingBottom={0}>
       {shown.map((c, i) => {
@@ -405,8 +446,8 @@ function SlashHints({ matches, selected, width }: { matches: SlashCommand[]; sel
           <box key={c.name} height={1} backgroundColor={sel ? t.element : undefined}>
             <text wrapMode="none">
               <span fg={sel ? t.accent : t.subtle}>{sel ? "▌" : " "}</span>
-              <span fg={t.accent}>{`/${c.name.padEnd(nameW)}`}</span>
-              <span fg={sel ? t.text : t.muted}>{` ${truncate(c.hint ?? c.title, Math.max(8, width - nameW - 6))}`}</span>
+              <span fg={"agent" in c ? t.info : t.accent}>{`/${truncate(c.name, nameW).padEnd(nameW)}`}</span>
+              <span fg={sel ? t.text : t.muted}>{` ${truncate(c.hint || c.title, Math.max(8, width - nameW - 6))}`}</span>
             </text>
           </box>
         );

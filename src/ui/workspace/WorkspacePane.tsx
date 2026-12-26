@@ -1,11 +1,13 @@
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
 import { count } from "../../keyboard/motions";
 import { useApp, useUi } from "../../stores/context";
 import { layoutOf, tabsKey } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
 import { COMPACT_COLS } from "../../util/touch";
+import { ActionList } from "../ActionList";
+import { useActions } from "../use-actions";
 import { pickerChoices } from "./AgentPicker";
 import { LeafPane } from "./LeafPane";
 import * as L from "./layout-model";
@@ -14,12 +16,14 @@ import * as T from "./tabs-model";
 import { useSelectedWorkspace } from "./use-workspace";
 
 const NONE: string[] = [];
+const START = [{ id: "workspace.open", title: "Add a folder" }, { id: "jump.open", title: "Jump to anything" }, { id: "hosts.open", title: "Switch host" }];
 
 /** The selected workspace's splits, and the keys that act on tabs. */
 export function WorkspacePane({ width, height }: { width: number; height: number }) {
   const t = useTheme();
   const { ui, store } = useApp();
   const { host, workspace, key, tabs, agents } = useSelectedWorkspace();
+  const start = useActions(START);
   const agentsLoaded = !!host?.loaded.agents;
   const pickerOpen = useUi((s) => s.pickerOpen);
   const saved = useUi((s) => (key ? s.layouts[key] : undefined));
@@ -81,8 +85,10 @@ export function WorkspacePane({ width, height }: { width: number; height: number
 
   if (!workspace || !host || !key || !layout) {
     return (
-      <box width={width} height={height} backgroundColor={t.bg} alignItems="center" justifyContent="center" flexDirection="column">
+      <box width={width} height={height} backgroundColor={t.bg} alignItems="center" justifyContent="center" flexDirection="column" onMouseDown={() => ui.actions.setFocus("main")}>
         <text fg={t.muted}>{"Select a workspace"}</text>
+        <box height={1} />
+        <ActionList actions={start} onRun={runCommand} />
       </box>
     );
   }
