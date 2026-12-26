@@ -46,6 +46,7 @@ Keys follow Neovim. `Space` opens a popup of what comes next, and `?` lists ever
 - Change any key under Settings, Keyboard. It warns when a key is already taken.
 - Archiving a worktree never uses force, and asks again when there is uncommitted work.
 - Theme, keys, settings and the host list follow you through `~/.config/vaseo/sync.json` on one host. Passwords, tabs and splits stay on each device.
+- Text size in the browser: `Space -` and `Space =`, or Settings, Appearance. Each device keeps its own.
 - On a phone: tap, swipe between panes, hold a message to copy it, and use the bottom bar for the rest.
 
 ## Work on it

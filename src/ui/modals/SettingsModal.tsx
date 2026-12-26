@@ -1,9 +1,10 @@
-import { TextAttributes } from "@opentui/core";
+import { TextAttributes, type BoxRenderable } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import pkg from "../../../package.json";
 import { CONFIG_DIR } from "../../config/paths";
-import { SETTINGS_FILE, type Settings } from "../../config/settings";
+import { IS_WEB } from "#platform";
+import { clampTextSize, defaultTextSize, SETTINGS_FILE, type Settings } from "../../config/settings";
 import { activeCommands } from "../../keyboard/dispatch";
 import { keyLabel } from "../../keyboard/keys";
 import { COMMANDS, selection } from "../../keyboard/commands";
@@ -63,6 +64,7 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
   const rows: Record<Section, Row[]> = {
     appearance: [
       { id: "theme", label: "Theme", value: themeLabel(s.theme), hint: `${themeNames.indexOf(s.theme) + 1}/${themeNames.length} · live preview`, change: (d) => set({ theme: cycleIn(themeNames, live().theme, d) }) },
+      ...(IS_WEB ? [{ id: "textSize", label: "Text size", value: String(s.textSize ?? defaultTextSize()), hint: "this device only", change: (d: 1 | -1) => set({ textSize: clampTextSize((live().textSize ?? defaultTextSize()) + d) }) }] : []),
       { id: "transparent", label: "Transparent background", value: onOff(s.transparent), hint: "keep your terminal's own background", change: () => set({ transparent: !live().transparent }) },
       { id: "motion", label: "Animations", value: onOff(!s.reduceMotion), hint: "spinners, shimmer, skeletons", change: () => set({ reduceMotion: !live().reduceMotion }) },
       { id: "thoughts", label: "Show thoughts in full", value: onOff(s.showThoughts), change: () => set({ showThoughts: !live().showThoughts }) },
@@ -181,6 +183,13 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
     ? { label: rowsW, value: Math.min(Math.max(8, ...list.map(valueW)), Math.floor(width * 0.55)), hint: 0 }
     : { label: labelCol, value: valueCol, hint: Math.max(0, rowsW - labelCol - valueCol - 2) };
   if (compact) cols.hint = Math.max(0, width - cols.value - 8);
+  const boxes = useRef<Record<string, BoxRenderable | null>>({});
+  /** On or beside a row's "‹", which goes back; a click anywhere else goes on. */
+  const onBack = (id: string, x: number, y: number) => {
+    const box = boxes.current[id];
+    if (!box || (compact && y === box.y)) return false;
+    return Math.abs(x - (box.x + (compact ? 2 : 1 + cols.label))) <= (TOUCH ? 2 : 1);
+  };
   const start = Math.max(0, Math.min(cur - view + 1, list.length - view));
   return (
     <>
@@ -227,9 +236,9 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
           const valueText = isBool ? (r.value === "on" ? "● on" : "○ off") : truncate(r.value, Math.max(3, valueW - (changer ? 3 : 0)));
           const pad = Math.max(0, valueW - [...valueText].length - (changer ? 3 : 0));
           return (
-            <box key={r.id} height={lines} flexShrink={0} flexDirection="column" onMouseDown={() => {
+            <box key={r.id} ref={(el) => void (boxes.current[r.id] = el)} height={lines} flexShrink={0} flexDirection="column" onMouseDown={(e) => {
               setNav({ col: "rows", row: start + i });
-              r.change?.(1);
+              r.change?.(changer && onBack(r.id, e.x, e.y) ? -1 : 1);
             }} backgroundColor={on ? t.element : undefined}>
               <text wrapMode="none" selectable={false}>
                 <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>

@@ -1,3 +1,4 @@
+import { TOUCH } from "../util/touch";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { basename, dirname, join } from "node:path";
 import { CONFIG_DIR, THEMES_DIR } from "./paths";
@@ -23,6 +24,8 @@ export interface Settings {
   sidebar: SidebarSize;
   /** Which side the Files / Changes / PR panel opens on. */
   panelSide: "left" | "right";
+  /** Pixels, in the browser only; unset uses the default for the device. Not synced: screens differ. */
+  textSize?: number;
   /** Executable on the Paseo host; unset uses its default shell. */
   terminalShell?: string;
   /** Defaults for the New agent form. */
@@ -30,6 +33,10 @@ export interface Settings {
   /** Command id → key list, overriding the defaults (e.g. { "palette.open": ["ctrl+space"] }). */
   keymap: Record<string, string[]>;
 }
+
+export const TEXT_SIZES = { min: 9, max: 24 } as const;
+export const defaultTextSize = () => (TOUCH ? 15 : 14);
+export const clampTextSize = (n: number) => Math.min(TEXT_SIZES.max, Math.max(TEXT_SIZES.min, Math.round(n)));
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: DEFAULT_THEME,
@@ -66,6 +73,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     panelSide: r.panelSide === "left" ? "left" : "right",
     ...(typeof r.terminalShell === "string" && r.terminalShell.trim() && !r.terminalShell.includes("\0")
       ? { terminalShell: r.terminalShell.trim() } : {}),
+    ...(typeof r.textSize === "number" && Number.isFinite(r.textSize) ? { textSize: clampTextSize(r.textSize) } : {}),
     agentDefaults: { provider: str(ad.provider), model: str(ad.model), modeId: str(ad.modeId) },
     keymap,
   };

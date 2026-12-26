@@ -63,6 +63,14 @@ async function touch(name, width, height, panes) {
   expect(`${name}: long press shows a message as text`, await t.ev(() => [document.getElementById("copy").open, document.getElementById("copy-text").textContent]), [true, "hello by touch"]); await t.shot("copy");
   await t.page.tap("#copy-close"); await t.wait(150); expect(`${name}: and closes`, await t.ui("modal"), null);
   await t.ev(() => vaseo.state.ui.actions.openModal({ kind: "settings", section: "appearance" })); await t.wait(250); await t.shot("settings");
+  const size = () => t.ev(() => [vaseo.state.settings.getState().settings.textSize, vaseo.term.options.fontSize, vaseo.term.cols]);
+  const tapBack = async () => { const at = await t.ev(() => { for (let y = 0; y < vaseo.term.rows; y++) { const l = vaseo.term.buffer.active.getLine(y).translateToString(); const m = /‹ \d+ ›/.exec(l); if (m) { const r = document.querySelector("#term canvas").getBoundingClientRect(); return [r.left + ((m.index + 0.5) * r.width) / vaseo.term.cols, r.top + ((y + 0.5) * r.height) / vaseo.term.rows]; } } }); await tap(...at); await t.wait(350); };
+  const [, , colsWere] = await size(); const wasPane = await t.ev(() => vaseoTouch.pane()); for (let i = 0; i < 6; i++) await tapBack();
+  const small = await size(); expect(`${name}: text gets smaller by tapping, and more fits`, [small[0], small[1], small[2] > colsWere * 1.3], [9, 9, true]); await t.shot("small-text-settings");
+  await tapText("Text size"); await t.wait(350); expect(`${name}: and larger again`, (await size())[0], 10);
+  await t.ev(() => vaseo.state.ui.actions.closeModal()); await t.wait(200); expect(`${name}: the layout stays the same`, await t.ev(() => vaseoTouch.pane()), wasPane); await t.shot("small-text");
+  await t.ev(() => vaseo.state.settings.actions.update({ textSize: undefined })); await t.wait(400); expect(`${name}: the default comes back`, (await size())[2], colsWere);
+  await t.ev(() => vaseo.state.ui.actions.openModal({ kind: "settings", section: "appearance" })); await t.wait(250);
   await tapText("Animations"); expect(`${name}: a setting changes with a tap`, await t.ev(() => vaseo.state.settings.getState().settings.reduceMotion), true); await tapText("Animations");
   await tapText("Keyboard"); await t.wait(150); await t.shot("settings-keys"); await tapText("Next match"); await t.wait(200); await t.shot("keys");
   expect(`${name}: and keys open for editing`, (await t.ui("modal"))?.kind, "keys"); await tapText("esc back"); await t.wait(150); await tapText("✕"); await t.wait(150); expect(`${name}: settings close with a tap`, await t.ui("modal"), null);

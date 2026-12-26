@@ -22,7 +22,7 @@ async function run() {
     themeMode: "dark",
     theme: { background: "#1e1e2e", foreground: "#cdd6f4" },
     fontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace',
-    fontSize: touch ? 15 : 14,
+    fontSize: touch ? 15 : 14, // the setting is applied by ./text-size
     scrollback: 0,
     autoFocus: !touch,
     ghosttyWasmUrl: `${base}ghostty-vt.wasm`,

@@ -4,6 +4,8 @@
  * action-id pattern, adapted to a terminal.
  */
 import type { CliRenderer } from "@opentui/core";
+import { IS_WEB } from "#platform";
+import { clampTextSize, defaultTextSize } from "../config/settings";
 import * as L from "../ui/workspace/layout-model";
 import { count, focusedMotions, hasCount } from "./motions";
 import { startVisual } from "./visual";
@@ -261,6 +263,12 @@ const GREP = `{ if command -v rg >/dev/null 2>&1; then rg --smart-case --line-nu
 
 const motion = (c: CommandCtx) => focusedMotions(c.ui.getState());
 
+function changeTextSize(c: CommandCtx, by: number) {
+  const size = clampTextSize((c.settings.getState().settings.textSize ?? defaultTextSize()) + by);
+  c.settings.actions.update({ textSize: size });
+  c.ui.actions.toast(`Text size ${size}`, "info", 1200);
+}
+
 export const COMMANDS: Command[] = [
   // Search comes first: while something is searched for, n and N step through it.
   { id: "search.next", title: "Next match", group: "Search", keys: ["n"], hidden: true, when: (c) => inMain(c) && !!c.ui.getState().search, run: (c) => findNext(c, 1) },
@@ -504,6 +512,11 @@ export const COMMANDS: Command[] = [
     } },
 
   { id: "theme.open", title: "Change theme…", short: "colours", group: "Appearance", keys: ["T", "space c"], run: (c) => c.ui.actions.openModal({ kind: "settings", section: "appearance" }) },
+  // A terminal sets its own text size; only the browser version can change it.
+  ...(IS_WEB ? [
+    { id: "text.smaller", title: "Smaller text", short: "smaller text", group: "Appearance", keys: ["space -"], run: (c) => changeTextSize(c, -1) },
+    { id: "text.larger", title: "Larger text", short: "larger text", group: "Appearance", keys: ["space =", "space +"], run: (c) => changeTextSize(c, 1) },
+  ] satisfies Command[] : []),
   { id: "transparency.toggle", title: "Toggle transparent background", group: "Appearance", keys: [], run: (c) => {
     const on = !c.settings.getState().settings.transparent;
     c.settings.actions.update({ transparent: on });

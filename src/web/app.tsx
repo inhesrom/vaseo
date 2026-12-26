@@ -8,6 +8,7 @@ import { mountCopySheet } from "./copy-sheet";
 import { mountSignIn } from "./sign-in";
 import { mountThemeCss } from "./theme-css";
 import type { BrowserTerminalSession } from "./terminal-host";
+import { mountTextSize, type SizedTerminal } from "./text-size";
 import { mountTouch } from "./touch";
 
 export async function start(renderer: CliRenderer, session: BrowserTerminalSession) {
@@ -20,6 +21,7 @@ export async function start(renderer: CliRenderer, session: BrowserTerminalSessi
     startSync(state);
   }
   createRoot(renderer).render(<AppRoot state={state} onQuit={() => state.ui.actions.toast("Close the browser tab to quit", "info")} />);
+  mountTextSize(state, session.term as unknown as SizedTerminal, () => session.host.fit());
   if (TOUCH) {
     const host = session.host as unknown as { emitData: (data: string) => void };
     const emit = host.emitData.bind(host);
