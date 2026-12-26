@@ -4,7 +4,19 @@ A vim-style client for [Paseo](https://paseo.sh) that looks and works the same i
 
 It runs on the Paseo daemon you already have, so sessions are shared with the Paseo apps.
 
-## Run it
+## Install it
+
+For macOS and Linux (glibc), x64 and arm64. The repository is private, so `curl` needs a GitHub token that can read it; `gh auth token` prints one.
+
+```sh
+export GH_TOKEN="$(gh auth token)"
+curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/inhesrom/vaseo/contents/install.sh | sh
+```
+
+This puts `vaseo` in `~/.local/bin` and the web client in `~/.local/share/vaseo`. Run it again to upgrade. Add `-s -- --version 0.1.0` after `sh` to pick a version, or `-s -- --help` for the rest.
+
+## Run it from source
 
 Needs [Bun](https://bun.sh) 1.4.2 or newer.
 
@@ -60,6 +72,8 @@ bun run check:web            # drives the browser version in Chromium
 E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… bun scripts/e2e-daemon.ts
 E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… node scripts/e2e-web.mjs
 ```
+
+To release, set `version` in `package.json`, commit, and push a matching tag (`v0.1.0`). GitHub Actions builds, tries each platform, and publishes.
 
 - `src/platform/` is everything that differs between terminal and browser.
 - `src/paseo/` is the only code that uses Paseo's client.
