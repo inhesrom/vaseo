@@ -17,6 +17,8 @@ export interface Settings {
   transparent: boolean;
   /** Static indicators instead of animations. */
   reduceMotion: boolean;
+  /** A line above the status bar with the keys that work in the focused pane. */
+  keyHints: boolean;
   /** Show thoughts in full instead of one line. */
   showThoughts: boolean;
   /** Open finished activity groups by default. */
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: DEFAULT_THEME,
   transparent: false,
   reduceMotion: false,
+  keyHints: true,
   showThoughts: false,
   expandActivity: false,
   sidebar: "normal",
@@ -67,6 +70,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     theme: typeof r.theme === "string" ? r.theme : DEFAULT_SETTINGS.theme,
     transparent: bool("transparent"),
     reduceMotion: bool("reduceMotion"),
+    keyHints: bool("keyHints"),
     showThoughts: bool("showThoughts"),
     expandActivity: bool("expandActivity"),
     sidebar: r.sidebar === "narrow" || r.sidebar === "wide" ? r.sidebar : "normal",

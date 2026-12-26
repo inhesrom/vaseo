@@ -26,6 +26,7 @@ import { ConfirmModal, HelpModal, ModeModal, ModelModal, PaletteModal, AgentsMod
 import { SidebarMenu } from "./sidebar/ContextMenu";
 import { Rail, RAIL_COLS } from "./sidebar/Rail";
 import { Sidebar, sidebarWidth } from "./sidebar/Sidebar";
+import { HintBar, HINT_MIN_ROWS } from "./HintBar";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "./Toaster";
 import { useSelectedWorkspace } from "./workspace/use-workspace";
@@ -112,7 +113,8 @@ export function App() {
   usePermissionToasts();
   usePasswordPrompt();
 
-  const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1));
+  const keyHints = useSettings((s) => s.settings.keyHints) && !TOUCH && height >= HINT_MIN_ROWS;
+  const bodyHeight = Math.max(3, height - (TOUCH ? 0 : 1) - Number(keyHints));
   const explorerMin = panelWidth(PANEL_MIN_TERM_WIDTH);
   // Collapsed, the sidebar leaves a strip of status marks where there is room for it.
   const railCols = !TOUCH && !sidebarVisible && width >= COMPACT_COLS ? RAIL_COLS : 0;
@@ -192,6 +194,7 @@ export function App() {
           {panelSide === "right" ? panel : null}
         </box>
       </box>
+      {keyHints ? <HintBar /> : null}
       <StatusBar />
       <VisualLayer />
       <KeyPopup />

@@ -1,6 +1,6 @@
 import { useKeyboard } from "@opentui/react";
 import { count } from "../../keyboard/motions";
-import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
 import { TextAttributes, type MouseEvent } from "@opentui/core";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +9,9 @@ import { useTheme } from "../../theme/theme";
 import { isVersionSkewed } from "../../paseo/host-runtime";
 import { buildSidebarRows, moveCursor, resolveCursor, type SidebarRow } from "./model";
 import { workspaceStatusGlyph } from "../status";
+import { ActionList } from "../ActionList";
 import { padEnd, truncate } from "../text";
+import { useActions } from "../use-actions";
 import { placeRows, scrollToShow, type PlacedRow } from "./layout";
 import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
 import type { SidebarMenuTarget } from "../../stores/ui";
@@ -20,6 +22,9 @@ export const SIDEBAR_MAX_WIDTH = 38;
 /** Up to 36 columns, but never more than ~40% of a narrow terminal. */
 export const sidebarWidth = (terminalWidth: number) => Math.max(22, Math.min(SIDEBAR_MAX_WIDTH, Math.floor(terminalWidth * 0.4)));
 
+const ADD_HOST = [{ id: "hosts.add", title: "Add a host" }];
+const ADD_FOLDER = [{ id: "workspace.open", title: "Add a folder" }];
+
 export function Sidebar({ height, width }: { height: number; width: number }) {
   const t = useTheme();
   const { ui, store, runtimes } = useApp();
@@ -28,6 +33,8 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   const collapsed = useUi((s) => s.collapsed);
   const hidden = useUi((s) => s.hiddenWorkspaces);
   const showHiddenWorkspaces = useUi((s) => s.showHiddenWorkspaces);
+  const addHost = useActions(ADD_HOST);
+  const addFolder = useActions(ADD_FOLDER);
   const cursorRaw = useUi((s) => s.cursor);
   const selected = useUi((s) => (host ? s.selectedWorkspace[host.config.id] : undefined));
 
@@ -167,12 +174,17 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       paddingTop={1}
       paddingLeft={1}
       paddingRight={1}
+      onMouseDown={() => ui.actions.setFocus("sidebar")}
       onMouseScroll={(e) => TOUCH && ui.actions.setCursor(moveCursor(rowsRef.current, ui.getState().cursor ?? cursor, e.scroll?.direction === "up" ? -1 : 1))}
     >
       <HostHeader width={inner} />
       <box height={1} flexShrink={0} />
       {!host ? (
-        <text fg={t.muted}>{"No host configured"}</text>
+        <>
+          <text fg={t.muted}>{"No host configured"}</text>
+          <box height={1} flexShrink={0} />
+          <ActionList actions={addHost} onRun={runCommand} />
+        </>
       ) : loading ? (
         <box flexDirection="column">
           <text wrapMode="none">
@@ -182,7 +194,11 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
           <Skeleton rows={Math.max(2, Math.min(8, Math.floor((height - 6) / 2)))} width={inner} widths={[0.45, 0.8, 0.6, 0.35, 0.75, 0.55]} indent={1} gap={1} />
         </box>
       ) : rows.length === 0 ? (
-        <text fg={t.muted}>{"No projects yet"}</text>
+        <>
+          <text fg={t.muted}>{"No projects yet"}</text>
+          <box height={1} flexShrink={0} />
+          <ActionList actions={addFolder} onRun={runCommand} />
+        </>
       ) : (
         visible.map((p) => (
           <Row
@@ -194,9 +210,10 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
             isSelected={p.row.kind === "workspace" && p.row.workspaceId === selected}
             focused={focused}
             onMouse={(e) => {
+              e.stopPropagation(); // opening a row may move the focus on
               if (e.button === 2) return openMenu(p.row, e.x, e.y);
-              if (e.button !== 0) return;
               ui.actions.setFocus("sidebar");
+              if (e.button !== 0) return;
               activate(p.row, TOUCH);
               if (TOUCH && p.row.kind === "workspace" && width < COMPACT_COLS && ui.getState().sidebarVisible) ui.actions.toggleSidebar();
             }}
@@ -229,8 +246,7 @@ function HostList({ width, height }: { width: number; height: number }) {
         const waiting = Object.values(h.agents).filter((a) => !a.archivedAt && a.pendingPermissions?.length).length;
         const color = h.connection.status === "connected" ? t.success : h.connection.status === "connecting" ? t.warning : t.error;
         return (
-          <box key={id} height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={(e) => {
-            e.stopPropagation();
+          <box key={id} height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => {
             store.actions.setActiveHost(id);
             runtimes.setDefaultHost(id);
           }}>

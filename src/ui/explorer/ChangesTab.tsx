@@ -110,7 +110,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
             const counts = `+${f.additions} −${f.deletions}`;
             const labelW = Math.max(6, inner - 4 - counts.length);
             return (
-              <box key={f.path} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={() => { setCursor(i); open(f.path); }}>
+              <box key={f.path} height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={on && focused ? t.element : undefined} onMouseDown={(e) => { e.stopPropagation(); setCursor(i); open(f.path); }}>
                 <text wrapMode="none">
                   <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>
                   <span fg={glyphColor} attributes={TextAttributes.BOLD}>{`${glyph} `}</span>

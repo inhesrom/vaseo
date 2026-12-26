@@ -41,7 +41,7 @@ The daemon must accept your machine's `ts.net` name (`daemon.hostnames` in Paseo
 
 ## Use it
 
-Keys follow Neovim. `Space` opens a popup of what comes next, and `?` lists everything.
+Keys follow Neovim. The line above the status bar shows what the keys do in the pane you are in (turn it off with Settings, Appearance, Key hints). `Space` opens a popup of what comes next, and `?` lists everything. A click focuses any pane.
 
 | Keys | Do |
 | --- | --- |
@@ -49,6 +49,7 @@ Keys follow Neovim. `Space` opens a popup of what comes next, and `?` lists ever
 | `Space a a` / `Space a s` | New agent / open another agent |
 | `Space s f` / `Space s g` / `/` | Find a file / search inside files / search this tab |
 | `Space w v` / `Space w s` | Split side by side / one above the other |
+| `+`, then `n` / `t` / `f` | New tab: agent / terminal / file |
 | `gt` `gT` `3gt` | Change tabs |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
 | `i`, `Esc` | Write a message / back to Normal mode |
