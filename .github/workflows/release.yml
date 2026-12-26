@@ -1,0 +1,72 @@
+name: Release
+
+# Push a tag that matches package.json's version (v0.1.0) to publish a release.
+# Every archive is run on its own platform before anything is published.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: The tag matches package.json
+        run: test "$GITHUB_REF_NAME" = "v$(bun -p 'require("./package.json").version')"
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      # Bun cross-compiles, but every target's native OpenTUI package has to be installed.
+      - run: bun install --frozen-lockfile --os="*" --cpu="*"
+      - run: bun run package
+      - run: cp install.sh dist/release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/release/*
+          if-no-files-found: error
+
+  smoke:
+    name: runs on ${{ matrix.target }}
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - { target: darwin-arm64, os: macos-latest }
+          - { target: darwin-x64, os: macos-15-intel }
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - name: Unpack, check the version, load the web client
+        run: |
+          mkdir app && tar -xzf "release/vaseo-${{ matrix.target }}.tar.gz" -C app
+          test "$(./app/bin/vaseo --version)" = "vaseo ${GITHUB_REF_NAME#v}"
+          ./app/bin/vaseo web --port 8099 &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o page.html http://127.0.0.1:8099/
+          kill $!
+          grep -qi '<html' page.html
+
+  publish:
+    needs: smoke
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "vaseo ${GITHUB_REF_NAME#v}" --generate-notes

@@ -25,6 +25,7 @@
     "check:stress": "bun scripts/stress.tsx",
     "build": "bun build --compile --minify ./src/index.tsx --outfile dist/vaseo",
     "build:web": "bun scripts/build-web.ts",
+    "package": "bun scripts/package.ts",
     "check:web": "bun run build:web && node scripts/check-web.mjs"
   },
   "dependencies": {
