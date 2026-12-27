@@ -1,5 +1,5 @@
 /** What the terminal client needs from the machine it runs on. The browser's version is web.ts. */
-import { mkdtempSync, writeFileSync as write } from "node:fs";
+import { existsSync as exists, mkdtempSync, writeFileSync as write } from "node:fs";
 import { homedir as osHome, tmpdir } from "node:os";
 import { join } from "node:path";
 export { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -25,7 +25,8 @@ export const openTab: ((url: string) => boolean) | null = null;
 export const pageDaemon: (() => { url: string; label: string } | null) = () => null;
 /** Opens an HTML page in the browser: the file when it is on this machine, else a copy of it. */
 export const showPage = async (file: string | null, read: () => Promise<Uint8Array>): Promise<boolean> => {
-  let page = file;
+  // A daemon at a local address can still be another machine, through a tunnel.
+  let page = file && exists(file) ? file : null;
   if (!page) {
     page = join(mkdtempSync(join(tmpdir(), "vaseo-")), "page.html");
     write(page, await read(), { mode: 0o600 });

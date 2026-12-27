@@ -28,8 +28,10 @@ describe("sidebar menu model", () => {
   test("a workspace offers open, new agent, copy path and a danger-styled archive", () => {
     const items = menuItems(host(), "h", { kind: "workspace", workspaceId: "a" });
     expect(items.map((i) => i.id)).toEqual(["open", "newAgent", "newWorkspace", "favourite", "unread", "openIn", "rename", "copyPath", "hide", "archive"]);
-    const waiting = host({ workspaces: { a: ws("a", { status: "attention" }) } });
-    expect(menuItems(waiting, "h", { kind: "workspace", workspaceId: "a" }).find((i) => i.key === "r")?.id).toBe("read");
+    for (const status of ["attention", "failed"]) {
+      const unread = host({ workspaces: { a: ws("a", { status }) } });
+      expect(menuItems(unread, "h", { kind: "workspace", workspaceId: "a" }).find((i) => i.key === "r")?.id).toBe("read");
+    }
     expect(items.find((i) => i.id === "archive")?.danger).toBe(true);
   });
 

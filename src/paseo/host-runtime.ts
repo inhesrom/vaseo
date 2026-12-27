@@ -263,7 +263,8 @@ export class HostRuntime {
       this.cleanups.push(() => void terminals.release().catch(() => {}));
     }
 
-    if (api.daemon.getLastServerInfoMessage()?.features?.usageSources) {
+    // Daemons without this are asked every USAGE_MS instead.
+    if (api.daemon.getLastServerInfoMessage()?.features?.usageReportUpdates) {
       const usage = api.observeEvents(["status.usage_report_changed"]);
       this.cleanups.push(
         usage.subscribe({
@@ -523,7 +524,7 @@ export class HostRuntime {
     return this.api.workspaces.ref(workspaceId).setPinned(pinned);
   }
 
-  /** Clears or sets the "ready to review" mark that every Paseo client shows. */
+  /** Clears or sets the mark for finished or failed work that every Paseo client shows. */
   async setRead(workspaceId: string, read: boolean): Promise<void> {
     const { daemon } = this.api;
     if (read) return daemon.clearWorkspaceAttention(workspaceId);

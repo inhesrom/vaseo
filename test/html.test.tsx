@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { demoState, HOST, seed } from "../scripts/demo-data";
+import { showPage } from "../src/platform/native";
 import { AppRoot } from "../src/app-root";
 import { besidePage, htmlToMarkdown, isHtmlPath } from "../src/ui/explorer/html";
 
@@ -15,8 +16,30 @@ test("html becomes the document it describes, without scripts, styles and contro
   expect(md).toMatch(/\| carts \| 12 +\|/);
   for (const gone of ["alert", "color:red", "Go", "<"]) expect(md).not.toContain(gone);
   expect(htmlToMarkdown('<body><div id="root"></div><script src="app.js"></script></body>')).toBe("");
+  // Nesting that would take the translator minutes falls back to the source; long lists do not.
+  const from = performance.now();
+  expect(htmlToMarkdown("<div>".repeat(50_000))).toBeNull();
+  expect(performance.now() - from).toBeLessThan(500);
+  expect(htmlToMarkdown("<ul>" + "<li>row".repeat(2_000) + "</ul>")).toContain("- row");
   expect(["a.html", "docs/B.HTM", "x.xhtml", "a.html.ts", "html"].map(isHtmlPath)).toEqual([true, true, true, false, false]);
   expect([besidePage("docs/a.html", "img/x.png"), besidePage("a.html", "x.png"), besidePage("docs/a.html", "https://x.dev/y.png")]).toEqual(["docs/img/x.png", "x.png", "https://x.dev/y.png"]);
+});
+
+test("a page that is not on this machine after all is opened as a copy", async () => {
+  let read = 0;
+  const spawn = Bun.spawn;
+  const opened: string[] = [];
+  Bun.spawn = ((cmd: string[]) => void opened.push(cmd.at(-1)!)) as never;
+  try {
+    const copy = async () => (read++, new TextEncoder().encode(PAGE));
+    expect(await showPage(import.meta.path, copy)).toBe(true);
+    expect([opened[0], read]).toEqual([import.meta.path, 0]);
+    expect(await showPage("/nowhere/at/all.html", copy)).toBe(true);
+    expect(read).toBe(1);
+    expect(await Bun.file(opened[1]!).text()).toBe(PAGE);
+  } finally {
+    Bun.spawn = spawn;
+  }
 });
 
 test("an HTML file opens as a page; r shows its source, and a link to a line does too", async () => {
