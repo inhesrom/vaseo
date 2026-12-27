@@ -14,7 +14,7 @@ curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.gith
   https://api.github.com/repos/inhesrom/vaseo/contents/install.sh | sh
 ```
 
-This puts `vaseo` in `~/.local/bin` and the web client in `~/.local/share/vaseo`. Run it again to upgrade. Add `-s -- --version 0.1.0` after `sh` to pick a version, or `-s -- --help` for the rest.
+This puts `vaseo` in `~/.local/bin` and the web client in `~/.local/share/vaseo`. To upgrade, run `vaseo update` (it finds the token the same way) and restart vaseo; versions before that command upgrade by running the installer again. Add `-s -- --version 0.1.0` after `sh` to pick a version, or `-s -- --help` for the rest.
 
 ## Run it from source
 

@@ -9,6 +9,7 @@ VERSION="${VASEO_VERSION:-latest}"
 PREFIX="${VASEO_PREFIX:-}"
 TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 UNINSTALL=0
+PRINT_LATEST=0
 
 say() { printf '%s\n' "$*"; }
 err() { printf 'vaseo install: %s\n' "$*" >&2; exit 1; }
@@ -20,6 +21,7 @@ vaseo installer (macOS and Linux)
   -v, --version <x.y.z>   install a specific version  (VASEO_VERSION, default: latest)
   -p, --prefix <path>     install under this folder   (VASEO_PREFIX, default: ~/.local)
       --uninstall         remove what was installed
+      --print-latest      print the latest version and exit; installs nothing
   -h, --help              this text
 
 Installs <prefix>/bin/vaseo and <prefix>/share/vaseo. The download is checked against the
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
     -v|--version) [ $# -ge 2 ] || err "$1 needs a value"; VERSION="$2"; shift 2 ;;
     -p|--prefix) [ $# -ge 2 ] || err "$1 needs a value"; PREFIX="$2"; shift 2 ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --print-latest) PRINT_LATEST=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) err "unknown option: $1 (try --help)" ;;
   esac
@@ -99,6 +102,23 @@ fetch() { # <name>
   fi
 }
 
+# `vaseo update` asks this first, so the lookup and its token handling live only here.
+if [ "$PRINT_LATEST" = 1 ]; then
+  if [ -n "$TOKEN" ]; then
+    api application/vnd.github+json "$API_URL/releases/latest" "$TMP/release.json" ||
+      err "could not look up the latest release (is there a network, and can the token read $REPO?)"
+    TAG="$(tr ',' '\n' < "$TMP/release.json" | awk -F'"' '$2 == "tag_name" { print $4; exit }')"
+  else
+    # The public page redirects to .../releases/tag/v<version>.
+    PAGE="$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$BASE_URL/latest")" ||
+      err "could not look up the latest release (if the repository is private, set GH_TOKEN)"
+    TAG="$(printf '%s\n' "$PAGE" | sed -n 's|.*/tag/||p')"
+  fi
+  [ -n "$TAG" ] || err "could not tell the latest version from the answer"
+  say "${TAG#v}"
+  exit 0
+fi
+
 if [ "$VERSION" = latest ]; then
   RELEASE="$API_URL/releases/latest"; FILES="$BASE_URL/latest/download"
 else
@@ -125,10 +145,14 @@ tar -xzf "$TMP/$ASSET" -C "$TMP/new" || err "could not unpack $ASSET"
 "$TMP/new/bin/vaseo" --version >/dev/null 2>&1 || err "the binary does not run on this machine; nothing was installed"
 
 mkdir -p "$PREFIX/bin" "$SHARE" || err "cannot write to $PREFIX; pass --prefix <path>"
+# Copy everything next to the old install before touching it: a full disk or a read-only folder
+# then leaves that one working. The moves after it never leave a half-written binary.
+trap 'rm -rf "$TMP" "$BIN.new" "$SHARE/.new"' EXIT
+rm -rf "$SHARE/.new"
+{ cp "$TMP/new/bin/vaseo" "$BIN.new" && cp -R "$TMP/new/share/vaseo" "$SHARE/.new"; } ||
+  err "cannot write to $PREFIX; nothing was installed"
 rm -rf "$SHARE/web"
-cp -R "$TMP/new/share/vaseo/." "$SHARE/"
-# Move into place, so an upgrade never leaves a half-written binary.
-cp "$TMP/new/bin/vaseo" "$BIN.new"
+mv -f "$SHARE/.new/"* "$SHARE/"
 mv -f "$BIN.new" "$BIN"
 
 say "Installed $("$BIN" --version) to $BIN"

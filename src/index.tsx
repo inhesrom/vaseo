@@ -31,6 +31,7 @@ if (values.version) {
 if (values.help) {
   console.log(`Usage: vaseo [options]
        vaseo web [--port 8099] [--host <host:port>] [--tailscale <https port>]
+       vaseo update
 
   --host <host:port | ws://…>   also connect to another daemon
   --theme <name>                 start with a theme (e.g. gruvbox-dark, github-dark, tokyo-night)
@@ -39,6 +40,8 @@ if (values.help) {
 
 vaseo web serves the browser version on this machine only. To reach it from your
 tailnet, add --tailscale 8444; it shows the command and asks before changing anything.
+
+vaseo update upgrades this installation to the latest release.
 
 Settings: ~/.config/vaseo/config.json · press , in the app`);
   process.exit(0);
@@ -51,6 +54,9 @@ if (positionals[0] === "web") {
   console.log(`vaseo web: http://127.0.0.1:${server.port}/  (daemon ${daemon})`);
   if (values.tailscale) await offerTailscale(Number(values.tailscale), server.port!);
   await new Promise(() => {});
+} else if (positionals[0] === "update" && positionals.length === 1) {
+  const { update } = await import("./update");
+  process.exit(await update(pkg.version));
 } else if (positionals.length) {
   console.error(`Unknown command: ${positionals.join(" ")}. Try: vaseo --help`);
   process.exit(1);
