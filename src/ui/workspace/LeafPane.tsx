@@ -105,6 +105,7 @@ export function LeafPane(props: {
           pickerOpen={picking}
           onSelect={show}
           onClose={(id) => ui.actions.closeTab(layoutKey, id, leaf.id)}
+          onRename={(tab) => ui.actions.openModal({ kind: "renameTab", hostId, tab })}
           onNew={() => {
             focusHere();
             ui.actions.setFocus("main");

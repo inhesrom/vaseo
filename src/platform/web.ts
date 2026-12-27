@@ -55,6 +55,21 @@ export const pageDaemon = () => ({
   url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
   label: location.hostname.split(".")[0] || "this host",
 });
+/**
+ * Shows an HTML page over the whole page. It is someone else's code on the address that holds the
+ * daemon's password, so its frame runs no scripts, and the page's own policy keeps it off the network.
+ */
+export const showPage = async (_file: string | null, read: () => Promise<Uint8Array>): Promise<boolean> => {
+  const html = new TextDecoder().decode(await read());
+  const dialog = document.getElementById("page") as HTMLDialogElement;
+  const frame = dialog.querySelector("iframe")!;
+  if (dialog.open) return true;
+  frame.srcdoc = html;
+  dialog.querySelector("button")!.onclick = () => dialog.close();
+  dialog.onclose = () => frame.removeAttribute("srcdoc");
+  dialog.showModal();
+  return true;
+};
 /** Shows an image over the whole page. Not in a new tab: phones may refuse to open one for an image made here. */
 export const showImage = (bytes: Uint8Array, type: string): boolean => {
   const viewer = document.getElementById("viewer") as HTMLDialogElement;

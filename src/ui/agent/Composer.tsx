@@ -13,6 +13,8 @@ import { composerHandle } from "./composer-handle";
 import { useFocusLeaf, useLeafFocused } from "../workspace/leaf-context";
 import { truncate } from "../text";
 import type { AgentCommand } from "../../paseo/host-runtime";
+import { usageSummary, type UsagePart } from "../../paseo/usage";
+import { usageColor } from "../modals/UsageModal";
 import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, withAgentCommands, type SlashItem } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
 import { applyMention, filterMentions, mentionAt, type MentionQuery } from "./mentions";
@@ -52,6 +54,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   };
   const initial = useRef(ui.getState().drafts[draftKey] ?? "").current;
   const agent = useSession((s) => s.hosts[hostId]?.agents[agentId]);
+  const usage = usageSummary(useSession((s) => s.usage[timelineKey(hostId, agentId)]));
   const ref = useRef<TextareaRenderable>(null);
   // Keep the name, not the index: a command can disappear when the agent's status changes.
   const slashPick = useRef<string | null>(null);
@@ -338,9 +341,15 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const thinkingStatus = agent ? `thinking ${thinking}` : "";
   const statusTail = (usage: string) => [thinkingStatus, usage, sending ? "sending…" : ""].filter(Boolean).map((part) => `  ·  ${part}`).join("");
   const modelMin = Math.min(modelStatus.length, 16);
-  const tail = [context, tokenCount].map(statusTail).find((part) => part.length <= width - 4 - modelMin) ?? statusTail("");
-  const right = truncate(hints, width - 4 - tail.length - modelMin);
-  const leftWidth = Math.max(0, width - right.length - 4);
+  // How much of the subscription is used stays whole or goes; key hints give way to it.
+  const usageCells = usage.reduce((n, p) => n + p.text.length + 2, 0);
+  const showUsage = usageCells > 0 && width - 4 - usageCells >= modelMin + statusTail(tokenCount).length;
+  const room = width - 4 - (showUsage ? usageCells : 0);
+  const tail = [context, tokenCount].map(statusTail).find((part) => part.length <= room - modelMin) ?? statusTail("");
+  // Beside the usage there is less room: the model's whole name comes before a scrap of a hint.
+  const spare = room - tail.length - (showUsage ? modelStatus.length : modelMin);
+  const right = showUsage && spare < Math.min(8, hints.length) ? "" : truncate(hints, spare);
+  const leftWidth = Math.max(0, room - right.length);
   // Clip long model names before they can push thinking and usage off the row.
   const left = truncate(
     `${truncate(modelStatus, Math.max(1, leftWidth - tail.length))}${tail}`,
@@ -352,6 +361,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     return (
       <box height={2} flexShrink={0} paddingLeft={1} onMouseDown={() => ui.actions.openModal({ kind: "model" })}>
         <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{truncate([model.split("/").pop(), agent?.thinkingOptionId && agent.thinkingOptionId !== "default" ? agent.thinkingOptionId : null, mode].filter(Boolean).join(" · "), width - 2)}</text>
+        {usage.length ? <Limits parts={usage} /> : null}
       </box>
     );
   }
@@ -410,8 +420,27 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
       {slashOpen && commandsNote ? <text fg={t.subtle} wrapMode="none" paddingLeft={2}>{` ${truncate(commandsNote, width - 4)}`}</text> : null}
       <box height={1} flexDirection="row" justifyContent="space-between" paddingLeft={1} paddingRight={1}>
         <text fg={t.accent} attributes={TextAttributes.BOLD} wrapMode="none">{left}</text>
-        <text fg={t.subtle} wrapMode="none">{right}</text>
+        <box flexDirection="row" flexShrink={0}>
+          {showUsage ? <Limits parts={usage} /> : null}
+          <text fg={t.subtle} wrapMode="none">{right}</text>
+        </box>
       </box>
+    </box>
+  );
+}
+
+/** How much of the agent's subscription is used. A click shows every limit. */
+function Limits({ parts }: { parts: UsagePart[] }) {
+  const t = useTheme();
+  const { ui } = useApp();
+  return (
+    <box id="agent-usage" height={1} flexShrink={0} onMouseDown={(e) => {
+      e.stopPropagation();
+      ui.actions.openModal({ kind: "usage" });
+    }}>
+      <text wrapMode="none" selectable={false}>
+        {parts.map((p, i) => <span key={i} fg={p.level === "ok" ? t.muted : usageColor(p.level, t)}>{`${p.text}  `}</span>)}
+      </text>
     </box>
   );
 }

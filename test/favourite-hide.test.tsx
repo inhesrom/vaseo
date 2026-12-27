@@ -161,6 +161,94 @@ describe("hidden workspaces", () => {
   });
 });
 
+describe("unhide and read marks", () => {
+  async function mounted() {
+    const store = createSessionStore();
+    store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
+    store.actions.setActiveHost("h");
+    store.actions.setProjects("h", [{ projectId: "p", projectDisplayName: "proj" } as never]);
+    store.actions.setWorkspaces("h", [ws("w1", { activityAt: "2026-03-01T00:00:00Z", status: "attention" }), ws("w2")]);
+    const ui = createUiStore();
+    const marks: [string, boolean][] = [];
+    const runtimes = { get: () => ({ setRead: async (id: string, read: boolean) => {
+      if (id === "w2") throw new Error("Workspace has no read agent to mark unread: w2");
+      marks.push([id, read]);
+      store.actions.upsertWorkspace("h", { ...store.getState().hosts.h!.workspaces[id]!, status: read ? "done" : "attention" });
+    } }) } as never;
+    const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
+    installDispatcher({ ui, store, runtimes, settings, quit: () => {} });
+    const t = await testRender(<AppContext.Provider value={{ ui, store, runtimes, settings }}><App /></AppContext.Provider>, { width: 120, height: 28 });
+    const settle = async () => {
+      await Bun.sleep(15);
+      await t.renderOnce();
+    };
+    await settle();
+    const press = async (key: string) => {
+      t.mockInput.pressKey(key);
+      await settle();
+    };
+    return { t, ui, marks, press, frame: () => t.captureCharFrame() };
+  }
+
+  test("U lists hidden workspaces and u puts the one under the cursor back", async () => {
+    const { t, ui, press, frame } = await mounted();
+    try {
+      expect(frame()).not.toContain("U show hidden");
+      await press("x");
+      expect(ui.getState().hiddenWorkspaces).toEqual({ "h:w1": true });
+      expect(frame()).toContain("U show hidden");
+      await press("u"); // on w2, which is not hidden
+      expect(ui.getState().hiddenWorkspaces).toEqual({ "h:w1": true });
+      await press("U");
+      expect(frame()).toContain("U unlist hidden");
+      ui.actions.setCursor("h:ws:w1");
+      await press("j"); // leaves the row and comes back, as a user would
+      await press("k");
+      expect(frame()).toContain("u unhide");
+      await press("u");
+      expect(ui.getState().hiddenWorkspaces).toEqual({});
+      expect(frame()).toContain("x hide");
+    } finally {
+      t.renderer.destroy();
+    }
+  });
+
+  test("the menu's own keys work while it is open", async () => {
+    const { t, ui, press } = await mounted();
+    try {
+      ui.actions.hideWorkspace("h", "w1");
+      ui.actions.toggleHiddenWorkspaces();
+      ui.actions.setCursor("h:ws:w1");
+      await press("m");
+      expect(ui.getState().modal?.kind).toBe("sidebarMenu");
+      await press("u");
+      expect(ui.getState().modal).toBeNull();
+      expect(ui.getState().hiddenWorkspaces).toEqual({});
+    } finally {
+      t.renderer.destroy();
+    }
+  });
+
+  test("r marks a workspace read, R unread; a refusal is explained", async () => {
+    const { t, ui, marks, press, frame } = await mounted();
+    try {
+      expect(frame()).toContain("r mark read");
+      await press("r");
+      expect(marks).toEqual([["w1", true]]);
+      expect(frame()).toContain("R mark unread");
+      await press("r"); // already read: the daemon is not asked again
+      expect(marks).toHaveLength(1);
+      await press("R");
+      expect(marks.at(-1)).toEqual(["w1", false]);
+      ui.actions.setCursor("h:ws:w2");
+      await press("R");
+      expect(frame()).toContain("Nothing to mark");
+    } finally {
+      t.renderer.destroy();
+    }
+  });
+});
+
 describe("/btw", () => {
   function withAgent(extra: { openSideChat?: (id: string, q: string) => Promise<string>; send?: (id: string, t: string) => Promise<void> } = {}) {
     const store = createSessionStore();

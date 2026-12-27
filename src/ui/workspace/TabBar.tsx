@@ -1,7 +1,7 @@
 import { TextAttributes } from "@opentui/core";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { HostTerminal } from "../../stores/session";
-import { parseTab } from "./layout-model";
+import { canRename, parseTab } from "./layout-model";
 import { useTheme, type Theme } from "../../theme/theme";
 import { truncate } from "../text";
 import { TOUCH } from "../../util/touch";
@@ -84,6 +84,7 @@ export function TabBar(props: {
   pickerOpen: boolean;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  onRename: (id: string) => void;
   onNew: () => void;
 }) {
   const t = useTheme();
@@ -105,6 +106,7 @@ export function TabBar(props: {
             onMouseDown={(e) => {
               e.stopPropagation();
               if (e.button === 1) props.onClose(s.id);
+              else if (e.button === 2) canRename(s.id) && props.onRename(s.id);
               else props.onSelect(s.id);
             }}>
             <text wrapMode="none">

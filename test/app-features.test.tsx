@@ -14,6 +14,7 @@ import { findTheme, THEMES } from "../src/theme/themes";
 import { parseHostAddress } from "../src/ui/modals/HostsModals";
 import { usableProviders } from "../src/ui/modals/simple";
 import { AppRoot, createAppState } from "../src/app-root";
+import { usage } from "../scripts/demo-data";
 
 const key = (name: string, o: Partial<{ ctrl: boolean; shift: boolean; meta: boolean; sequence: string }> = {}) => ({ name, ctrl: false, meta: false, shift: false, sequence: name, ...o });
 
@@ -748,6 +749,31 @@ describe("Tab in the composer", () => {
       update();
       await settle();
       expect(t.captureCharFrame()).toContain("model haiku  ·  thinking default");
+    } finally {
+      done();
+    }
+  });
+
+  test.each([110, 70, 40])("the status line shows how much of the subscription is used at width %i, or leaves it out", async (width) => {
+    const h = harness();
+    h.store.actions.setUsage("h:a", usage().filter((r) => r.id === "claude"));
+    const { t, settle, done } = await mount(h, width);
+    try {
+      const frame = t.captureCharFrame();
+      if (width === 40) expect(frame).not.toContain("5h");
+      else {
+        expect(frame).toContain("5h 34%  wk 78%");
+        expect(frame).toContain("model m");
+        h.store.actions.setAgents("h", [{ id: "a", status: "idle", provider: "claude", model: "claude-opus-4-5", workspaceId: "w" } as never]);
+        await settle();
+        expect(t.captureCharFrame()).toContain("model claude-opus-4-5");
+        expect(t.captureCharFrame()).toContain("5h 34%  wk 78%");
+        const lines = t.captureCharFrame().split("\n");
+        const y = lines.findIndex((l) => l.includes("5h 34%"));
+        await t.mockMouse.click(lines[y]!.indexOf("5h 34%"), y);
+        await settle();
+        expect(h.ui.getState().modal).toEqual({ kind: "usage" });
+      }
     } finally {
       done();
     }

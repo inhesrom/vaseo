@@ -3,6 +3,8 @@ import { pickerVisible, selection, type Command, type CommandCtx } from "./comma
 import { nextKeys } from "./dispatch";
 import { isTextKeySpec, keyLabel } from "./keys";
 import { layoutOf, panelShown, viewKey } from "../stores/ui";
+import { isHtmlPath } from "../ui/explorer/html";
+import { isUnread } from "../ui/sidebar/model";
 import { focusedLeaf, parseTab } from "../ui/workspace/layout-model";
 
 export interface Hint {
@@ -41,15 +43,21 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
   if (u.focus === "panel") return { here: [hint("j/k", "move"), hint("[ ]", "files · changes · PR"), ...cmd("panel.toggle", "close panel"), hint("Esc", "back")], always };
   if (u.focus === "sidebar") {
     const onWorkspace = !!u.cursor?.includes(":ws:");
+    const [hostId, workspaceId] = u.cursor?.split(":ws:") ?? [];
+    const under = onWorkspace ? ctx.store.getState().hosts[hostId!]?.workspaces[workspaceId!] : undefined;
+    const isHidden = !!u.hiddenWorkspaces[`${hostId}:${workspaceId}`];
+    const anyHidden = Object.keys(u.hiddenWorkspaces).length > 0;
     const onStatus = !!u.cursor?.startsWith("~status:");
     return {
       here: [
         hint("j/k", "move"),
         hint("⏎", onWorkspace ? "open" : "fold"),
         ...cmd("agent.new", "new agent"),
+        ...(onWorkspace ? [isHidden ? hint("u", "unhide") : hint("x", "hide"), isUnread(under) ? hint("r", "mark read") : hint("R", "mark unread")] : []),
+        ...(anyHidden ? [hint("U", u.showHiddenWorkspaces ? "unlist hidden" : "show hidden")] : []),
         ...cmd("workspace.new", "new workspace"),
-        ...(onStatus ? [] : [hint("m", "menu for this row")]),
-        ...(onWorkspace ? [hint("f", "favourite"), hint("x", "hide")] : []),
+        ...(onStatus ? [] : [hint("m", "row menu")]),
+        ...(onWorkspace ? [hint("c", "rename"), hint("f", "favourite")] : []),
         ...(onStatus ? [] : [hint("a", onWorkspace ? "archive" : "remove project")]),
         hint("s", "group by"),
       ],
@@ -68,7 +76,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
     agent: [...cmd("composer.focus", "write"), hint("j/k", "move"), hint("e", "expand activity")],
     terminal: cmd("terminal.focus", "type here"),
     diff: [hint("j/k", "move"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
-    file: [hint("hjkl", "move"), hint("v", "select"), hint("yy", "copy the line")],
+    file: tab && isHtmlPath(tab.ref) ? [hint("r", "page or source"), hint("o", "open in browser"), hint("j/k", "move"), hint("v", "select")] : [hint("hjkl", "move"), hint("v", "select"), hint("yy", "copy the line")],
     pr: [hint("j/k", "move"), ...(pr ? [hint("o", "open in browser")] : []), hint("r", "refresh")],
   };
   return {

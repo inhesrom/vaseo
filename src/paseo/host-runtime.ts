@@ -13,6 +13,7 @@ import type { SyncFile } from "../sync";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
 import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
+import type { UsageReport } from "./usage";
 import { usualProtocol, type Plan } from "../ui/new-workspace/model";
 import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type StreamEnvelope } from "./timeline";
 
@@ -20,6 +21,8 @@ import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type
 export const OLDEST_DAEMON = "0.16";
 const TIMELINE_PAGE = 200;
 const POLL_MS = 250;
+/** The daemon answers from its own cache, so this does not ask the vendor each time. */
+const USAGE_MS = 60_000;
 
 type Unsub = () => void;
 
@@ -98,6 +101,7 @@ export class HostRuntime {
   private poll: ReturnType<typeof setInterval> | null = null;
   private lastSig = "";
   private cleanups: Unsub[] = [];
+  private usageTimer: ReturnType<typeof setInterval> | null = null;
   private timelines = new Map<string, OpenTimeline>();
   private homeDir: Promise<string> | null = null;
   /** Images shown lately, oldest first. */
@@ -130,6 +134,7 @@ export class HostRuntime {
       reconnect: { enabled: true, baseDelayMs: 500, maxDelayMs: 10_000 },
     });
     this.poll = setInterval(() => this.observeConnection(), POLL_MS);
+    this.usageTimer = setInterval(() => this.refreshUsage(), USAGE_MS);
     void this.connect();
   }
 
@@ -189,6 +194,7 @@ export class HostRuntime {
         // Owned agent/workspace subscriptions restore themselves; projects and timelines don't.
         await this.refreshProjects();
         for (const agentId of this.timelines.keys()) void this.refetchTimeline(agentId);
+        this.refreshUsage();
       }
     } catch (err) {
       log.error({ host: this.id, err: String(err) }, "wiring subscriptions failed");
@@ -217,7 +223,12 @@ export class HostRuntime {
         snapshot: (s) => a.setAgents(this.id, s.entries.map((e) => e.agent)),
         update: (m) => {
           if (m.type !== "agent_update") return;
-          if (m.payload.kind === "upsert") a.upsertAgent(this.id, m.payload.agent);
+          if (m.payload.kind === "upsert") {
+            const { id, status } = m.payload.agent;
+            const was = this.store.getState().hosts[this.id]?.agents[id]?.status;
+            a.upsertAgent(this.id, m.payload.agent);
+            if (was === "running" && status !== "running" && this.timelines.has(id)) void this.loadUsage(id);
+          }
           else a.removeAgent(this.id, m.payload.agentId);
         },
       }),
@@ -252,6 +263,20 @@ export class HostRuntime {
       this.cleanups.push(() => void terminals.release().catch(() => {}));
     }
 
+    // Daemons without this are asked every USAGE_MS instead.
+    if (api.daemon.getLastServerInfoMessage()?.features?.usageReportUpdates) {
+      const usage = api.observeEvents(["status.usage_report_changed"]);
+      this.cleanups.push(
+        usage.subscribe({
+          snapshot: () => {},
+          update: (m) => {
+            if (m.type === "status" && m.payload.status === "usage_report_changed") a.updateUsageReport(this.id, (m.payload as unknown as { report: UsageReport }).report);
+          },
+        }),
+      );
+      this.cleanups.push(() => void usage.release());
+    }
+
     await this.refreshProjects();
     const events = api.observeEvents(["project.update"]);
     this.cleanups.push(
@@ -284,6 +309,7 @@ export class HostRuntime {
       });
       entry.unsubscribe = sub;
       void this.refetchTimeline(agentId);
+      void this.loadUsage(agentId);
     }
     let released = false;
     return () => {
@@ -311,6 +337,36 @@ export class HostRuntime {
     } finally {
       entry.refetching = false;
     }
+  }
+
+  // ── Usage ──
+
+  /** What is used up of every account on this host. `fresh` asks the vendors again. */
+  async usageReports(fresh = false): Promise<UsageReport[]> {
+    const { reports } = await this.api.daemon.listUsageReports({ forceRefresh: fresh });
+    return reports;
+  }
+
+  /** The same for the account one agent runs on, into the store. What was known stays when it fails. */
+  private async loadUsage(agentId: string) {
+    const { daemon } = this.api;
+    try {
+      let reports: UsageReport[];
+      if (daemon.getLastServerInfoMessage()?.features?.usageSources) reports = (await daemon.listUsageReports({ agentId })).reports;
+      else {
+        // Older daemons only know usage by provider.
+        const provider = this.store.getState().hosts[this.id]?.agents[agentId]?.provider;
+        reports = (await this.usageReports()).filter((r) => r.id === provider);
+      }
+      this.store.actions.setUsage(timelineKey(this.id, agentId), reports);
+    } catch (err) {
+      log.debug({ host: this.id, agentId, err: String(err) }, "no usage");
+    }
+  }
+
+  private refreshUsage() {
+    if (this.lastStatus !== "connected") return;
+    for (const agentId of this.timelines.keys()) void this.loadUsage(agentId);
   }
 
   // ── Agent actions ────────────────────────────────────────────────────────
@@ -448,9 +504,32 @@ export class HostRuntime {
     return this.api.workspaces.ref(workspaceId).setTitle(title);
   }
 
+  /** Names an agent; the title Paseo made up from its first message is replaced. */
+  async renameAgent(agentId: string, name: string) {
+    await this.api.daemon.updateAgent(agentId, { name });
+    const agent = this.store.getState().hosts[this.id]?.agents[agentId];
+    if (agent) this.store.actions.upsertAgent(this.id, { ...agent, title: name });
+  }
+
+  /** Names a terminal for good: programs in it can no longer change its title. */
+  async renameTerminal(terminalId: string, title: string) {
+    const res = await this.api.daemon.renameTerminal({ terminalId, title });
+    if (!res.success) throw new Error(res.error ?? "The terminal was not renamed");
+    const terminal = this.store.getState().hosts[this.id]?.terminals[terminalId];
+    if (terminal) this.store.actions.addTerminal(this.id, { ...terminal, title });
+  }
+
   /** Pins a workspace (the star Paseo Desktop shows); the daemon also reorders them. */
   setPinned(workspaceId: string, pinned: boolean) {
     return this.api.workspaces.ref(workspaceId).setPinned(pinned);
+  }
+
+  /** Clears or sets the mark for finished or failed work that every Paseo client shows. */
+  async setRead(workspaceId: string, read: boolean): Promise<void> {
+    const { daemon } = this.api;
+    if (read) return daemon.clearWorkspaceAttention(workspaceId);
+    if (!daemon.getLastServerInfoMessage()?.features?.workspaceMarkUnread) throw new Error("Update Paseo on this host to mark workspaces unread");
+    return daemon.markWorkspaceUnread(workspaceId);
   }
 
   async removeProject(projectId: string) {
@@ -748,6 +827,13 @@ export class HostRuntime {
     return bytes;
   }
 
+  /** All of a file in a workspace, up to the size of the largest image. */
+  async fileBytes(workspaceId: string, path: string): Promise<Uint8Array> {
+    const cwd = this.workspaceCwd(workspaceId);
+    if (!cwd) throw new Error("This workspace has no directory");
+    return (await this.api.daemon.readFile(cwd, path, undefined, IMAGE_MAX_BYTES)).bytes;
+  }
+
   /** An image file in a workspace. */
   workspaceImage(workspaceId: string, path: string): Promise<Uint8Array> {
     return this.readImage(path, this.workspaceCwd(workspaceId));
@@ -877,6 +963,7 @@ export class HostRuntime {
   async dispose() {
     this.disposed = true;
     if (this.poll) clearInterval(this.poll);
+    if (this.usageTimer) clearInterval(this.usageTimer);
     for (const t of this.timelines.values()) t.unsubscribe?.();
     this.timelines.clear();
     for (const c of this.cleanups.splice(0)) c();

@@ -30,6 +30,7 @@ button{font:600 15px system-ui;color:var(--text);border:0;background:none;touch-
 #copy{border:0;border-top:3px solid var(--info,#89b4fa);background:var(--raised);color:var(--text);padding:16px;width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 48px);box-sizing:border-box}#copy[open]{display:flex;flex-direction:column;gap:12px}#copy::backdrop{background:#11111bcc}
 #copy-text{margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.5 ui-monospace,Menlo,monospace;-webkit-user-select:text;user-select:text}#copy div{display:flex;gap:8px}#copy button{flex:1;height:44px;background:var(--element);border-radius:6px}#copy-all{background:var(--accent)!important;color:var(--bg)}
 #viewer{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#11111bee}#viewer[open]{display:grid;place-items:center}#viewer img{max-width:100vw;max-height:100dvh;object-fit:contain}#viewer button{position:fixed;top:env(safe-area-inset-top);right:env(safe-area-inset-right);width:52px;height:52px;font-size:20px}
+#page{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#fff}#page iframe{border:0;width:100%;height:100%}#page button{position:fixed;top:env(safe-area-inset-top);right:env(safe-area-inset-right);width:52px;height:52px;font-size:20px;background:#11111bcc;color:#fff}
 </style>
 </head>
 <body>
@@ -45,6 +46,7 @@ button{font:600 15px system-ui;color:var(--text);border:0;background:none;touch-
   </div>
 </div>
 <dialog id="viewer" aria-label="Image"><img alt=""><button aria-label="Close">✕</button></dialog>
+<dialog id="page" aria-label="HTML page"><iframe sandbox title="HTML page"></iframe><button aria-label="Close">✕</button></dialog>
 <dialog id="sign-in" aria-labelledby="sign-in-title">
   <form>
     <h1 id="sign-in-title">Sign in to Paseo</h1>

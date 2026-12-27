@@ -3,7 +3,13 @@ import { HOST, demoState, seed, seedPanel } from "../../scripts/demo-data";
 import { emptyTimeline, hydrateTimeline } from "../paseo/timeline";
 import type { AppContextValue } from "../stores/context";
 import { timelineKey } from "../stores/session";
+import { isHtmlPath } from "../ui/explorer/html";
 import { TOUCH } from "../util/touch";
+
+/** Also says whether its script ran and its picture was fetched; neither may happen. */
+const DEMO_PAGE = `<!doctype html><html><head><title>Coverage</title><style>body{font:16px system-ui;margin:40px}h1{color:rgb(200,30,90)}</style></head><body>
+<h1>Coverage report</h1><p>Checkout is at <b>94%</b>.</p><table border="1"><tr><th>File</th><th>Lines</th></tr><tr><td>luhn.ts</td><td>100%</td></tr></table>
+<img src="https://example.com/pixel.png" alt=""><script>document.body.dataset.ran = "yes"; parent.document.title = "taken"</script></body></html>`;
 
 export function demo(): AppContextValue {
   const state = demoState({ theme: "catppuccin-mocha", transparent: false });
@@ -18,7 +24,7 @@ export function demo(): AppContextValue {
       const next = hydrateTimeline(emptyTimeline(), { epoch: "E", endCursor: { epoch: "E", seq }, entries: [item(entry)] } as never);
       return { ...t, entries: [...t.entries, ...next.entries] };
     });
-  const base = (state.runtimes as unknown as { get: () => object }).get();
+  const base = (state.runtimes as unknown as { get: () => { readFile: (workspaceId: string, path: string) => Promise<unknown> } }).get();
   const runtime = {
     ...base,
     mentionFiles: async () => ["src/checkout/card-field.tsx", "src/checkout/luhn.ts", "src/checkout/brands.ts", "src/index.tsx", "docs/checkout.md", "package.json"],
@@ -32,6 +38,9 @@ export function demo(): AppContextValue {
       const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!)));
       return new Uint8Array(await blob.arrayBuffer());
     },
+    readFile: async (workspaceId: string, path: string) =>
+      isHtmlPath(path) ? { kind: "text", text: DEMO_PAGE, size: DEMO_PAGE.length, truncated: false } : base.readFile(workspaceId, path),
+    fileBytes: async () => new TextEncoder().encode(DEMO_PAGE),
     agentCommands: async () => [
       { name: "compact", description: "Summarise the conversation to free up context", argumentHint: "[what to keep]", kind: "command" },
       { name: "review", description: "Review the changes on this branch", argumentHint: "", kind: "skill" },
