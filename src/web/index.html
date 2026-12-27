@@ -12,7 +12,7 @@
 :root{--panel:#181825;--bg:#1e1e2e;--text:#cdd6f4;--element:#313244;--accent:#cba6f7;--success:#a6e3a1;--muted:#a6adc8;--subtle:#6c7086;--error:#f38ba8;--warning:#f9e2af;--raised:#262637;color-scheme:dark}
 html,body{margin:0;height:100%;background:var(--panel);overflow:hidden;overscroll-behavior:none;color:var(--text);font:16px system-ui;-webkit-text-size-adjust:100%}[hidden]{display:none!important}
 #root{position:fixed;inset:0 0 auto 0;height:100dvh;display:flex;flex-direction:column;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-#term{flex:1;min-height:0;background:var(--bg)}#chrome{display:none}
+#term{position:relative;overflow:hidden;flex:1;min-height:0;background:var(--bg)}#pictures{position:absolute;inset:0;pointer-events:none}#pictures img{position:absolute;background:var(--bg)}#chrome{display:none}
 .touch #root{overflow:hidden}.touch #term{margin-right:-15px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .touch #chrome{display:flex;flex-direction:column;background:var(--panel);flex:none;padding-bottom:env(safe-area-inset-bottom)}.keyboard #chrome{padding-bottom:0}
 button{font:600 15px system-ui;color:var(--text);border:0;background:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}

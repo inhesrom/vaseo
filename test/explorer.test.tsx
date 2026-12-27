@@ -284,7 +284,7 @@ describe("explorer panel", () => {
       get: () => ({
         listDir: async (_w: string, p: string) => { calls.listDir.push(p); },
         loadChanges: async (_w: string, o?: { pr?: boolean; mode?: string }) => { calls.loads.push(o ?? {}); },
-        readFile: async (_w: string, p: string) => { calls.read.push(p); return p.endsWith(".png") ? { kind: "binary" as const, size: 9 } : { kind: "text" as const, text: "const a = 1;\n\tindented\n", size: 22, truncated: false }; },
+        readFile: async (_w: string, p: string) => { calls.read.push(p); return p.endsWith(".woff2") ? { kind: "binary" as const, size: 9 } : { kind: "text" as const, text: "const a = 1;\n\tindented\n", size: 22, truncated: false }; },
       }),
     } as never;
     const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
@@ -509,7 +509,7 @@ describe("explorer panel", () => {
       expect(frame).toContain("1 │");
       expect(frame).toContain("const a = 1;");
       expect(frame).toContain("2 lines");
-      h.ui.actions.setFilePath("logo.png");
+      h.ui.actions.setFilePath("fonts/mono.woff2");
       for (let i = 0; i < 3; i++) { await Bun.sleep(20); await t.renderOnce(); }
       expect(t.captureCharFrame()).toContain("Binary file");
       t.mockInput.pressEscape();

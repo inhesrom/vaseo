@@ -4,6 +4,7 @@
  */
 import { createPaseoApi, type PaseoAgent, type PaseoAgentCommandsResult, type PaseoAgentCreateOptions, type PaseoApi } from "@getpaseo/client";
 import { DaemonClient, type TerminalStreamEvent } from "@getpaseo/client/internal/daemon-client";
+import { parseLocalImagePath } from "@getpaseo/protocol/path-utils";
 import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
 import type { HostConfig } from "../config/hosts";
@@ -67,6 +68,8 @@ interface OpenTimeline {
 const MENTION_MAX_DIRS = 150;
 const MENTION_MAX_FILES = 5000;
 const MENTION_CACHE_MS = 60_000;
+const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+const IMAGE_CACHE = 24;
 const COMMAND_CACHE_MS = 60_000;
 const MENTION_SKIP = new Set([
   ".git", "node_modules", "dist", "build", "out", "target", "vendor", ".venv", "venv",
@@ -87,6 +90,8 @@ export class HostRuntime {
   private lastSig = "";
   private cleanups: Unsub[] = [];
   private timelines = new Map<string, OpenTimeline>();
+  /** Images shown lately, oldest first. */
+  private imageCache = new Map<string, Promise<Uint8Array>>();
   /** Agents' own commands and skills, kept for COMMAND_CACHE_MS. */
   private commandCache = new Map<string, { at: number; list: Promise<AgentCommand[]> }>();
   /** Workspace file lists for "@" completion, kept for MENTION_CACHE_MS. */
@@ -667,6 +672,41 @@ export class HostRuntime {
     } catch (err) {
       return { kind: "error", message: errorText(err) };
     }
+  }
+
+  /**
+   * The bytes of an image in a conversation: a file on the daemon's machine (a path, or a file: address),
+   * or a data: address. Relative paths start at `cwd`.
+   */
+  imageBytes(source: string, cwd: string | null | undefined): Promise<Uint8Array> {
+    const key = `${cwd ?? ""}\n${source}`;
+    const cached = this.imageCache.get(key);
+    const bytes = cached ?? this.readImage(source, cwd);
+    this.imageCache.delete(key);
+    this.imageCache.set(key, bytes);
+    if (this.imageCache.size > IMAGE_CACHE) this.imageCache.delete(this.imageCache.keys().next().value!);
+    if (!cached) bytes.catch(() => this.imageCache.delete(key));
+    return bytes;
+  }
+
+  /** An image file in a workspace. */
+  workspaceImage(workspaceId: string, path: string): Promise<Uint8Array> {
+    return this.readImage(path, this.workspaceCwd(workspaceId));
+  }
+
+  private async readImage(source: string, cwd: string | null | undefined): Promise<Uint8Array> {
+    if (/^data:/i.test(source)) {
+      const data = /^data:image\/[^,]*;base64,(.*)$/is.exec(source)?.[1];
+      if (!data) throw new Error("this image is not readable");
+      return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    }
+    const at = parseLocalImagePath(source);
+    if (!at || at.kind === "unc") throw new Error("this image is not a file on the host");
+    const cut = at.path.lastIndexOf("/") + 1;
+    // The daemon reads inside a folder it is given; for a full path that is the image's own.
+    const [folder, path] = at.kind === "relative" ? [cwd, at.path] : [at.path.slice(0, cut), at.path.slice(cut)];
+    if (!folder) throw new Error("this image has no folder to start from");
+    return (await this.api.daemon.readFile(folder, path, undefined, IMAGE_MAX_BYTES)).bytes;
   }
 
   /** Creates a pull request for the workspace's branch; the daemon derives title and body. */

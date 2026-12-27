@@ -2,7 +2,7 @@ import type { ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { commandContext, viewShouldIgnore } from "../../keyboard/dispatch";
 import { TOUCH } from "../../util/touch";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useSession, useSettings } from "../../stores/context";
 import { Skeleton, WorkingLine } from "../motion/Motion";
 import { timelineKey } from "../../stores/session";
@@ -102,6 +102,9 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     if (k.name === "r") return setShowThoughts((v) => !v);
   });
 
+  const cwd = agent?.cwd;
+  const loadImage = useCallback((source: string) => runtimes.get(hostId)!.imageBytes(source, cwd), [runtimes, hostId, cwd]);
+
   // Blocks as last drawn, for moving between messages and searching.
   const drawn = useRef<Block[]>([]);
   const found = useRef(-1);
@@ -174,6 +177,7 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
         syntaxStyle={syntaxStyle}
         cwd={agent?.cwd ?? null}
         streaming={streaming}
+        loadImage={loadImage}
         onToggle={() => setOverrides((o) => ({ ...o, [entry.key]: !expanded }))}
       />
     );

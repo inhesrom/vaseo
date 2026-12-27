@@ -55,3 +55,9 @@ export const pageDaemon = () => ({
   url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
   label: location.hostname.split(".")[0] || "this host",
 });
+/** Opens an image in a tab of its own. */
+export const showImage = (bytes: Uint8Array, type: string): boolean => {
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: `image/${type}` }));
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return openTab(url);
+};
