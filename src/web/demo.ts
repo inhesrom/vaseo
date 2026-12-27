@@ -65,5 +65,7 @@ export function demo(): AppContextValue {
     },
   };
   Object.assign(state.runtimes, { get: () => runtime });
+  // `?demo=image`: with a picture in the conversation.
+  if (new URLSearchParams(location.search).get("demo") === "image") say("a-checkout", { type: "assistant_message", text: "Here is the PNG you asked for:\n\n![Four stripes](/tmp/stripes.png)\n\nClick or tap it to see it larger." });
   return state;
 }

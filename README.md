@@ -56,7 +56,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |
 
-- Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click one to see it at full size. Remote images stay links, so an answer cannot make vaseo contact a server.
+- Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
 - Closing a tab only hides it on this device; the agent or terminal keeps running. `Space a x` stops an agent's turn.
 - Change any key under Settings, Keyboard. It warns when a key is already taken.
 - Archiving a worktree never uses force, and asks again when there is uncommitted work.

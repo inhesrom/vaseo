@@ -7,5 +7,5 @@ export function imageType(bytes: Uint8Array): "png" | "jpeg" | "gif" | "webp" {
   return bytes[0] === 0x52 ? "webp" : "png";
 }
 
-/** Shows an image at full size, in the system's viewer or a browser tab. */
+/** Shows an image at full size, in the system's viewer or over the page. */
 export const openImage = (bytes: Uint8Array) => showImage(bytes, imageType(bytes));
