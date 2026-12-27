@@ -3,6 +3,7 @@ import { useUi } from "../stores/context";
 import { useTheme } from "../theme/theme";
 import { BAR } from "./soft";
 import { truncate } from "./text";
+import { coversText } from "./VisualLayer";
 
 /** Stacked toasts, bottom-right above the status bar. */
 export function Toaster() {
@@ -12,7 +13,7 @@ export function Toaster() {
   if (!toasts.length) return null;
   const w = Math.min(48, width - 4);
   return (
-    <box position="absolute" right={2} top={Math.max(0, height - 2 - toasts.length * 4)} width={w} zIndex={200} flexDirection="column">
+    <box ref={coversText} position="absolute" right={2} top={Math.max(0, height - 2 - toasts.length * 4)} width={w} zIndex={200} flexDirection="column">
       {toasts.map((toast) => {
         const color = toast.kind === "error" ? t.error : toast.kind === "success" ? t.success : t.accent;
         const glyph = toast.kind === "error" ? "✗" : toast.kind === "success" ? "✓" : "●";

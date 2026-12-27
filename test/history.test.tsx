@@ -10,7 +10,7 @@ import { createSessionStore } from "../src/stores/session";
 import { createSettingsStore } from "../src/stores/settings";
 import { createUiStore } from "../src/stores/ui";
 import { Composer } from "../src/ui/agent/Composer";
-import { browseHistory, HISTORY_MAX, pushHistory, shouldBrowse } from "../src/ui/agent/history";
+import { browseHistory, HISTORY_MAX, promptsOf, pushHistory, recordPrompt, shouldBrowse, type Histories } from "../src/ui/agent/history";
 
 describe("prompt history model", () => {
   test("newest first; blanks and an immediate repeat are skipped; capped", () => {
@@ -59,13 +59,39 @@ describe("prompt history model", () => {
     const file = join(mkdtempSync(join(tmpdir(), "vaseo-")), "state.json");
     const ui = createUiStore();
     const stop = persistUiState(ui, file, 5);
-    ui.actions.recordPrompt("fix the bug");
-    ui.actions.recordPrompt("add tests");
+    ui.actions.recordPrompt("h:a", "fix the bug");
+    ui.actions.recordPrompt("h:b", "elsewhere");
+    ui.actions.recordPrompt("h:a", "add tests");
     await Bun.sleep(30);
     stop();
-    expect(loadUiState(file).history).toEqual(["add tests", "fix the bug"]);
-    await Bun.write(file, JSON.stringify({ history: ["ok", 3, "", null] }));
-    expect(loadUiState(file).history).toEqual(["ok"]);
+    expect(loadUiState(file).history).toEqual({ "h:a": ["add tests", "fix the bug"], "h:b": ["elsewhere"] });
+    await Bun.write(file, JSON.stringify({ history: { "h:a": ["ok", 3, "", null], bad: 1 } }));
+    expect(loadUiState(file).history).toEqual({ "h:a": ["ok"] });
+    // The list older versions kept for all agents together cannot be told apart.
+    await Bun.write(file, JSON.stringify({ history: ["whose?"] }));
+    expect(loadUiState(file).history).toBeUndefined();
+  });
+});
+
+describe("each agent's own prompts", () => {
+  test("a prompt is recorded for its agent only, and the oldest agents are dropped", () => {
+    let all: Histories = {};
+    for (let i = 0; i < 120; i++) all = recordPrompt(all, `h:${i}`, `p${i}`);
+    all = recordPrompt(all, "h:50", "again");
+    expect(Object.keys(all)).toHaveLength(100);
+    expect(all["h:0"]).toBeUndefined();
+    expect(all["h:50"]).toEqual(["again", "p50"]);
+    expect(Object.keys(all).at(-1)).toBe("h:50");
+    expect(recordPrompt(all, "h:50", "again")).toBe(all);
+  });
+
+  test("your messages already in the conversation follow what was sent from here", () => {
+    const said = (type: string, text: string) => ({ key: text, item: { type, text } }) as never;
+    const entries = [said("user_message", "one"), said("assistant_message", "no"), said("user_message", " two "), said("user_message", "three")];
+    expect(promptsOf(["three"], entries)).toEqual(["three", "two", "one"]);
+    expect(promptsOf(undefined, entries)).toEqual(["three", "two", "one"]);
+    expect(promptsOf(["a", "b", "a"], [])).toEqual(["a", "b", "a"]);
+    expect(promptsOf()).toEqual([]);
   });
 });
 
@@ -74,7 +100,7 @@ async function composer(history: string[], send: (text: string) => void = () => 
   store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
   store.actions.setActiveHost("h");
   store.actions.setAgents("h", [{ id: "a", status: "idle", cwd: "/r", workspaceId: "w", updatedAt: new Date().toISOString(), provider: "claude", model: "m", title: "A" } as never]);
-  const ui = createUiStore({ history });
+  const ui = createUiStore({ history: { "h:other": ["from another workspace"], ...(history.length ? { "h:a": history } : {}) } });
   ui.actions.setFocus("composer");
   const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
   const runtimes = { get: () => ({ send: async (_id: string, text: string) => send(text) }) } as never;
@@ -138,12 +164,15 @@ describe("composer prompt history", () => {
     try {
       const sent: string[] = [];
       const { t, ui, tick } = await composer([], (x) => sent.push(x));
+      t.mockInput.pressArrow("up"); // nothing was sent to this agent yet
+      await tick();
+      expect(ui.getState().drafts["h:a"]).toBeUndefined();
       for (const ch of "hello there") t.mockInput.pressKey(ch);
       await tick();
       t.mockInput.pressEnter();
       await tick();
       expect(sent).toEqual(["hello there"]);
-      expect(ui.getState().history).toEqual(["hello there"]);
+      expect(ui.getState().history).toEqual({ "h:other": ["from another workspace"], "h:a": ["hello there"] });
       t.mockInput.pressArrow("up");
       await tick();
       expect(ui.getState().drafts["h:a"]).toBe("hello there");

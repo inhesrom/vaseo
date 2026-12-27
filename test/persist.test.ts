@@ -27,9 +27,9 @@ describe("ui persistence", () => {
   test("corrupt or partial files load as empty/filtered", () => {
     const dir = mkdtempSync(join(tmpdir(), "vaseo-"));
     writeFileSync(join(dir, "bad.json"), "{nope");
-    expect(loadUiState(join(dir, "bad.json"))).toEqual({});
+    expect(loadUiState(join(dir, "bad.json"))).toEqual({ panelOpen: true });
     writeFileSync(join(dir, "partial.json"), JSON.stringify({ tabs: { ok: { tabs: [], active: null, mru: [] }, bad: { tabs: 3 } } }));
     expect(Object.keys(loadUiState(join(dir, "partial.json")).tabs!)).toEqual(["ok"]);
-    expect(loadUiState(join(dir, "missing.json"))).toEqual({});
+    expect(loadUiState(join(dir, "missing.json"))).toEqual({ panelOpen: true });
   });
 });

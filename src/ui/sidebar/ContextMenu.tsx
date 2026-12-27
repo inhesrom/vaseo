@@ -1,6 +1,7 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useRef, useState } from "react";
+import { dialogCount, stepBy } from "../../keyboard/motions";
 import { useApp, useSession, useUi } from "../../stores/context";
 import type { SidebarMenuTarget } from "../../stores/ui";
 import { TOUCH } from "../../util/touch";
@@ -117,11 +118,13 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
       const enabled = list.map((i, idx) => (i.disabled ? -1 : idx)).filter((i) => i >= 0);
       if (!enabled.length) return;
       const from = Math.max(0, enabled.indexOf(c));
-      setCursor(enabled[(from + d + enabled.length) % enabled.length]!);
+      setCursor(enabled[stepBy(from, d, enabled.length)]!);
     };
+    const n = dialogCount(k);
+    if (n === null) return;
     if (k.name === "escape" || k.name === "q" || k.name === "m") return ui.actions.closeModal();
-    if (k.name === "down" || k.name === "j" || k.name === "tab") return step(1);
-    if (k.name === "up" || k.name === "k") return step(-1);
+    if (k.name === "down" || k.name === "j" || k.name === "tab") return step(n);
+    if (k.name === "up" || k.name === "k") return step(-n);
     if (k.name === "return" || k.name === "enter") return run(list[c]);
   });
 

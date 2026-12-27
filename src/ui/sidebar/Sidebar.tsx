@@ -1,5 +1,5 @@
 import { useKeyboard } from "@opentui/react";
-import { count } from "../../keyboard/motions";
+import { listMove } from "../../keyboard/motions";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
 import { TextAttributes, type MouseEvent } from "@opentui/core";
@@ -97,7 +97,8 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       const at = placed.find((p) => p.row.key === cursor);
       return row && at && openMenu(row, 3, 3 + at.top - nextScroll + (at.gapBefore ? 1 : 0) + at.height);
     };
-    const move = (d: number) => ui.actions.setCursor(moveCursor(rows, ui.getState().cursor ?? cursor, d));
+    const to = rows.length ? listMove(k, Math.max(0, rows.findIndex((r) => r.key === cursor)), rows.length - 1, Math.max(2, Math.floor(listHeight / 2))) : null;
+    if (to !== null) return ui.actions.setCursor(rows[to]!.key);
     switch (k.name) {
       case "a":
         if (!k.shift && !k.ctrl && !k.meta && !k.option && !k.super) {
@@ -106,22 +107,6 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
           if (row?.kind === "project") row.projects.length > 1 ? menuAtCursor() : confirmRemoveProject({ ui, store }, row.projects[0]!.hostId, row.projects[0]!.projectId);
         }
         return;
-      case "j":
-      case "down":
-        return move(count());
-      case "k":
-      case "up":
-        return move(-count());
-      case "pagedown":
-        return move(Math.max(1, Math.floor(listHeight / 2)));
-      case "pageup":
-        return move(-Math.max(1, Math.floor(listHeight / 2)));
-      case "g":
-        return ui.actions.setCursor(k.shift ? rows.at(-1)?.key ?? null : rows[0]?.key ?? null);
-      case "home":
-        return ui.actions.setCursor(rows[0]?.key ?? null);
-      case "end":
-        return ui.actions.setCursor(rows.at(-1)?.key ?? null);
       case "f":
         return row && withRow(row, setFavourite);
       case "x":

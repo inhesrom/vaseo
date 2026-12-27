@@ -3,16 +3,20 @@ import { dirname, join } from "node:path";
 import { CONFIG_DIR } from "../config/paths";
 import { log } from "../log";
 import { focusedLeaf, sanitizeLayout } from "../ui/workspace/layout-model";
+import { TOUCH } from "../util/touch";
 import { HISTORY_MAX } from "../ui/agent/history";
 import type { PersistedUi, UiStore } from "./ui";
 
 export const STATE_FILE = join(CONFIG_DIR, "state.json");
 
+/** The files panel starts open where it sits beside the conversation; on a touch screen it would cover it. */
+const FIRST_RUN: Partial<PersistedUi> = { panelOpen: !TOUCH };
+
 export function loadUiState(file = STATE_FILE): Partial<PersistedUi> {
-  if (!existsSync(file)) return {};
+  if (!existsSync(file)) return { ...FIRST_RUN };
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<PersistedUi>;
-    const out: Partial<PersistedUi> = {};
+    const out: Partial<PersistedUi> = { ...FIRST_RUN };
     if (raw.collapsed && typeof raw.collapsed === "object") out.collapsed = raw.collapsed;
     if (raw.selectedWorkspace && typeof raw.selectedWorkspace === "object") out.selectedWorkspace = raw.selectedWorkspace;
     if (raw.tabs && typeof raw.tabs === "object") {
@@ -31,16 +35,22 @@ export function loadUiState(file = STATE_FILE): Partial<PersistedUi> {
     if (raw.closedTabs && typeof raw.closedTabs === "object") {
       out.closedTabs = Object.fromEntries(Object.entries(raw.closedTabs).filter(([, v]) => Array.isArray(v) && v.every((x) => typeof x === "string")));
     }
-    if (Array.isArray(raw.history)) out.history = raw.history.filter((h): h is string => typeof h === "string" && h.length > 0).slice(0, HISTORY_MAX);
+    // Up to 0.4 this was one list for all agents, which says nothing about where a prompt belongs.
+    if (raw.history && typeof raw.history === "object" && !Array.isArray(raw.history)) {
+      out.history = Object.fromEntries(
+        Object.entries(raw.history).flatMap(([key, list]) => (Array.isArray(list) ? [[key, list.filter((h) => typeof h === "string" && h.length > 0).slice(0, HISTORY_MAX)]] : [])),
+      );
+    }
     if (raw.hiddenWorkspaces && typeof raw.hiddenWorkspaces === "object") {
       out.hiddenWorkspaces = Object.fromEntries(Object.entries(raw.hiddenWorkspaces).filter(([, v]) => v === true));
     }
     if (typeof raw.showHiddenWorkspaces === "boolean") out.showHiddenWorkspaces = raw.showHiddenWorkspaces;
     if (typeof raw.sidebarVisible === "boolean") out.sidebarVisible = raw.sidebarVisible;
+    if (typeof raw.panelOpen === "boolean" && !TOUCH) out.panelOpen = raw.panelOpen;
     return out;
   } catch (err) {
     log.warn({ err: String(err) }, "ignoring unreadable state.json");
-    return {};
+    return { ...FIRST_RUN };
   }
 }
 
@@ -56,6 +66,7 @@ export function persistUiState(ui: UiStore, file = STATE_FILE, delayMs = 400): (
       layouts: s.layouts,
       closedTabs: s.closedTabs,
       sidebarVisible: s.sidebarVisible,
+      panelOpen: s.panelOpen,
       history: s.history,
       hiddenWorkspaces: s.hiddenWorkspaces,
       showHiddenWorkspaces: s.showHiddenWorkspaces,

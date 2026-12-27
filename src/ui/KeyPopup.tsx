@@ -5,6 +5,7 @@ import { keyLabel } from "../keyboard/keys";
 import { useUi } from "../stores/context";
 import { useTheme } from "../theme/theme";
 import { padEnd, truncate } from "./text";
+import { coversText } from "./VisualLayer";
 
 /** After Space (or Ctrl+W): what each next key does. */
 export function KeyPopup() {
@@ -19,7 +20,7 @@ export function KeyPopup() {
   const rows = Math.min(Math.max(1, height - 6), Math.ceil(keys.length / cols));
   const cell = Math.floor((width - 4) / cols);
   return (
-    <box id="key-popup" position="absolute" left={0} bottom={1} width={width} height={rows + 4} zIndex={90} backgroundColor={t.raised} paddingTop={1} paddingLeft={2} paddingRight={2} flexDirection="column">
+    <box id="key-popup" ref={coversText} position="absolute" left={0} bottom={1} width={width} height={rows + 4} zIndex={90} backgroundColor={t.raised} paddingTop={1} paddingLeft={2} paddingRight={2} flexDirection="column">
       <text wrapMode="none">
         <span fg={t.accent} attributes={TextAttributes.BOLD}>{pending.map(keyLabel).join(" ")}</span>
         <span fg={t.subtle}>{"   waiting for a key · esc cancels"}</span>

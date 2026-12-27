@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { emptyChanges } from "../../paseo/changes";
 import { emptyFiles, parentDir } from "../../paseo/files";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { listMove } from "../../keyboard/motions";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { changesKey } from "../../stores/session";
 import { useTheme } from "../../theme/theme";
@@ -88,14 +89,9 @@ export function FilesTab({ hostId, workspaceId, width, height }: { hostId: strin
     const cur = indexOfPath(rows, cursorRef.current);
     const go = (i: number) => setCursorPath(rows[Math.max(0, Math.min(rows.length - 1, i))]?.key ?? null);
     const row = rows[cur];
+    const to = listMove(k, cur, rows.length - 1, view);
+    if (to !== null) return go(to);
     switch (k.name) {
-      case "j": case "down": return go(cur + 1);
-      case "k": case "up": return go(cur - 1);
-      case "pagedown": return go(cur + view - 1);
-      case "pageup": return go(cur - view + 1);
-      case "home": return go(0);
-      case "end": return go(rows.length - 1);
-      case "g": return go(k.shift ? rows.length - 1 : 0);
       case "return": case "space": case "enter": return activate(row);
       case "l": case "right":
         if (row?.kind === "directory" && !row.expanded) return expand(row, true);

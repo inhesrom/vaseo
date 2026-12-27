@@ -2,6 +2,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useMemo, useRef, useState } from "react";
 import type { KeyLike } from "../../keyboard/keys";
+import { dialogCount, stepBy } from "../../keyboard/motions";
 import { useTheme } from "../../theme/theme";
 import { padEnd, truncate } from "../text";
 import { TOUCH } from "../../util/touch";
@@ -45,6 +46,20 @@ export function filterItems(items: ListItem[], query: string): ListItem[] {
     .map((x) => x.it);
 }
 
+/** What has been typed to filter a list, with an empty line below. */
+export function FilterLine({ query, placeholder }: { query: string; placeholder: string }) {
+  const t = useTheme();
+  return (
+    <box height={2} flexShrink={0}>
+      <text wrapMode="none">
+        <span fg={t.accent}>{"› "}</span>
+        {query ? <span fg={t.text}>{query}</span> : <span fg={t.subtle}>{placeholder}</span>}
+        <span fg={t.accent}>{"▏"}</span>
+      </text>
+    </box>
+  );
+}
+
 /**
  * Filterable list that owns the keyboard while mounted (it lives inside a modal):
  * type to filter, ↑↓/^N^P to move, ⏎ to choose, Esc to close.
@@ -77,17 +92,18 @@ export function SelectList(props: {
   const move = (d: number) => {
     const { visible: v, cursor: c } = live.current;
     if (!v.length) return;
-    const next = (c + d + v.length) % v.length;
+    const next = stepBy(c, d, v.length);
     setCursor(next);
     props.onHighlight?.(v[next]!);
   };
 
   useKeyboard((k) => {
     const { visible: v, cursor: c } = live.current;
-    if (props.onKey?.(k, v[c])) return;
+    const n = filterable ? 1 : dialogCount(k);
+    if (n === null || props.onKey?.(k, v[c])) return;
     if (k.name === "escape") return props.onCancel();
-    if (k.name === "up" || (k.ctrl && k.name === "p")) return move(-1);
-    if (k.name === "down" || (k.ctrl && k.name === "n") || k.name === "tab") return move(1);
+    if (k.name === "up" || (k.ctrl && k.name === "p")) return move(-n);
+    if (k.name === "down" || (k.ctrl && k.name === "n") || k.name === "tab") return move(n);
     if (k.name === "pageup") return move(-5);
     if (k.name === "pagedown") return move(5);
     if (k.name === "return" || k.name === "enter") {
@@ -96,8 +112,9 @@ export function SelectList(props: {
       return;
     }
     if (!filterable) {
-      if (k.name === "j") return move(1);
-      if (k.name === "k") return move(-1);
+      if (k.name === "j") return move(n);
+      if (k.name === "k") return move(-n);
+      if (k.name === "g") return move(k.shift ? v.length : -v.length);
       return;
     }
     if (k.name === "backspace") {
@@ -122,16 +139,7 @@ export function SelectList(props: {
   return (
     <box flexDirection="column" flexGrow={1} onMouseScroll={(e) => move(e.scroll?.direction === "up" ? -1 : 1)}>
       {filterable ? (
-        <>
-          <box height={1} flexShrink={0}>
-            <text wrapMode="none">
-              <span fg={t.accent}>{"› "}</span>
-              {query ? <span fg={t.text}>{query}</span> : <span fg={t.subtle}>{props.placeholder ?? "Type to filter"}</span>}
-              <span fg={t.accent}>{"▏"}</span>
-            </text>
-          </box>
-          <box height={1} flexShrink={0} />
-        </>
+        <FilterLine query={query} placeholder={props.placeholder ?? "Type to filter"} />
       ) : null}
       {visible.length === 0 ? <text fg={t.subtle}>{"No matches"}</text> : null}
       {page.map((it) => {

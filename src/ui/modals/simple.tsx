@@ -1,7 +1,7 @@
 import { TextAttributes } from "@opentui/core";
 import { isDelegatedAgent, PARENT_AGENT_ID_LABEL, PARENT_SERVER_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { activeCommands, commandContext, runCommand } from "../../keyboard/dispatch";
 import { confirmDeleteAgent, LOCAL_KEYS, selection } from "../../keyboard/commands";
 import { keyLabel, matchKey } from "../../keyboard/keys";
@@ -10,12 +10,12 @@ import { tabsKey } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
 import { Skeleton } from "../motion/Motion";
 import { agentStatusGlyph } from "../status";
-import { padEnd } from "../text";
+import { padEnd, truncate } from "../text";
 import { relativeTime } from "../time";
 import { openTab } from "../workspace/tabs-model";
 import { useSelectedWorkspace } from "../workspace/use-workspace";
 import { Overlay, overlayInner } from "./Overlay";
-import { SelectList, type ListItem } from "./SelectList";
+import { FilterLine, fuzzyScore, SelectList, type ListItem } from "./SelectList";
 
 export function PaletteModal() {
   const { ui } = useApp();
@@ -42,50 +42,83 @@ export function PaletteModal() {
   );
 }
 
+interface KeyRow {
+  group: string;
+  keys: string;
+  title: string;
+}
+
+/** Shortcuts matching every word typed, best first. Titles and groups match loosely, keys only as written. */
+export function filterKeys(rows: KeyRow[], query: string): KeyRow[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const score = (r: KeyRow, word: string) => {
+    const title = fuzzyScore(word, r.title);
+    const tries = [title, r.keys.toLowerCase().includes(word) ? 20 : -1, fuzzyScore(word, r.group) === 0 ? 40 : -1].filter((n) => n >= 0);
+    return tries.length ? Math.min(...tries) : null;
+  };
+  return rows
+    .flatMap((r) => {
+      const scores = words.map((w) => score(r, w));
+      return scores.includes(null) ? [] : [{ r, total: scores.reduce<number>((n, x) => n + x!, 0) }];
+    })
+    .sort((a, b) => a.total - b.total)
+    .map((x) => x.r);
+}
+
 export function HelpModal() {
   const { ui } = useApp();
   const t = useTheme();
   const dims = useTerminalDimensions();
   const [scroll, setScroll] = useState(0);
-  const lines = useMemo(() => {
-    const out: { kind: "head" | "row"; keys?: string; title: string }[] = [];
-    const groups = new Map<string, { keys: string; title: string }[]>();
-    for (const c of activeCommands()) {
-      if (!c.keys.length) continue;
-      const g = groups.get(c.group) ?? [];
-      g.push({ keys: c.keys.map(keyLabel).join("  "), title: c.title });
-      groups.set(c.group, g);
-    }
-    for (const l of LOCAL_KEYS) {
-      const g = groups.get(l.group) ?? [];
-      g.push({ keys: l.keys, title: l.title });
-      groups.set(l.group, g);
-    }
-    for (const [group, rows] of groups) {
-      out.push({ kind: "head", title: group });
-      for (const r of rows) out.push({ kind: "row", ...r });
-    }
-    return out;
+  const [query, setQuery] = useState("");
+  const all = useMemo<KeyRow[]>(() => {
+    const rows = [...activeCommands().filter((c) => c.keys.length).map((c) => ({ group: c.group as string, keys: c.keys.map(keyLabel).join("  "), title: c.title })), ...LOCAL_KEYS];
+    const groups = [...new Set(rows.map((r) => r.group))];
+    return groups.flatMap((g) => rows.filter((r) => r.group === g));
   }, []);
+  const searching = query.trim() !== "";
+  // Everything is under its group; what you search for is one list, with the group at the end of the line.
+  const lines = useMemo<({ head: string } | KeyRow)[]>(
+    () => (searching ? filterKeys(all, query) : all.flatMap((r, i) => (r.group === all[i - 1]?.group ? [r] : [{ head: r.group }, r]))),
+    [all, query],
+  );
   const height = Math.min(32, dims.height - 2);
-  const view = height - 3;
+  const view = Math.max(1, height - 5);
+  const inner = overlayInner(66, dims.width);
+  const max = useRef(0);
+  max.current = Math.max(0, lines.length - view);
+  const move = (d: number) => setScroll((s) => Math.max(0, Math.min(max.current, s + d)));
+  const type = (change: (q: string) => string) => {
+    setQuery(change);
+    setScroll(0);
+  };
   useKeyboard((k) => {
-    if (k.name === "escape" || k.name === "q" || k.sequence === "?") return ui.actions.closeModal();
-    if (k.name === "j" || k.name === "down") setScroll((s) => Math.min(Math.max(0, lines.length - view), s + 1));
-    if (k.name === "k" || k.name === "up") setScroll((s) => Math.max(0, s - 1));
+    if (k.name === "escape") return ui.actions.closeModal();
+    if (k.name === "down" || (k.ctrl && k.name === "n")) return move(1);
+    if (k.name === "up" || (k.ctrl && k.name === "p")) return move(-1);
+    if (k.name === "pagedown" || (k.ctrl && k.name === "d")) return move(Math.floor(view / 2));
+    if (k.name === "pageup" || (k.ctrl && k.name === "u")) return move(-Math.floor(view / 2));
+    if (k.name === "backspace") return type((q) => q.slice(0, -1));
+    const ch = k.sequence;
+    if (ch && ch.length === 1 && ch >= " " && !k.ctrl && !k.meta) type((q) => q + ch);
   });
   return (
-    <Overlay title="Keyboard shortcuts" width={66} height={height} footer="esc close · keys can be remapped in config.json">
-      {lines.slice(scroll, scroll + view).map((l, i) =>
-        l.kind === "head" ? (
-          <text key={i} fg={t.accent} attributes={TextAttributes.BOLD}>{l.title}</text>
-        ) : (
-          <text key={i} wrapMode="none">
-            <span fg={t.text}>{`  ${padEnd(l.keys!, 18)}`}</span>
-            <span fg={t.muted}>{l.title}</span>
-          </text>
-        ),
-      )}
+    <Overlay title="Keyboard shortcuts" width={66} height={height} footer="type to filter · esc close · change keys in Settings">
+      <box flexDirection="column" flexGrow={1} onMouseScroll={(e) => move(e.scroll?.direction === "up" ? -1 : 1)}>
+        <FilterLine query={query} placeholder="What do you want to do, or which key?" />
+        {lines.length === 0 ? <text fg={t.subtle}>{"No matches"}</text> : null}
+        {lines.slice(scroll, scroll + view).map((l, i) =>
+          "head" in l ? (
+            <text key={i} fg={t.accent} attributes={TextAttributes.BOLD}>{l.head}</text>
+          ) : (
+            <text key={i} wrapMode="none">
+              <span fg={t.text}>{`  ${padEnd(l.keys, 18)}`}</span>
+              <span fg={t.muted}>{searching ? padEnd(truncate(` ${l.title}`, inner - 22 - l.group.length), inner - 21 - l.group.length) : ` ${l.title}`}</span>
+              {searching ? <span fg={t.subtle}>{l.group}</span> : null}
+            </text>
+          ),
+        )}
+      </box>
     </Overlay>
   );
 }

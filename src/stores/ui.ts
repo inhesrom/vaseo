@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import * as L from "../ui/workspace/layout-model";
 import * as T from "../ui/workspace/tabs-model";
-import { pushHistory } from "../ui/agent/history";
+import { recordPrompt, type Histories } from "../ui/agent/history";
 import type { ClipboardImage } from "../util/clipboard-image";
 
 /** Where a new agent should run: a workspace that may not be selected (or even loaded) yet. */
@@ -94,10 +94,12 @@ export interface UiState {
   search: { query: string; at: string | null } | null;
   /** Unsent composer text per agent, so switching tabs keeps drafts. */
   drafts: Record<string, string>;
-  /** Prompts sent from the composer, newest first; Up in an empty box walks them. */
-  history: readonly string[];
-  /** The Files / Changes / PR panel is showing. */
+  /** Prompts sent to each agent, keyed like `drafts`; Up in an empty box walks them. */
+  history: Histories;
+  /** The Files / Changes / PR panel is open. */
   panelOpen: boolean;
+  /** There is room for it; a narrow terminal leaves it out. */
+  panelFits: boolean;
   /** The side conversation ("/btw") shows on the left of the chat. */
   btwOpen: boolean;
   /** Side conversations, keyed by the main agent's `${hostId}:${agentId}`. */
@@ -111,6 +113,8 @@ export interface UiState {
   diffPath: string | null;
   /** File in the open tab. Derived from the tabs; change it with setFilePath. */
   filePath: string | null;
+  /** Line to go to in a file that was just opened, from 1. */
+  fileLine: { path: string; line: number } | null;
   /** Files tab: show dotfiles (Desktop's eye toggle). */
   showHidden: boolean;
   /** Expanded directories in the Files tab, `${hostId}:${workspaceId}:${path}`. */
@@ -125,6 +129,11 @@ export interface UiState {
 export interface VisualState {
   anchor: number;
   cursor: number;
+  /** In a file: the columns too, whether it selects characters or whole lines, and the column j and k keep to. */
+  anchorCol?: number;
+  col?: number;
+  chars?: boolean;
+  want?: number;
 }
 
 export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${workspaceId}`;
@@ -132,7 +141,7 @@ export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${wor
 /** The subset of UI state saved to state.json. */
 export type PersistedUi = Pick<
   UiState,
-  "collapsed" | "selectedWorkspace" | "tabs" | "layouts" | "closedTabs" | "sidebarVisible" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
+  "collapsed" | "selectedWorkspace" | "tabs" | "layouts" | "closedTabs" | "sidebarVisible" | "panelOpen" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
 >;
 
 /** A workspace's splits, with the focused one's current tabs. */
@@ -170,6 +179,8 @@ function commit(s: UiState, key: string, layout: L.Layout): Partial<UiState> {
   };
 }
 
+export const panelShown = (s: Pick<UiState, "panelOpen" | "panelFits">) => s.panelOpen && s.panelFits;
+
 let toastSeq = 0;
 
 export function createUiStore(initial: Partial<PersistedUi> = {}) {
@@ -190,8 +201,9 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     visual: null,
     search: null,
     drafts: {},
-    history: [],
+    history: {},
     panelOpen: false,
+    panelFits: true,
     btwOpen: false,
     btwSessions: {},
     btwDrafts: {},
@@ -199,6 +211,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     panelTab: "files",
     diffPath: null,
     filePath: null,
+    fileLine: null,
     showHidden: true,
     expanded: {},
     hiddenWorkspaces: {},
@@ -275,7 +288,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     cycleFocus: (panelSide: "left" | "right" = "right") =>
       set((s) => {
         if (s.focus === "composer") return { focus: "main" };
-        const rest: FocusArea[] = !s.panelOpen ? ["main"] : panelSide === "left" ? ["panel", "main"] : ["main", "panel"];
+        const rest: FocusArea[] = !panelShown(s) ? ["main"] : panelSide === "left" ? ["panel", "main"] : ["main", "panel"];
         const order: FocusArea[] = [
           ...(s.sidebarVisible ? (["sidebar"] as const) : []),
           ...(s.btwOpen ? (["btw"] as const) : []),
@@ -291,12 +304,19 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
           ? { panelOpen: false, focus: s.focus === "panel" ? "main" : s.focus }
           : { panelOpen: true, focus: "panel" },
       ),
+    setPanelFits: (panelFits: boolean) => set((s) => (s.panelFits === panelFits ? s : { panelFits })),
     /** Shows one tab (opening the panel if needed) and focuses it. */
     openPanel: (panelTab: PanelTab) => set({ panelOpen: true, panelTab, focus: "panel" }),
     setPanelTab: (panelTab: PanelTab) => set({ panelTab }),
     /** The main pane shows one thing at a time: a diff, a file, or the conversation. */
     setDiffPath: (path: string | null) => view("diff", path),
     setFilePath: (path: string | null) => view("file", path),
+    /** Opens a file, at a line when one is given. */
+    openFile: (path: string, line?: number) => {
+      set({ fileLine: line ? { path, line } : null });
+      view("file", path);
+    },
+    fileLineShown: () => set({ fileLine: null }),
     toggleHidden: () => set((s) => ({ showHidden: !s.showHidden })),
     toggleExpanded: (key: string, expanded?: boolean) =>
       set((s) => {
@@ -319,9 +339,9 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const { [agentKey]: _, ...rest } = s.drafts;
         return { drafts: text ? { ...rest, [agentKey]: text } : rest };
       }),
-    recordPrompt: (text: string) =>
+    recordPrompt: (agentKey: string, text: string) =>
       set((s) => {
-        const history = pushHistory(s.history, text);
+        const history = recordPrompt(s.history, agentKey, text);
         return history === s.history ? s : { history };
       }),
     toggleSidebar: () =>

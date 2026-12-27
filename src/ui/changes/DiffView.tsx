@@ -9,12 +9,14 @@ import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { changesKey } from "../../stores/session";
 import { useApp, useSession } from "../../stores/context";
 import { emptyChanges } from "../../paseo/changes";
+import { panelShown } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
 import { truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
 import { findLine } from "../workspace/find-line";
-import { useMotions } from "../../keyboard/motions";
+import { cursorLine, moveCursorTo } from "../../keyboard/cursor";
+import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 import { mixHex } from "../../theme/color";
 import { fileGlyph, hunkHeader, numberedLines, prBadge } from "./model";
 import { cleanCode, clipTokens, syntaxRole, tokenColor } from "./syntax";
@@ -44,10 +46,10 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   useKeyboard((k) => {
     if (viewShouldIgnore(k)) return;
     if (ui.getState().focus !== "main" || !mine()) return;
-    if (scrollRef.current && scrollKeys(k, scrollRef.current, height)) return;
+    if (scrollKeys(k, focusedMotions(ui.getState()), height)) return;
     if (k.name === "escape") {
       ui.actions.setDiffPath(null);
-      return ui.actions.setFocus(ui.getState().panelOpen ? "panel" : "main");
+      return ui.actions.setFocus(panelShown(ui.getState()) ? "panel" : "main");
     }
   });
 
@@ -67,19 +69,22 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   const maxNo = file ? Math.max(1, ...file.hunks.flatMap((h) => [h.oldStart + h.oldCount, h.newStart + h.newCount])) : 1;
   const gutterW = String(maxNo).length;
   const codeW = Math.max(4, inner - gutterW - 2);
-  useMotions({
+  const view: Motions = {
     box: () => scrollRef.current,
+    doc: path,
     gutter: gutterW + 2,
     file: step,
     hunk: (d) => {
-      const sb = scrollRef.current;
-      if (!sb || !starts.length) return;
-      const at = d > 0 ? starts.findIndex((x) => x > sb.scrollTop) : starts.findLastIndex((x) => x < sb.scrollTop);
+      const line = cursorLine(view);
+      if (line === null || !starts.length) return;
+      const at = d > 0 ? starts.findIndex((x) => x > line) : starts.findLastIndex((x) => x < line);
       const to = at < 0 ? (d > 0 ? starts.length - 1 : 0) : at + d - Math.sign(d);
-      sb.scrollTo(starts[Math.max(0, Math.min(starts.length - 1, to))]!);
+      const start = starts[Math.max(0, Math.min(starts.length - 1, to))]!;
+      moveCursorTo(view, start, start);
     },
-    find: (q, d) => findLine(texts, q, d, found, scrollRef.current),
-  });
+    find: (q, d) => findLine(texts, q, d, found, view),
+  };
+  useMotions(view);
   const highlight = !!file && file.hunks.reduce((n, h) => n + h.lines.length, 0) <= HIGHLIGHT_LINE_LIMIT;
   /** One code line as coloured spans (daemon tokens), or plain text when there are none. */
   const code = (line: { type: string; content: string; tokens?: { text: string; style: string | null }[] }, width: number) => {

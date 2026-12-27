@@ -8,6 +8,7 @@ import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { CHANGES_MODES, effectiveMode, emptyChanges, type ChangesMode } from "../../paseo/changes";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { listMove } from "../../keyboard/motions";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { changesKey } from "../../stores/session";
 import { useTheme } from "../../theme/theme";
@@ -71,14 +72,9 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
     const { files } = live.current;
     const last = Math.max(0, files.length - 1);
     const cursor = Math.min(cursorRef.current, last);
+    const to = listMove(k, cursor, last, view);
+    if (to !== null) return setCursor(to);
     switch (k.name) {
-      case "j": case "down": return setCursor(Math.min(last, cursor + 1));
-      case "k": case "up": return setCursor(Math.max(0, cursor - 1));
-      case "pagedown": return setCursor(Math.min(last, cursor + view - 1));
-      case "pageup": return setCursor(Math.max(0, cursor - view + 1));
-      case "home": return setCursor(0);
-      case "end": return setCursor(last);
-      case "g": return setCursor(k.shift ? last : 0);
       case "return": case "enter": case "l": case "right": return open();
       case "m": return cycleMode();
       case "r": return void rt?.loadChanges(workspaceId, { pr: true });

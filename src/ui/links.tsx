@@ -1,9 +1,12 @@
-/** Web links in text: a click opens the one under the pointer, a drag still selects. */
+/** Links in text, to the web or to a workspace file: a click opens the one under the pointer, a drag still selects. */
 import { TextBufferRenderable, type CliRenderer, type MouseEvent } from "@opentui/core";
 import { useRenderer, type BoxProps } from "@opentui/react";
 import { useRef } from "react";
 import { useApp } from "../stores/context";
+import { viewKey } from "../stores/ui";
+import { parseFileLink, pathInWorkspace } from "../util/file-link";
 import { openUrl } from "../util/open-url";
+import { cellsOf } from "./text";
 
 /** The http(s) addresses written out in a text, without the punctuation of the sentence around them. */
 export function findUrls(text: string): { url: string; start: number; end: number }[] {
@@ -20,9 +23,6 @@ export function findUrls(text: string): { url: string; start: number; end: numbe
     return /^https?:\/\/[^/]/i.test(url) ? [{ url, start: m.index, end: m.index + url.length }] : [];
   });
 }
-
-const WIDE = /[\p{Emoji_Presentation}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
-const cellsOf = (ch: string) => (/[\p{M}\u200d\ufe0f]/u.test(ch) ? 0 : ch === "\t" || WIDE.test(ch) ? 2 : 1);
 
 /** The address drawn at a column of a line; columns are cells, so wide characters count twice. */
 export function urlAtColumn(line: string, column: number): string | undefined {
@@ -47,16 +47,27 @@ function urlInText(text: TextBufferRenderable, x: number, y: number): string | u
   return urlAtColumn(text.plainText.split("\n")[source] ?? "", lineStartCols[row]! - lineStart + column);
 }
 
-/** The web address under the pointer: a link that was drawn there, or an address in plain text. */
+/** What a click under the pointer opens: a link that was drawn there, or a web address in plain text. */
 export function linkAt(renderer: Pick<CliRenderer, "getLinkAt">, e: Pick<MouseEvent, "target" | "x" | "y">): string | undefined {
   const drawn = renderer.getLinkAt(e.x, e.y);
-  if (drawn && /^https?:\/\//i.test(drawn)) return drawn;
+  if (drawn && (/^https?:\/\//i.test(drawn) || parseFileLink(drawn))) return drawn;
   return e.target instanceof TextBufferRenderable ? urlInText(e.target, e.x, e.y) : undefined;
 }
 
 /** A box whose links open with a click. */
-export function Links({ children, ...box }: BoxProps & { children?: React.ReactNode }) {
-  const { ui } = useApp();
+export function Links({ children, cwd, ...box }: BoxProps & { children?: React.ReactNode; /** Where relative file links start; without it file links do nothing. */ cwd?: string | null }) {
+  const { ui, store } = useApp();
+  const openFile = (target: string) => {
+    const file = parseFileLink(target);
+    const u = ui.getState();
+    if (!file || cwd === undefined || !u.viewHost || !viewKey(u)) return;
+    const workspace = store.getState().hosts[u.viewHost]?.workspaces[u.selectedWorkspace[u.viewHost]!];
+    const root = workspace?.workspaceDirectory ?? workspace?.projectRootPath ?? cwd;
+    const path = root ? pathInWorkspace(file.path, root, cwd) : null;
+    if (!path) return ui.actions.toast(`Not in this workspace: ${file.path}`, "info", 5000);
+    ui.actions.openFile(path, file.line);
+    ui.actions.setFocus("main");
+  };
   const renderer = useRenderer();
   const pressed = useRef<{ x: number; y: number; url: string } | null>(null);
   return (
@@ -69,6 +80,7 @@ export function Links({ children, ...box }: BoxProps & { children?: React.ReactN
         const at = pressed.current;
         pressed.current = null;
         if (!at || e.button !== 0 || e.x !== at.x || e.y !== at.y) return;
+        if (!/^https?:/i.test(at.url)) return openFile(at.url);
         if (!openUrl(at.url)) ui.actions.toast(`Couldn't open it: ${at.url}`, "error", 6000);
       }}>
       {children}

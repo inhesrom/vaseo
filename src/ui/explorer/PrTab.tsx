@@ -7,6 +7,7 @@ import { useKeyboard } from "@opentui/react";
 import { useRef, useState } from "react";
 import { emptyChanges } from "../../paseo/changes";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
+import { listMove } from "../../keyboard/motions";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { changesKey } from "../../stores/session";
 import { useTheme, type Theme } from "../../theme/theme";
@@ -43,12 +44,9 @@ export function PrTab({ hostId, workspaceId, width, height, openUrl }: { hostId:
     if (u.focus !== "panel" || u.panelTab !== "pr") return;
     const { maxScroll, state } = live.current;
     const top = Math.min(scrollRef.current, maxScroll);
+    const to = listMove(k, top, maxScroll, view);
+    if (to !== null) return setScroll(to);
     switch (k.name) {
-      case "j": case "down": return setScroll(Math.min(maxScroll, top + 1));
-      case "k": case "up": return setScroll(Math.max(0, top - 1));
-      case "pagedown": return setScroll(Math.min(maxScroll, top + view - 1));
-      case "pageup": return setScroll(Math.max(0, top - view + 1));
-      case "g": return setScroll(k.shift ? maxScroll : 0);
       case "r": return void runtimes.get(hostId)?.loadChanges(workspaceId, { pr: true });
       case "o":
         if (!state.pr) return ui.actions.toast("No pull request yet", "info");

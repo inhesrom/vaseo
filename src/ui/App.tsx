@@ -55,6 +55,24 @@ function CollapseGutter({ height }: { height: number }) {
   );
 }
 
+/** The closed panel leaves one column with an arrow that opens it. */
+function PanelEdge({ arrow }: { arrow: string }) {
+  const t = useTheme();
+  const { ui } = useApp();
+  return (
+    <box id="panel-open" width={1} height="100%" flexShrink={0} justifyContent="center" backgroundColor={t.panel}
+      onMouseDown={(event) => {
+        if (event.button !== 0 || ui.getState().modal) return;
+        event.stopPropagation();
+        ui.actions.togglePanel();
+      }}>
+      <box width={1} height={3} justifyContent="center" backgroundColor={t.element}>
+        <text fg={t.accent}>{arrow}</text>
+      </box>
+    </box>
+  );
+}
+
 function Divider({ name, width, min, max, grow, onResize, onCollapse }: {
   name: string; width: number; min: number; max: number; grow: 1 | -1; onResize: (width: number) => void; onCollapse?: () => void;
 }) {
@@ -88,7 +106,7 @@ function Divider({ name, width, min, max, grow, onResize, onCollapse }: {
           event.stopPropagation();
           onCollapse();
         }}>
-        <text fg={t.accent}>{"‹"}</text>
+        <text fg={t.accent}>{grow === 1 ? "‹" : "›"}</text>
       </box>
     ) : null}
   </box>;
@@ -134,13 +152,17 @@ export function App() {
   const btwCols = btwOpen && hostId && btwAgentId && width >= 90
     ? clampWidth(Math.floor(width * 0.36), 32, 56)
     : 0;
-  const { narrowSidebar, showSidebar, showPanel, leftBudget, sidebarCols, panelCols, mainCols } = layoutChat(
-    width - railCols - (btwCols ? btwCols + 1 : 0),
-  );
+  const beside = width - railCols - (btwCols ? btwCols + 1 : 0);
+  const panelFits = !!hostId && !!workspaceId && beside >= PANEL_MIN_TERM_WIDTH;
+  useEffect(() => {
+    if (!TOUCH) ui.actions.setPanelFits(panelFits);
+  }, [panelFits]);
+  const edge = panelFits && !panelOpen ? <PanelEdge arrow={panelSide === "left" ? "›" : "‹"} /> : null;
+  const { narrowSidebar, showSidebar, showPanel, leftBudget, sidebarCols, panelCols, mainCols } = layoutChat(beside - Number(!!edge));
   const panelDivider = showPanel ? (
     <Divider name="explorer" width={panelCols} min={explorerMin} max={leftBudget - sidebarCols}
-      grow={panelSide === "left" ? 1 : -1} onResize={setExplorerWidth} />
-  ) : null;
+      grow={panelSide === "left" ? 1 : -1} onResize={setExplorerWidth} onCollapse={() => ui.actions.togglePanel()} />
+  ) : edge;
   const panel = showPanel && hostId && workspaceId ? (
     <ErrorBoundary label="Panel">
       <ExplorerPanel hostId={hostId} workspaceId={workspaceId} width={panelCols} height={bodyHeight} />

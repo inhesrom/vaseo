@@ -1,5 +1,5 @@
-import type { ScrollBoxRenderable } from "@opentui/core";
-import { count as typedCount, hasCount } from "../../keyboard/motions";
+import { jumpToLine, cursorLine, lastLine, moveCursorTo } from "../../keyboard/cursor";
+import { count as typedCount, hasCount, type Motions } from "../../keyboard/motions";
 
 interface Key {
   name: string;
@@ -7,18 +7,24 @@ interface Key {
   shift?: boolean;
 }
 
-/** Vim's scrolling keys on a scroll box; a typed count repeats line moves, and 20G goes to line 20. True when the key was one of them. */
-export function scrollKeys(k: Key, sb: ScrollBoxRenderable, height: number, count = typedCount()): boolean {
+/** Vim's keys for moving the cursor line; a typed count repeats line moves, and 20G goes to line 20. True when the key was one of them. */
+export function scrollKeys(k: Key, view: Motions, height: number, count = typedCount()): boolean {
+  const line = cursorLine(view);
+  if (line === null) return false;
   const page = Math.max(1, height - 2);
+  const by = (n: number) => () => moveCursorTo(view, line + n);
+  /** Moves the view along with the cursor. */
+  const pageBy = (n: number) => () => moveCursorTo(view, line + n, view.box!()!.scrollTop + n);
+  const half = Math.max(1, Math.floor(page / 2));
   const to =
-    k.name === "j" || k.name === "down" ? () => sb.scrollBy(count)
-    : k.name === "k" || k.name === "up" ? () => sb.scrollBy(-count)
-    : k.ctrl && k.name === "d" ? () => sb.scrollBy(Math.floor(page / 2))
-    : k.ctrl && k.name === "u" ? () => sb.scrollBy(-Math.floor(page / 2))
-    : k.name === "pagedown" || (k.ctrl && k.name === "f") ? () => sb.scrollBy(page)
-    : k.name === "pageup" || (k.ctrl && k.name === "b") ? () => sb.scrollBy(-page)
-    : (k.name === "g" && k.shift) || k.name === "end" ? () => sb.scrollTo(hasCount() && k.name === "g" ? count - 1 : sb.scrollHeight)
-    : k.name === "g" || k.name === "home" ? () => sb.scrollTo(0)
+    k.name === "j" || k.name === "down" ? by(count)
+    : k.name === "k" || k.name === "up" ? by(-count)
+    : k.ctrl && k.name === "d" ? pageBy(half)
+    : k.ctrl && k.name === "u" ? pageBy(-half)
+    : k.name === "pagedown" || (k.ctrl && k.name === "f") ? pageBy(page)
+    : k.name === "pageup" || (k.ctrl && k.name === "b") ? pageBy(-page)
+    : (k.name === "g" && k.shift) || k.name === "end" ? () => (hasCount() && k.name === "g" ? jumpToLine(view, count - 1) : moveCursorTo(view, lastLine(view)))
+    : k.name === "g" || k.name === "home" ? () => moveCursorTo(view, 0)
     : null;
   to?.();
   return !!to;

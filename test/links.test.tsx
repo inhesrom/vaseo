@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { AppRoot, createAppState } from "../src/app-root";
+import { cursorLine } from "../src/keyboard/cursor";
+import { focusedMotions } from "../src/keyboard/motions";
 import type { HostRuntime } from "../src/paseo/host-runtime";
 import { emptyTimeline, hydrateTimeline } from "../src/paseo/timeline";
 import { timelineKey } from "../src/stores/session";
 import { findUrls, urlAtColumn } from "../src/ui/links";
+import { parseFileLink, pathInWorkspace } from "../src/util/file-link";
 
 const LONG = "https://example.com/reports/2026/december/a-rather-long-name/that-has-to-wrap/index.html?tab=all&page=2#totals";
 const at = new Date().toISOString();
@@ -22,12 +25,13 @@ async function mount(items: object[], width = 120) {
   const state = createAppState();
   const { store, ui } = state;
   store.actions.addHost({ id: "h", label: "Host", url: "ws://localhost/ws" });
-  store.actions.setWorkspaces("h", [{ id: "w", title: "Workspace" }] as never);
+  store.actions.setWorkspaces("h", [{ id: "w", title: "Workspace", workspaceDirectory: "/repo" }] as never);
   store.actions.setAgents("h", [{ id: "a", workspaceId: "w", title: "Agent a", status: "idle", provider: "claude", createdAt: at, updatedAt: at }] as never);
   store.actions.updateTimeline(timelineKey("h", "a"), () => hydrateTimeline(emptyTimeline(), { epoch: "E", endCursor: { epoch: "E", seq: 9 }, entries: items.map((item) => ({ item })) } as never));
   ui.actions.selectWorkspace("h", "w");
   ui.actions.setFocus("main");
-  state.runtimes.get = () => ({ openTimeline: () => () => {}, loadChanges: async () => {} }) as unknown as HostRuntime;
+  state.runtimes.get = () => ({ openTimeline: () => () => {}, loadChanges: async () => {},
+    readFile: async () => ({ kind: "text", text: Array.from({ length: 90 }, (_, i) => `row ${i + 1}`).join("\n"), size: 1, truncated: false }) }) as unknown as HostRuntime;
   const t = await testRender(<AppRoot state={state} />, { width, height: 40 });
   const settle = async () => {
     await Bun.sleep(30);
@@ -80,6 +84,41 @@ test("a click opens an answer's links: labels, bare addresses, code and tables",
   } finally {
     c.t.renderer.destroy();
   }
+});
+
+test("a click on a link to a workspace file opens it in a tab, at its line", async () => {
+  const c = await mount([answer([
+    "[relative](src/deep/a.ts:40)", "[absolute](/repo/src/b%20c.ts#L7-L9)", "[file address](file:///repo/README.md)", "[outside](/etc/passwd)", "[mail](mailto:a@b.dev)",
+  ].join("\n\n"))]);
+  const { ui } = c;
+  try {
+    for (const [text, path, line] of [["relative", "src/deep/a.ts", 40], ["absolute", "src/b c.ts", 7], ["file address", "README.md", 1]] as const) {
+      await c.click(text);
+      await c.settle();
+      expect(ui.getState()).toMatchObject({ filePath: path, focus: "main", fileLine: null });
+      expect([text, cursorLine(focusedMotions(ui.getState()))]).toEqual([text, line - 1]);
+      ui.actions.setFilePath(null);
+      await c.settle();
+    }
+    await c.click("outside");
+    expect(ui.getState().toasts.at(-1)!.text).toBe("Not in this workspace: /etc/passwd");
+    await c.click("mail");
+    expect([ui.getState().filePath, opened]).toEqual([null, []]);
+  } finally {
+    c.t.renderer.destroy();
+  }
+});
+
+test("which file a link names", () => {
+  expect(parseFileLink("src/a.ts:12:3")).toEqual({ path: "src/a.ts", line: 12 });
+  expect(parseFileLink("a%20b.md#L4C2")).toEqual({ path: "a b.md", line: 4 });
+  expect(parseFileLink("docs/x.md#some-heading")).toEqual({ path: "docs/x.md" });
+  expect(parseFileLink("100%.txt")).toEqual({ path: "100%.txt" });
+  for (const other of ["#heading", "mailto:a@b.dev", "javascript:alert(1)", "//host/x", "file://server/x", "https://a.dev/x.ts:3"]) expect(parseFileLink(other)).toBeNull();
+  expect(pathInWorkspace("../lib/b.ts", "/repo", "/repo/app")).toBe("lib/b.ts");
+  expect(pathInWorkspace("../../x", "/repo", "/repo/app")).toBeNull();
+  expect(pathInWorkspace("/repo-two/x", "/repo", null)).toBeNull();
+  expect(pathInWorkspace("./a.ts", "/repo/", undefined)).toBe("a.ts");
 });
 
 test("an address that wraps opens whole from every row, in an answer and in your own message", async () => {

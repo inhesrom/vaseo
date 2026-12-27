@@ -7,6 +7,7 @@
 import { isSequence, isTextKeySpec, keysOf, matchKey, specOf, type KeyLike } from "./keys";
 import { resolveCommands, type Command, type CommandCtx } from "./commands";
 import { armCount, clearCount, countDigit, holdCount, typedCount } from "./motions";
+import { textKey } from "./text-keys";
 import { visualKey } from "./visual";
 
 let ctx: CommandCtx | null = null;
@@ -76,7 +77,7 @@ function sequenceKey(k: KeyLike): boolean {
     }
     return true;
   }
-  if (!pressed.length && focus !== "panel" && /^[0-9]$/.test(k.name) && !k.ctrl && !k.meta && !k.option && countDigit(Number(k.name))) {
+  if (!pressed.length && /^[0-9]$/.test(k.name) && !k.ctrl && !k.meta && !k.option && countDigit(Number(k.name))) {
     show();
     return true;
   }
@@ -163,6 +164,7 @@ function route(k: KeyLike): boolean {
   if (leaveTerminal(k)) return true;
   if (u.visual) return visualKey(ctx, k);
   const normal = u.focus === "main" || u.focus === "sidebar" || u.focus === "panel";
+  if (normal && !pressed.length && textKey(ctx, k)) return true;
   if (normal && sequenceKey(k)) return true;
   if (!normal && pressed.length) reset();
   const cmd = findCommand(k);
