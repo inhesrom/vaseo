@@ -1,6 +1,6 @@
 {
   "name": "vaseo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A vim-style terminal and web client for Paseo",
   "license": "Apache-2.0",
   "author": "Ian Hersom",
