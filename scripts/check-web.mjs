@@ -124,6 +124,11 @@ async function touch(name, width, height, panes) {
   expect(`${name}: tap opens a diff`, await t.ui("diffPath"), "src/checkout/brands.ts"); await t.shot("diff");
   await nav("terminal"); expect(`${name}: terminal shows its keys`, await t.ev(() => !document.getElementById("bar").hidden)); await t.shot("terminal");
   await t.ev(() => document.activeElement.blur()); await t.wait(150);
+  await nav("spaces"); { const plus = await t.find("+", 0.5, 38); /* the sidebar's, not the tab bar's */ if (plus) await tap(...plus); await t.wait(500); await t.shot("new-workspace");
+    expect(`${name}: + opens New workspace, with its button in reach`, [(await t.ui("modal"))?.kind, (await t.text()).includes("Create")], ["newWorkspace", true]);
+    await tapText("From"); await t.wait(500); await t.shot("new-workspace-from"); await tapText("#42"); await t.wait(300); expect(`${name}: a pull request can be tapped`, (await t.ui("newWorkspace"))?.form.start?.number, 42);
+    await tapText("Create"); await t.wait(400); expect(`${name}: what goes wrong is said in the form`, /no\W+projects\W+on\W+disk/.test(await t.text())); await t.shot("new-workspace-error");
+    await tapText("✕"); await t.wait(200); expect(`${name}: and it closes`, await t.ui("modal"), null); }
   await nav("spaces"); await tapText("Rate limiter", 700); expect(`${name}: long press opens a menu`, (await t.ui("modal"))?.kind, "sidebarMenu");
   await tap(3, 3); expect(`${name}: no page errors`, t.errors, []);
   // The on-screen keyboard: same width, much less height.
@@ -177,7 +182,7 @@ await spec("Space"); expect("desktop: Space shows the keys", (await d.text()).in
 await spec("w", "v"); expect("desktop: Space w v splits", await d.ev(() => vaseo.state.ui.getState().layouts["demo:w-checkout"].root.type), "split");
 await spec("3", "g", "t"); await spec("Control+w", "h"); await d.wait(200); await d.shot("split");
 await spec("Space", "g", "d"); await spec("Enter"); await d.wait(300); await d.shot("diff"); expect("desktop: a diff opens in the focused split", !!(await d.ui("diffPath")));
-await spec("Space", "Space"); await d.shot("jump"); await spec("Escape"); await spec("Space", "g", "w"); await d.shot("worktree"); await spec("Escape"); await spec("Space", "g", "p"); await d.shot("pr");
+await spec("Space", "Space"); await d.shot("jump"); await spec("Escape"); await spec("Space", "g", "w"); await d.wait(400); await d.shot("worktree"); expect("desktop: Space g w makes a worktree", (await d.text()).includes("new worktree")); await spec("Escape"); await spec("Space", "g", "p"); await d.shot("pr");
 await d.ev(() => { vaseo.state.ui.actions.setFilePath("src/checkout/card-field.tsx"); vaseo.state.ui.actions.setFocus("main"); }); await d.wait(400); await spec("9", "G"); await spec("w", "w"); await spec("v", "e"); await d.shot("file"); await spec("y"); await d.shot("file-cursor");
 expect("desktop: v, e and y copy a word in a file", [await d.ui("visual"), (await d.text()).includes("Copied 1 line")], [null, true]);
 expect("desktop: still no page errors", d.errors, []);

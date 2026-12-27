@@ -17,6 +17,7 @@ import type { PaseoAgent } from "@getpaseo/client";
 import type { SessionStore } from "../stores/session";
 import type { SettingsStore } from "../stores/settings";
 import { panelShown, layoutOf, tabsKey, type UiStore } from "../stores/ui";
+import { openAddFolder, openNewWorkspace } from "../ui/new-workspace/open";
 import { workspaceLabel } from "../ui/sidebar/model";
 import { hideWorkspace, setFavourite } from "../ui/sidebar/workspace-actions";
 
@@ -365,7 +366,8 @@ export const COMMANDS: Command[] = [
     }, 0) },
   { id: "composer.focusEnter", title: "Write a message", group: "Agent", keys: ["return"], hidden: true, when: (c) => hasAgent(c) && c.ui.getState().focus === "main", run: focusComposer },
 
-  { id: "workspace.open", title: "Add folder…", short: "add folder", group: "Workspace", keys: ["A", "space g f"], run: (c) => c.ui.actions.openModal({ kind: "addFolder" }) },
+  { id: "workspace.open", title: "Add folder…", short: "add folder", group: "Workspace", keys: ["A", "space g f"], run: (c) => openAddFolder(c) },
+  { id: "workspace.new", title: "New workspace…", short: "new workspace", group: "Workspace", keys: ["N", "space n"], run: (c) => openNewWorkspace(c) },
   { id: "btw.toggle", title: "Side chat (btw)", short: "side chat", group: "Agent", keys: ["B", "space a b"], inComposer: true,
     when: hasAgent,
     run: (c) => c.ui.actions.toggleBtw() },
@@ -447,7 +449,7 @@ export const COMMANDS: Command[] = [
       else c.ui.actions.openPanel("files");
     } },
   { id: "pr.open", title: "Pull request", short: "pull request", group: "Workspace", keys: ["space g p"], when: (c) => !!selection(c).workspace, run: openPrTab },
-  { id: "worktree.new", title: "New worktree…", short: "new worktree", group: "Workspace", keys: ["space g w"], when: (c) => !!selection(c).hostId, run: (c) => c.ui.actions.openModal({ kind: "newWorktree" }) },
+  { id: "worktree.new", title: "New worktree…", short: "new worktree", group: "Workspace", keys: ["space g w"], when: (c) => !!selection(c).hostId, run: (c) => openNewWorkspace(c, undefined, { workIn: "worktree" }) },
   { id: "panel.pr", title: "Show pull request", group: "Workspace", keys: ["P"], when: (c) => !!selection(c).workspace, run: (c) => c.ui.actions.openPanel("pr") },
   { id: "pr.create", title: "Create pull request…", group: "Workspace", keys: ["space g P"],
     when: (c) => !!selection(c).workspace,
@@ -469,7 +471,7 @@ export const COMMANDS: Command[] = [
       });
     } },
   { id: "agent.new", title: "New agent…", short: "new", group: "Agent", keys: ["ctrl+o", "n", "space a a"], inComposer: true,
-    run: (c) => c.ui.actions.openModal(selection(c).workspace ? { kind: "newAgent" } : { kind: "addFolder", thenAgent: true }) },
+    run: (c) => (selection(c).workspace ? c.ui.actions.openModal({ kind: "newAgent" }) : openAddFolder(c, true)) },
   { id: "agent.list", title: "Open another agent…", short: "sessions", group: "Agent", keys: ["space a s"],
     detail: (c) => {
       const { host, workspaceId } = selection(c);

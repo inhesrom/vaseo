@@ -6,6 +6,7 @@ import { compareWorkspaces, projectKey, workspaceLabel, type ProjectRef } from "
 export type MenuAction =
   | "open"
   | "newAgent"
+  | "newWorkspace"
   | "copyPath"
   | "openIn"
   | "rename"
@@ -73,6 +74,7 @@ export function menuItems(host: MenuHost, hostId: string, target: SidebarMenuTar
       Object.values(p.workspaces).filter((x) => x.projectId === p.projectId && !x.archivingAt && !!host.hidden?.[`${p.hostId}:${x.id}`]),
     ).length;
     return [
+      { id: "newWorkspace", label: "New workspace…", hint: "N" },
       { id: "newAgent", label: "New agent", hint: everywhere.length > 1 ? host.label : undefined, disabled: !w },
       ...(hiddenHere ? [{ id: "showHidden" as const, label: host.showHidden ? "Hide hidden workspaces" : `Show ${hiddenHere} hidden` }] : []),
       { id: "toggle", label: collapsed ? "Expand" : "Collapse", hint: "h l" },
@@ -87,6 +89,7 @@ export function menuItems(host: MenuHost, hostId: string, target: SidebarMenuTar
   return [
     { id: "open", label: "Open", hint: "⏎" },
     { id: "newAgent", label: "New agent", disabled: !w },
+    { id: "newWorkspace", label: "New workspace…", hint: "N", disabled: !w?.projectId },
     { id: "favourite", label: w?.pinnedAt ? "Unfavourite" : "Favourite", hint: "f" },
     { id: "openIn", label: "Open in…", hint: "O", disabled: !w },
     { id: "rename", label: "Rename…", disabled: !w },

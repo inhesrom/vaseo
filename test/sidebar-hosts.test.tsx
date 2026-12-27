@@ -76,7 +76,7 @@ test("removing a project that is on two hosts asks which one", async () => {
     expect(menu).toContain("Remove from Mac Mini…");
     expect(menu).toContain("Remove from mini-ryzen…");
     expect(calls).toEqual([]);
-    for (let i = 0; i < 3; i++) await press("j");
+    for (let i = 0; i < 4; i++) await press("j");
     const confirm = await press("enter");
     expect(state.ui.getState().modal).toMatchObject({ action: "project.remove", payload: { hostId: "ryzen", projectId: "q" } });
     expect(confirm).toContain("Paseo on mini-ryzen");

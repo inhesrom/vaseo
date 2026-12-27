@@ -147,7 +147,9 @@ interface Item {
   w: PaseoWorkspace;
 }
 
-interface ProjectGroup {
+export interface ProjectGroup {
+  /** The same on every device: the repository, or the host's own project. */
+  id: string;
   projects: ProjectRef[];
   label: string;
   renamed: boolean;
@@ -155,7 +157,7 @@ interface ProjectGroup {
 }
 
 /** One group per project; hosts with a checkout of the same repository share it. */
-function projectGroups(hosts: SidebarHost[]): ProjectGroup[] {
+export function projectGroups(hosts: SidebarHost[]): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>();
   for (const host of hosts) {
     const known = Object.values(host.projects);
@@ -163,7 +165,7 @@ function projectGroups(hosts: SidebarHost[]): ProjectGroup[] {
     for (const p of known) if (p.projectKey) uses.set(p.projectKey, (uses.get(p.projectKey) ?? 0) + 1);
     const mine = new Map<string, ProjectGroup>();
     const add = (projectId: string, id: string, label: string, renamed: boolean) => {
-      const group = groups.get(id) ?? { projects: [], label, renamed, items: [] };
+      const group = groups.get(id) ?? { id, projects: [], label, renamed, items: [] };
       if (renamed && !group.renamed) Object.assign(group, { label, renamed });
       group.projects.push({ hostId: host.hostId, projectId });
       groups.set(id, group);

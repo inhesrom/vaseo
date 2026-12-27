@@ -2,6 +2,8 @@ import { createStore } from "zustand/vanilla";
 import * as L from "../ui/workspace/layout-model";
 import * as T from "../ui/workspace/tabs-model";
 import { recordPrompt, type Histories } from "../ui/agent/history";
+import type { Draft } from "../ui/new-workspace/run";
+import { emptyMemory, type WorkspaceMemory } from "../ui/new-workspace/model";
 import type { ClipboardImage } from "../util/clipboard-image";
 
 /** Where a new agent should run: a workspace that may not be selected (or even loaded) yet. */
@@ -40,7 +42,6 @@ export type Modal =
   | { kind: "groupBy" }
   | { kind: "addHost" }
   | { kind: "editHost"; id: string; label: string }
-  | { kind: "addFolder"; thenAgent?: boolean }
   | { kind: "archiveWorkspace" }
   | { kind: "removeProject" }
   | { kind: "settings"; section?: string; row?: string }
@@ -50,7 +51,8 @@ export type Modal =
   | { kind: "renameWorkspace"; hostId: string; workspaceId: string }
   | { kind: "jump"; only?: "files" | "tabs" }
   | { kind: "prompt"; prompt: ":" | "/" | "grep" }
-  | { kind: "newWorktree" }
+  /** What it holds is in `newWorkspace`, so work can go on with the dialog closed. */
+  | { kind: "newWorkspace"; pick?: "project" | "folder"; /** Choosing the folder is all there is to do. */ quick?: boolean }
   | { kind: "password"; hostId: string; refused: boolean }
   | { kind: "text"; text: string }
   | { kind: "model" }
@@ -86,6 +88,9 @@ export interface UiState {
   /** Main pane shows the agent picker instead of the active tab. */
   pickerOpen: boolean;
   modal: Modal | null;
+  /** The New workspace form, also while it works with the dialog closed. */
+  newWorkspace: Draft | null;
+  workspaceMemory: WorkspaceMemory;
   toasts: Toast[];
   /** Keys typed so far of a count or sequence, as they are written in key settings. */
   pendingKeys: string[];
@@ -141,7 +146,7 @@ export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${wor
 /** The subset of UI state saved to state.json. */
 export type PersistedUi = Pick<
   UiState,
-  "collapsed" | "selectedWorkspace" | "tabs" | "layouts" | "closedTabs" | "sidebarVisible" | "panelOpen" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces"
+  "collapsed" | "selectedWorkspace" | "tabs" | "layouts" | "closedTabs" | "sidebarVisible" | "panelOpen" | "history" | "hiddenWorkspaces" | "showHiddenWorkspaces" | "workspaceMemory"
 >;
 
 /** A workspace's splits, with the focused one's current tabs. */
@@ -196,6 +201,8 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     closedTabs: {},
     pickerOpen: false,
     modal: null,
+    newWorkspace: null,
+    workspaceMemory: emptyMemory(),
     toasts: [],
     pendingKeys: [],
     visual: null,
@@ -328,6 +335,10 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
       }),
     openModal: (modal: Modal) => set({ modal }),
     closeModal: () => set({ modal: null }),
+    setNewWorkspace: (newWorkspace: Draft | null) => set({ newWorkspace }),
+    updateNewWorkspace: (change: Partial<Draft>) => set((s) => (s.newWorkspace ? { newWorkspace: { ...s.newWorkspace, ...change } } : s)),
+    rememberWorkspace: (change: Partial<WorkspaceMemory>) =>
+      set((s) => ({ workspaceMemory: { into: { ...s.workspaceMemory.into, ...change.into }, workIn: { ...s.workspaceMemory.workIn, ...change.workIn } } })),
     toast: (text: string, kind: Toast["kind"] = "info", ttlMs = 3500) => {
       const id = ++toastSeq;
       set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, kind }] }));

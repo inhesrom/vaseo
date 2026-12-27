@@ -47,7 +47,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
         hint("j/k", "move"),
         hint("⏎", onWorkspace ? "open" : "fold"),
         ...cmd("agent.new", "new agent"),
-        ...cmd("workspace.open", "add folder"),
+        ...cmd("workspace.new", "new workspace"),
         ...(onStatus ? [] : [hint("m", "menu for this row")]),
         ...(onWorkspace ? [hint("f", "favourite"), hint("x", "hide")] : []),
         ...(onStatus ? [] : [hint("a", onWorkspace ? "archive" : "remove project")]),
@@ -59,7 +59,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
 
   const key = viewKey(u);
   const tabs = key ? focusedLeaf(layoutOf(u, key)).tabs : null;
-  if (!selection(ctx).workspace || !tabs) return { here: [...cmd("workspace.open", "add folder"), ...cmd("jump.open", "jump to anything")], always };
+  if (!selection(ctx).workspace || !tabs) return { here: [...cmd("workspace.new", "new workspace"), ...cmd("workspace.open", "add folder"), ...cmd("jump.open", "jump to anything")], always };
   if (pickerVisible(ctx)) return { here: [hint("j/k", "move"), hint("⏎", "open"), hint("Esc", tabs.tabs.length ? "cancel" : "workspaces")], always };
 
   const tab = tabs.active ? parseTab(tabs.active) : null;

@@ -169,7 +169,7 @@ describe("the sidebar's archive keys and menu", () => {
       const frame = t.captureCharFrame();
       expect(frame).toContain("Rename…");
       expect(frame).toContain("Archive…");
-      for (let i = 0; i < 4; i++) t.mockInput.pressArrow("down"); // Open, New agent, Favourite, Open in…, Rename…
+      for (let i = 0; i < 5; i++) t.mockInput.pressArrow("down"); // Open, New agent, New workspace, Favourite, Open in…, Rename…
       t.mockInput.pressEnter();
       await Bun.sleep(20);
       await t.renderOnce();
