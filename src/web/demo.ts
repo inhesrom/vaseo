@@ -3,11 +3,13 @@ import { HOST, demoState, seed, seedPanel } from "../../scripts/demo-data";
 import { emptyTimeline, hydrateTimeline } from "../paseo/timeline";
 import type { AppContextValue } from "../stores/context";
 import { timelineKey } from "../stores/session";
+import { TOUCH } from "../util/touch";
 
 export function demo(): AppContextValue {
   const state = demoState({ theme: "catppuccin-mocha", transparent: false });
   seed(state, { workspace: "w-checkout", agent: "a-checkout" });
   seedPanel(state);
+  if (!TOUCH) state.ui.setState({ panelOpen: true }); // as in a real first run
   state.store.actions.setTerminals(HOST, [{ id: "t1", workspaceId: "w-checkout", name: "zsh", title: "bun test" }]);
   let seq = 1000;
   const item = (entry: unknown) => ({ seqStart: ++seq, seqEnd: seq, timestamp: new Date().toISOString(), item: entry });

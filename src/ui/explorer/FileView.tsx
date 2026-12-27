@@ -9,13 +9,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FileContent } from "../../paseo/files";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { useApp, useUi } from "../../stores/context";
+import { panelShown } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
 import { isImagePath } from "../images";
 import { truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
 import { findLine } from "../workspace/find-line";
-import { useMotions } from "../../keyboard/motions";
+import { jumpToLine } from "../../keyboard/cursor";
+import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 
 const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
@@ -56,9 +58,9 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
     if (u.focus !== "main" || !mine()) return;
     if (k.name === "escape") {
       ui.actions.setFilePath(null);
-      return ui.actions.setFocus(u.panelOpen ? "panel" : "main");
+      return ui.actions.setFocus(panelShown(u) ? "panel" : "main");
     }
-    if (scrollRef.current) scrollKeys(k, scrollRef.current, height);
+    scrollKeys(k, focusedMotions(ui.getState()), height);
   });
 
   const cols = useMemo(() => (content?.kind === "text" ? fileColumns(content.text) : null), [content]);
@@ -70,15 +72,25 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
     setHit(-1);
   }, [path]);
   const source = useMemo(() => (content?.kind === "text" ? cols!.code.split("\n") : []), [content]);
-  useMotions({
+  const view: Motions = {
     box: () => scrollRef.current,
+    doc: path,
     gutter: cols ? String(cols.lines).length + 3 : 0,
     find: (q, d) => {
-      const at = findLine(source, q, d, found, scrollRef.current);
+      const at = findLine(source, q, d, found, view);
       setHit(at ? found.current : -1);
       return at;
     },
-  });
+  };
+  useMotions(view);
+  const goTo = useUi((s) => (s.fileLine?.path === path ? s.fileLine : null));
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!goTo || !box || content?.kind !== "text" || !mine()) return;
+    // The text has no height until it has been laid out.
+    box.afterLayout(() => jumpToLine(view, goTo.line - 1));
+    ui.actions.fileLineShown();
+  }, [goTo, content]);
   const inner = Math.max(10, width - 1);
   const meta =
     content?.kind === "text" ? `${cols!.lines} lines · ${formatSize(content.size)}${content.truncated ? " · truncated" : ""}`

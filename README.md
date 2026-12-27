@@ -41,7 +41,7 @@ The daemon must accept your machine's `ts.net` name (`daemon.hostnames` in Paseo
 
 ## Use it
 
-Keys follow Neovim. The line above the status bar shows what the keys do in the pane you are in (turn it off with Settings, Appearance, Key hints). `Space` opens a popup of what comes next, and `?` lists everything. A click focuses any pane, and opens a link in a conversation in your browser.
+Keys follow Neovim. The line above the status bar shows what the keys do in the pane you are in (turn it off with Settings, Appearance, Key hints). `Space` opens a popup of what comes next, and `?` lists everything, and typing there filters it. A click focuses any pane, and opens a link in a conversation: a web address in your browser, a workspace file in a tab, at its line if the link has one. In Normal mode the green cursor line shows where you are in a conversation, file, diff or pull request, and moves as in vim.
 
 | Keys | Do |
 | --- | --- |
@@ -60,6 +60,8 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 
 - The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders and worktrees go.
 - Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
+- Code blocks have a copy button in their top right corner. It copies the code as written, not as wrapped on screen.
+- The files panel starts open. Close and open it with its arrow or `C`; each device remembers.
 - Closing a tab only hides it on this device; the agent or terminal keeps running. `Space a x` stops an agent's turn.
 - Change any key under Settings, Keyboard. It warns when a key is already taken.
 - Archiving a worktree never uses force, and asks again when there is uncommitted work.

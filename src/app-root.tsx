@@ -1,6 +1,7 @@
 import { KeyEvent } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
 import { grepFiles, type CommandCtx } from "./keyboard/commands";
+import { jumpToLine } from "./keyboard/cursor";
 import { focusedMotions } from "./keyboard/motions";
 import { IS_WEB } from "#platform";
 import { useEffect, useLayoutEffect, useMemo } from "react";
@@ -69,7 +70,7 @@ export function AppRoot({ state, onQuit }: { state: AppContextValue; onQuit?: ()
         renderer.keyInput.emit("keypress", new KeyEvent({ name, ctrl: false, meta: false, shift: false, option: false, sequence: "", number: false, raw: "", eventType: "press", source: "raw" }));
       },
       grep: (text) => void grepFiles(ctx, text),
-      goToLine: (line) => focusedMotions(state.ui.getState()).box?.()?.scrollTo(Math.max(0, line - 1)),
+      goToLine: (line) => jumpToLine(focusedMotions(state.ui.getState()), line - 1),
     };
     installDispatcher(ctx);
   }, []);

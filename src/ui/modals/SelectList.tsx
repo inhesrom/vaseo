@@ -45,6 +45,20 @@ export function filterItems(items: ListItem[], query: string): ListItem[] {
     .map((x) => x.it);
 }
 
+/** What has been typed to filter a list, with an empty line below. */
+export function FilterLine({ query, placeholder }: { query: string; placeholder: string }) {
+  const t = useTheme();
+  return (
+    <box height={2} flexShrink={0}>
+      <text wrapMode="none">
+        <span fg={t.accent}>{"› "}</span>
+        {query ? <span fg={t.text}>{query}</span> : <span fg={t.subtle}>{placeholder}</span>}
+        <span fg={t.accent}>{"▏"}</span>
+      </text>
+    </box>
+  );
+}
+
 /**
  * Filterable list that owns the keyboard while mounted (it lives inside a modal):
  * type to filter, ↑↓/^N^P to move, ⏎ to choose, Esc to close.
@@ -122,16 +136,7 @@ export function SelectList(props: {
   return (
     <box flexDirection="column" flexGrow={1} onMouseScroll={(e) => move(e.scroll?.direction === "up" ? -1 : 1)}>
       {filterable ? (
-        <>
-          <box height={1} flexShrink={0}>
-            <text wrapMode="none">
-              <span fg={t.accent}>{"› "}</span>
-              {query ? <span fg={t.text}>{query}</span> : <span fg={t.subtle}>{props.placeholder ?? "Type to filter"}</span>}
-              <span fg={t.accent}>{"▏"}</span>
-            </text>
-          </box>
-          <box height={1} flexShrink={0} />
-        </>
+        <FilterLine query={query} placeholder={props.placeholder ?? "Type to filter"} />
       ) : null}
       {visible.length === 0 ? <text fg={t.subtle}>{"No matches"}</text> : null}
       {page.map((it) => {

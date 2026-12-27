@@ -2,7 +2,7 @@
 import { pickerVisible, selection, type Command, type CommandCtx } from "./commands";
 import { nextKeys } from "./dispatch";
 import { isTextKeySpec, keyLabel } from "./keys";
-import { layoutOf, viewKey } from "../stores/ui";
+import { layoutOf, panelShown, viewKey } from "../stores/ui";
 import { focusedLeaf, parseTab } from "../ui/workspace/layout-model";
 
 export interface Hint {
@@ -32,7 +32,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
     const key = c && (c.when?.(ctx) ?? true) ? commandKey(c, typing) : "";
     return key ? [hint(key, title)] : [];
   };
-  const others = u.sidebarVisible || u.panelOpen || u.btwOpen;
+  const others = u.sidebarVisible || panelShown(u) || u.btwOpen;
   const always = [...(others ? cmd("focus.cycle", "switch pane") : []), hint("Space", "menu"), ...cmd("help.open", "all keys")];
 
   if (u.focus === "terminal") return { here: [...cmd("terminal.toggle", "leave the terminal"), hint("^\\ ^N", "stop typing")], always: [] };
@@ -65,11 +65,11 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
   const tab = tabs.active ? parseTab(tabs.active) : null;
   const pr = key ? ctx.store.getState().changes[key]?.pr : null;
   const own: Record<string, Hint[]> = {
-    agent: [...cmd("composer.focus", "write"), hint("j/k", "scroll"), hint("e", "expand activity")],
+    agent: [...cmd("composer.focus", "write"), hint("j/k", "move"), hint("e", "expand activity")],
     terminal: cmd("terminal.focus", "type here"),
-    diff: [hint("j/k", "scroll"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
-    file: [hint("j/k", "scroll"), hint("Esc", "close")],
-    pr: [hint("j/k", "scroll"), ...(pr ? [hint("o", "open in browser")] : []), hint("r", "refresh")],
+    diff: [hint("j/k", "move"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
+    file: [hint("j/k", "move"), hint("Esc", "close")],
+    pr: [hint("j/k", "move"), ...(pr ? [hint("o", "open in browser")] : []), hint("r", "refresh")],
   };
   return {
     here: [

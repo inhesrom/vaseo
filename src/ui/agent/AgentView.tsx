@@ -12,7 +12,8 @@ import { useTheme } from "../../theme/theme";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { matchingLines } from "../workspace/find-line";
 import { scrollKeys } from "../workspace/scroll-keys";
-import { useMotions } from "../../keyboard/motions";
+import { cursorLine, lastLine, moveCursorTo } from "../../keyboard/cursor";
+import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 import { GUTTER, TimelineItem } from "./TimelineItem";
 import { buildBlocks, summarize, type Block } from "./blocks";
 import type { TimelineEntry } from "../../paseo/timeline";
@@ -89,12 +90,9 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     if (!isActive()) return;
     const sb = scrollRef.current;
     if (!sb) return;
-    if (k.name === "home") {
-      // At the top already: page in older history.
-      if (sb.scrollTop <= 0) void runtimes.get(hostId)?.loadOlder(agentId);
-      return sb.scrollTo(0);
-    }
-    if (scrollKeys(k, sb, height)) return;
+    // At the top already: page in older history.
+    if (k.name === "home" && sb.scrollTop <= 0) void runtimes.get(hostId)?.loadOlder(agentId);
+    if (scrollKeys(k, focusedMotions(ui.getState()), height)) return;
     if (k.name === "e") {
       setGroupToggles({});
       return setExpandAll((v) => !v);
@@ -108,23 +106,26 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
   // Blocks as last drawn, for moving between messages and searching.
   const drawn = useRef<Block[]>([]);
   const found = useRef(-1);
-  const goTo = (key: string) => {
+  /** The first line of a block's text; your own messages have an empty line above it. */
+  const lineOf = (b: Block) => {
     const sb = scrollRef.current;
-    const at = sb?.content.findDescendantById(blockId(key));
-    if (sb && at) sb.scrollTo(Math.max(0, at.y - sb.content.y - 1));
+    const at = sb?.content.findDescendantById(blockId(b.key));
+    return sb && at ? [at.y - sb.content.y + (b.kind === "user" ? 1 : 0)] : [];
   };
-  useMotions({
+  const view: Motions = {
     box: () => scrollRef.current,
+    doc: agentId,
+    tail: true,
+    foot: 1,
+    gutter: GUTTER,
     message: (d) => {
-      const sb = scrollRef.current;
-      if (!sb) return;
-      const tops = drawn.current.filter((b) => b.kind === "user").flatMap((b) => {
-        const at = sb.content.findDescendantById(blockId(b.key));
-        return at ? [Math.max(0, at.y - sb.content.y - 1)] : [];
-      });
-      const at = d > 0 ? tops.findIndex((x) => x > sb.scrollTop) : tops.findLastIndex((x) => x < sb.scrollTop);
-      if (at < 0) return d > 0 ? sb.scrollTo(sb.scrollHeight) : sb.scrollTo(0);
-      sb.scrollTo(tops[Math.max(0, Math.min(tops.length - 1, at + d - Math.sign(d)))]!);
+      const line = cursorLine(view);
+      if (line === null) return;
+      const yours = drawn.current.filter((b) => b.kind === "user").flatMap(lineOf);
+      const at = d > 0 ? yours.findIndex((x) => x > line) : yours.findLastIndex((x) => x < line);
+      if (at < 0) return moveCursorTo(view, d > 0 ? lastLine(view) : 0);
+      const to = yours[Math.max(0, Math.min(yours.length - 1, at + d - Math.sign(d)))]!;
+      moveCursorTo(view, to, to - 2);
     },
     find: (q, d) => {
       const hits = matchingLines(drawn.current.map(blockText), q);
@@ -132,10 +133,11 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
       let i = d > 0 ? hits.findIndex((h) => h > found.current) : hits.findLastIndex((h) => h < found.current);
       if (i < 0) i = d > 0 ? 0 : hits.length - 1;
       found.current = hits[i]!;
-      goTo(drawn.current[hits[i]!]!.key);
+      for (const line of lineOf(drawn.current[hits[i]!]!)) moveCursorTo(view, line, line - 1);
       return `${i + 1}/${hits.length}`;
     },
-  });
+  };
+  useMotions(view);
 
   if (!timeline || timeline.loading) {
     // Skeleton in the conversation's own shape: a message block, activity, then an answer.

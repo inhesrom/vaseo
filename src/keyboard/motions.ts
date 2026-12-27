@@ -10,6 +10,12 @@ import { LeafContext } from "../ui/workspace/leaf-context";
 export interface Motions {
   /** The scrolling area, for Visual mode. */
   box?: () => ScrollBoxRenderable | null;
+  /** What is shown; the cursor starts over when it changes. */
+  doc?: string;
+  /** A conversation: the cursor starts on the last line and stays there as it grows. */
+  tail?: boolean;
+  /** Empty lines after the content. */
+  foot?: number;
   /** Columns at the left that are not content (line numbers), left out when copying. */
   gutter?: number;
   /** Next or previous change in a diff. */

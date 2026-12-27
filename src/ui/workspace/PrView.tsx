@@ -3,7 +3,7 @@ import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
-import { useMotions } from "../../keyboard/motions";
+import { focusedMotions, useMotions } from "../../keyboard/motions";
 import type { PrComment } from "../../paseo/changes";
 import { emptyChanges } from "../../paseo/changes";
 import { useApp, useSession } from "../../stores/context";
@@ -51,13 +51,13 @@ export function PrView({ hostId, workspaceId, width, height }: { hostId: string;
   };
   useKeyboard((k) => {
     if (viewShouldIgnore(k) || ui.getState().focus !== "main" || !mine()) return;
-    if (scrollRef.current && scrollKeys(k, scrollRef.current, height)) return;
+    if (scrollKeys(k, focusedMotions(ui.getState()), height)) return;
     if (k.name === "r") return load();
     if (k.name === "o") return open();
     if ((k.name === "return" || k.name === "c") && state.prLoaded && !state.pr && state.checkout?.isGit !== false) runCommand("pr.create");
   });
 
-  useMotions({ box: () => scrollRef.current });
+  useMotions({ box: () => scrollRef.current, doc: `${hostId}:${workspaceId}`, foot: 1 });
   const wide = Math.min(width - 1, 100);
   return (
     <scrollbox ref={scrollRef} width={width} height={height} scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>

@@ -16,7 +16,7 @@ import type { RuntimeManager } from "../paseo/runtime-manager";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { SessionStore } from "../stores/session";
 import type { SettingsStore } from "../stores/settings";
-import { layoutOf, tabsKey, type UiStore } from "../stores/ui";
+import { panelShown, layoutOf, tabsKey, type UiStore } from "../stores/ui";
 import { workspaceLabel } from "../ui/sidebar/model";
 import { hideWorkspace, setFavourite } from "../ui/sidebar/workspace-actions";
 
@@ -219,9 +219,9 @@ function focusToward(c: CommandCtx, dir: "left" | "right" | "up" | "down") {
   for (let i = count(); i > 0; i--) {
     const u = ui.getState();
     const panelLeft = c.settings.getState().settings.panelSide === "left";
-    const leftOf = u.panelOpen && panelLeft && u.focus !== "panel" ? "panel" : u.sidebarVisible ? "sidebar" : null;
+    const leftOf = panelShown(u) && panelLeft && u.focus !== "panel" ? "panel" : u.sidebarVisible ? "sidebar" : null;
     if (u.focus === "sidebar") {
-      if (dir === "right") ui.actions.setFocus(u.panelOpen && panelLeft ? "panel" : "main");
+      if (dir === "right") ui.actions.setFocus(panelShown(u) && panelLeft ? "panel" : "main");
     } else if (u.focus === "panel") {
       if (dir === (panelLeft ? "right" : "left")) ui.actions.setFocus("main");
       else if (dir === "left" && u.sidebarVisible) ui.actions.setFocus("sidebar");
@@ -235,7 +235,7 @@ function focusToward(c: CommandCtx, dir: "left" | "right" | "up" | "down") {
       });
       if (moved) continue;
       if (dir === "left" && leftOf) ui.actions.setFocus(leftOf);
-      if (dir === "right" && u.panelOpen && !panelLeft) ui.actions.setFocus("panel");
+      if (dir === "right" && panelShown(u) && !panelLeft) ui.actions.setFocus("panel");
     }
   }
 }
@@ -560,7 +560,7 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Tabs", keys: "x", title: "Close tab (it keeps running)" },
   { group: "Terminal", keys: "i / ⏎", title: "Type in the terminal" },
   { group: "Terminal", keys: "^\\ ^N  or F2", title: "Stop typing in it" },
-  { group: "Conversation", keys: "↑↓ j k  ^D ^U", title: "Scroll" },
+  { group: "Conversation", keys: "↑↓ j k  ^D ^U", title: "Move the cursor line · half a page" },
   { group: "Conversation", keys: "gg G", title: "Top (loads older) · bottom" },
   { group: "Move", keys: "5j", title: "A number repeats the next key" },
   { group: "Move", keys: "v … y", title: "Select lines, then copy them" },

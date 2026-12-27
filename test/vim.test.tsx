@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { AppRoot, createAppState } from "../src/app-root";
+import { cursorLine } from "../src/keyboard/cursor";
 import { nextKeys } from "../src/keyboard/dispatch";
 import { keyLabel, matchKey } from "../src/keyboard/keys";
+import { focusedMotions } from "../src/keyboard/motions";
 import { cleanLines, moveVisual } from "../src/keyboard/visual";
 import type { HostRuntime } from "../src/paseo/host-runtime";
 import { toPrComments, repoOfPr } from "../src/paseo/changes";
@@ -154,12 +156,12 @@ test("counts, gg, G and 20G in a file", async () => {
   expect(frame()).toContain("row 60");
   await keys("g", "g");
   expect(frame()).toContain("row 1 ");
+  const line = () => cursorLine(focusedMotions(ui.getState()))! + 1;
   await keys("1", "0", "j");
-  expect(frame()).not.toContain("row 10 ");
-  expect(frame()).toContain("row 11 ");
-  await keys("2", "0", "G");
-  expect(frame()).not.toContain("row 19 ");
-  expect(frame()).toContain("row 20 ");
+  expect(line()).toBe(11);
+  await keys("4", "0", "G");
+  expect(line()).toBe(40);
+  expect(frame()).toContain("row 40 ");
 });
 
 test("Visual mode copies whole lines, longer than the screen, without line numbers", async () => {

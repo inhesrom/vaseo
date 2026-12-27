@@ -3,6 +3,9 @@ import { useTerminalDimensions } from "@opentui/react";
 import { TextAttributes, type TextareaRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { lastLine, moveCursorTo } from "../../keyboard/cursor";
+import { focusedMotions } from "../../keyboard/motions";
+import { timelineKey } from "../../stores/session";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { BAR } from "../soft";
@@ -13,7 +16,7 @@ import type { AgentCommand } from "../../paseo/host-runtime";
 import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, withAgentCommands, type SlashItem } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
 import { applyMention, filterMentions, mentionAt, type MentionQuery } from "./mentions";
-import { browseHistory, shouldBrowse, type Browse } from "./history";
+import { browseHistory, promptsOf, shouldBrowse, type Browse } from "./history";
 
 const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
 
@@ -193,7 +196,10 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
       if (parsed) text = `/${parsed.command.name}${parsed.args ? ` ${parsed.args}` : ""}`;
     }
     setSending(true);
-    ui.actions.recordPrompt(text);
+    ui.actions.recordPrompt(draftKey, text);
+    // Wherever you were reading, your message and its answer are at the end.
+    const view = focusedMotions(ui.getState());
+    if (view.tail) moveCursorTo(view, lastLine(view));
     walk.current = null;
     clear();
     const withImages = attached.length ? { images: attached } : undefined;
@@ -215,7 +221,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     if (!field) return;
     const text = field.plainText;
     if (!shouldBrowse(dir, text, field.cursorOffset, walk.current !== null)) return;
-    const step = browseHistory(ui.getState().history, walk.current?.state ?? null, dir, text);
+    const step = browseHistory(promptsOf(ui.getState().history[draftKey], store.getState().timelines[timelineKey(hostId, agentId)]?.entries), walk.current?.state ?? null, dir, text);
     if (!step) return;
     k.preventDefault();
     walk.current = step.state ? { state: step.state, shown: step.text } : null;

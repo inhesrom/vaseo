@@ -1,9 +1,31 @@
-import { BoxRenderable, TextRenderable, type MarkdownOptions, type SyntaxStyle } from "@opentui/core";
+import { BoxRenderable, TextRenderable, type CliRenderer, type MarkdownOptions, type SyntaxStyle } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
 import { useMemo } from "react";
-import { useTheme } from "../../theme/theme";
+import { commandContext } from "../../keyboard/dispatch";
+import { useTheme, type Theme } from "../../theme/theme";
+import { TOUCH } from "../../util/touch";
 import { localImages, PictureRenderable, type LoadImage } from "../images";
 import { mermaidToText } from "./mermaid";
+
+/** Copies a code block as it was written: not wrapped, and without what is drawn around it. */
+function copyButton(renderer: CliRenderer, text: string, t: Theme) {
+  const label = new TextRenderable(renderer, { content: "⧉ copy", fg: t.muted, selectable: false, wrapMode: "none" });
+  const button = new BoxRenderable(renderer, { flexShrink: 0, height: TOUCH ? 2 : 1, paddingLeft: 1 });
+  button.add(label);
+  button.onMouseDown = (e) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    commandContext()?.copy?.(text);
+    label.content = "✓ copied";
+    label.fg = t.success;
+    setTimeout(() => {
+      if (label.isDestroyed) return;
+      label.content = "⧉ copy";
+      label.fg = t.muted;
+    }, 1500);
+  };
+  return button;
+}
 
 /**
  * The agent's markdown, with ```mermaid fences drawn as diagrams.
@@ -46,7 +68,7 @@ export function Markdown({ content, syntaxStyle, fg, streaming, loadImage }: { c
         }
       }
 
-      // Every other code block: a raised panel with a dim language label, so code never blends into prose.
+      // Every other code block: a raised panel with a dim language label and a copy button, so code never blends into prose.
       const inner = ctx.defaultRender();
       if (!inner) return undefined;
       const panel = new BoxRenderable(renderer, {
@@ -56,7 +78,10 @@ export function Markdown({ content, syntaxStyle, fg, streaming, loadImage }: { c
         flexDirection: "column",
         flexShrink: 0,
       });
-      if (lang) panel.add(new TextRenderable(renderer, { content: lang, fg: t.subtle }));
+      const head = new BoxRenderable(renderer, { flexDirection: "row", justifyContent: "space-between", flexShrink: 0 });
+      head.add(new TextRenderable(renderer, { content: lang, fg: t.subtle }));
+      head.add(copyButton(renderer, code.text, t));
+      panel.add(head);
       panel.add(inner);
       return panel;
     },

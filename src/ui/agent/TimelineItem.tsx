@@ -46,7 +46,7 @@ export function TimelineItem(p: ItemProps) {
     case "user_message":
       return (
         <box border={["left"]} customBorderChars={BAR} borderColor={t.info} backgroundColor={t.raised} flexShrink={0}>
-          <Links paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
+          <Links cwd={p.cwd} paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
             {item.text.trim() || !item.images?.length ? <text fg={t.text} wrapMode="word">{item.text.trim()}</text> : null}
             {p.loadImage ? item.images?.map((image, i) => (
               <image-view key={image.id} source={image.path} load={p.loadImage!} label={image.fileName} color={t.subtle} marginTop={i || item.text.trim() ? 1 : 0} />
@@ -58,7 +58,7 @@ export function TimelineItem(p: ItemProps) {
     case "assistant_message":
       if (!item.text.trim()) return null;
       return (
-        <Links paddingLeft={GUTTER} flexShrink={0}>
+        <Links cwd={p.cwd} paddingLeft={GUTTER} flexShrink={0}>
           <Markdown content={item.text.trim()} syntaxStyle={p.syntaxStyle} fg={t.text} streaming={p.streaming} loadImage={p.loadImage} />
         </Links>
       );
@@ -71,7 +71,7 @@ export function TimelineItem(p: ItemProps) {
       if (p.showThoughts || p.expanded) {
         return (
           <box flexShrink={0} onMouseDown={(e) => { if (!linkAt(renderer, e)) p.onToggle(); }}>
-            <Links flexDirection="row" flexShrink={0}>
+            <Links cwd={p.cwd} flexDirection="row" flexShrink={0}>
               <text fg={t.subtle} flexShrink={0}>{"∴ "}</text>
               <text fg={t.muted} attributes={TextAttributes.ITALIC} wrapMode="word" flexGrow={1}>{text}</text>
             </Links>
@@ -101,7 +101,7 @@ export function TimelineItem(p: ItemProps) {
             </span>
           </ActivityLine>
           {p.expanded ? (
-            <Links paddingLeft={2} flexDirection="column" flexShrink={0}>
+            <Links cwd={p.cwd} paddingLeft={2} flexDirection="column" flexShrink={0}>
               {toolBody(item).map((l, i) => (
                 <text key={i} fg={toneColor(l.tone, t)} wrapMode="none">{truncate(l.text, p.width - 2) || " "}</text>
               ))}
@@ -129,7 +129,7 @@ export function TimelineItem(p: ItemProps) {
 
     case "error":
       return (
-        <Links flexDirection="row" flexShrink={0}>
+        <Links cwd={p.cwd} flexDirection="row" flexShrink={0}>
           <text fg={t.error} flexShrink={0}>{"✗ "}</text>
           <text fg={t.error} wrapMode="word" flexGrow={1}>{item.message}</text>
         </Links>
