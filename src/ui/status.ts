@@ -11,6 +11,8 @@ export function workspaceStatusGlyph(status: WorkspaceStatus | null, t: Theme): 
       return { glyph: "●", color: t.success };
     case "failed":
       return { glyph: "✗", color: t.error };
+    case "waiting":
+      return { glyph: "◌", color: t.info };
     case "done":
       return { glyph: "○", color: t.subtle };
     default:

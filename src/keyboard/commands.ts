@@ -156,10 +156,11 @@ export function confirmRemoveProject(c: Pick<CommandCtx, "ui" | "store">, hostId
   const host = c.store.getState().hosts[hostId];
   const project = host?.projects[projectId];
   if (!project) return;
+  const where = Object.keys(c.store.getState().hosts).length > 1 ? `Paseo on ${host.config.label}` : "Paseo";
   c.ui.actions.openModal({
     kind: "confirm",
     title: "Remove project?",
-    body: `Remove “${project.projectCustomName || project.projectDisplayName || projectId}” from Paseo? All its workspaces and agents will be archived and terminals stopped. The project folder stays on disk; Paseo may remove managed worktrees.`,
+    body: `Remove “${project.projectCustomName || project.projectDisplayName || projectId}” from ${where}? All its workspaces and agents will be archived and terminals stopped. The project folder stays on disk; Paseo may remove managed worktrees.`,
     confirmLabel: "Remove",
     action: "project.remove",
     payload: { hostId, projectId },
@@ -347,6 +348,9 @@ export const COMMANDS: Command[] = [
     c.ui.actions.cycleFocus(c.settings.getState().settings.panelSide);
   } },
   { id: "sidebar.toggle", title: "Toggle sidebar", short: "sidebar", group: "Navigation", keys: ["ctrl+b", "space e"], inComposer: true, run: (c) => c.ui.actions.toggleSidebar() },
+  { id: "sidebar.groupBy", title: "Group workspaces by…", short: "group workspaces", group: "Navigation", keys: ["space o"],
+    detail: (c) => c.settings.getState().settings.groupBy,
+    run: (c) => c.ui.actions.openModal({ kind: "groupBy" }) },
   // Bare keys never reach a command while composing (see dispatch), so these only focus from outside.
   { id: "composer.focus", title: "Write a message", group: "Agent", keys: ["i"], when: hasAgent, run: focusComposer },
   // Enter opens the composer only from the conversation: in the sidebar it opens a workspace.
@@ -508,7 +512,7 @@ export const COMMANDS: Command[] = [
   { id: "agent.delete", title: "Delete agent…", group: "Agent", keys: ["X"],
     when: (c) => hasAgent(c) && c.ui.getState().focus !== "sidebar", run: confirmDeleteAgent },
 
-  { id: "hosts.open", title: "Switch host…", group: "Hosts", keys: ["H", "space h h"], run: (c) => c.ui.actions.openModal({ kind: "hosts" }) },
+  { id: "hosts.open", title: "Edit hosts…", group: "Hosts", keys: ["H", "space h h"], run: (c) => c.ui.actions.openModal({ kind: "hosts" }) },
   { id: "hosts.add", title: "Add host…", group: "Hosts", keys: ["space h a"], run: (c) => c.ui.actions.openModal({ kind: "addHost" }) },
 
   { id: "hosts.forget", title: "Forget this host's password on this device", short: "forget password", group: "Hosts", keys: ["space h f"],
@@ -545,12 +549,13 @@ export const COMMANDS: Command[] = [
 /** View-local keys, documented in help but handled by the views themselves. */
 export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Sidebar", keys: "↑↓ j k", title: "Move" },
-  { group: "Sidebar", keys: "⏎ / Space", title: "Open workspace · fold project" },
+  { group: "Sidebar", keys: "⏎ / Space", title: "Open workspace · fold group" },
   { group: "Sidebar", keys: "a", title: "Archive workspace / remove project…" },
   { group: "Sidebar", keys: "X  a", title: "Archive the workspace…" },
   { group: "Sidebar", keys: "f  x", title: "Favourite · hide (Ctrl-K shows hidden)" },
   { group: "Sidebar", keys: "O", title: "Open in VS Code · Zed · Finder · GitHub…" },
   { group: "Sidebar", keys: "h l", title: "Fold / unfold" },
+  { group: "Sidebar", keys: "s", title: "Group by project, status or nothing" },
   { group: "Tabs", keys: "`", title: "Last used tab" },
   { group: "Tabs", keys: "x", title: "Close tab (it keeps running)" },
   { group: "Terminal", keys: "i / ⏎", title: "Type in the terminal" },

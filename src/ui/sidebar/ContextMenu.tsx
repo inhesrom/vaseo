@@ -8,8 +8,9 @@ import { useTheme } from "../../theme/theme";
 import { copyForUser } from "../../util/clipboard";
 import { padEnd, truncate } from "../text";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
-import { menuAgentTarget, menuItems, menuTitle, menuWorkspace, type MenuAction, type MenuItem } from "./menu-model";
-import { hideWorkspace, setFavourite } from "./workspace-actions";
+import { menuAgentTarget, menuItems, menuTitle, menuWorkspace, type MenuItem } from "./menu-model";
+import { projectKey } from "./model";
+import { hideWorkspace, setFavourite, showWorkspace } from "./workspace-actions";
 
 /** The menu opens at the click; keep it on screen. */
 export function menuPlacement(x: number, y: number, width: number, height: number, term: { width: number; height: number }) {
@@ -25,11 +26,16 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
   const { ui, store, runtimes } = useApp();
   const term = useTerminalDimensions();
   const renderer = useRenderer();
-  const host = useSession((s) => s.hosts[hostId]);
+  const hosts = useSession((s) => s.hosts);
+  const host = hosts[hostId];
+  const also = (target.kind === "project" ? target.also ?? [] : []).flatMap((p) => {
+    const h = hosts[p.hostId];
+    return h ? [{ ...p, label: h.config.label, workspaces: h.workspaces }] : [];
+  });
   const collapsed = useUi((s) => s.collapsed);
   const hidden = useUi((s) => s.hiddenWorkspaces);
   const showHidden = useUi((s) => s.showHiddenWorkspaces);
-  const items = host ? menuItems({ ...host, collapsed, hidden, showHidden }, hostId, target) : [];
+  const items = host ? menuItems({ ...host, label: host.config.label, also, collapsed, hidden, showHidden }, hostId, target) : [];
   const title = host ? menuTitle(host, target) : "";
   const [cursor, show] = useState(() => Math.max(0, items.findIndex((i) => !i.disabled)));
   // Keys can arrive faster than React re-renders, so the cursor lives in a ref too.
@@ -41,23 +47,24 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
   const live = useRef({ items });
   live.current = { items };
 
-  const perform = (action: MenuAction) => {
+  const perform = ({ id: action, label, on }: MenuItem) => {
     if (!host) return;
     const w = menuWorkspace(host, target);
     switch (action) {
       case "toggle":
-        if (target.kind === "project") ui.actions.toggleCollapsed(`${hostId}:${target.projectId}`);
+        if (target.kind !== "project") return;
+        for (const p of [{ hostId, projectId: target.projectId }, ...also]) ui.actions.toggleCollapsed(projectKey(p.hostId, p.projectId), label === "Collapse");
         return;
       case "open":
         if (w) {
-          ui.actions.selectWorkspace(hostId, w.id);
+          showWorkspace({ ui, store, runtimes }, hostId, w.id);
           ui.actions.setFocus("main");
         }
         return;
       case "newAgent": {
         const where = menuAgentTarget(host, hostId, target);
         if (!where) return;
-        ui.actions.selectWorkspace(hostId, where.workspaceId);
+        showWorkspace({ ui, store, runtimes }, hostId, where.workspaceId);
         ui.actions.openModal({ kind: "newAgent", target: where });
         return;
       }
@@ -92,7 +99,7 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
         if (w) confirmArchiveWorkspace({ ui, store }, hostId, w.id);
         return;
       case "removeProject":
-        if (target.kind === "project") confirmRemoveProject({ ui, store }, hostId, target.projectId);
+        if (on) confirmRemoveProject({ ui, store }, on.hostId, on.projectId);
         return;
     }
   };
@@ -100,7 +107,7 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
   const run = (item: MenuItem | undefined) => {
     if (!item || item.disabled) return;
     ui.actions.closeModal();
-    perform(item.id);
+    perform(item);
   };
 
   useKeyboard((k) => {
@@ -149,7 +156,7 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
           const hint = it.hint ?? "";
           return (
             <box
-              key={it.id}
+              key={it.on ? `${it.id}:${it.on.hostId}` : it.id}
               height={row}
               flexShrink={0}
               backgroundColor={sel ? t.element : undefined}

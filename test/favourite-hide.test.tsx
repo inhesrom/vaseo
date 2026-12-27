@@ -47,7 +47,7 @@ describe("favourite", () => {
     let refuse = false;
     const runtimes = { get: () => ({ setPinned: async (id: string, p: boolean) => { if (refuse) throw new Error("daemon said no"); calls.push([id, p]); } }) } as never;
     const ctx = { ui, store, runtimes, hostId: "h" };
-    const order = () => buildSidebarRows({ hostId: "h", projects: {}, workspaces: store.getState().hosts.h!.workspaces, agents: {}, collapsed: {} })
+    const order = () => buildSidebarRows({ hosts: [{ hostId: "h", label: "h", projects: {}, workspaces: store.getState().hosts.h!.workspaces, agents: {} }], collapsed: {} })
       .filter((r) => r.kind === "workspace").map((r) => (r as any).workspaceId);
     expect(order()).toEqual(["b", "a"]);
     setFavourite(ctx, "a");
@@ -67,17 +67,17 @@ describe("favourite", () => {
 
 describe("hidden workspaces", () => {
   const input = (hidden: Record<string, true>, show = false) => ({
-    hostId: "h", projects: { p: { projectId: "p", projectDisplayName: "proj" } as any, q: { projectId: "q", projectDisplayName: "only-hidden" } as any },
-    workspaces: { a: ws("a"), b: ws("b"), c: ws("c", { projectId: "q" }) }, agents: {} as any, collapsed: {} as any, hidden, showHiddenWorkspaces: show,
+    hosts: [{ hostId: "h", label: "h", projects: { p: { projectId: "p", projectDisplayName: "proj" } as any, q: { projectId: "q", projectDisplayName: "only-hidden" } as any },
+    workspaces: { a: ws("a"), b: ws("b"), c: ws("c", { projectId: "q" }) }, agents: {} as any }], collapsed: {} as any, hidden, showHiddenWorkspaces: show,
   });
 
   test("hiding takes the workspace out; the project stays with its count; showing lists it dimmed", () => {
     const hidden = { "h:a": true as const, "h:c": true as const };
     const rows = buildSidebarRows(input(hidden));
     expect(rows.filter((r) => r.kind === "workspace").map((r: any) => r.workspaceId)).toEqual(["b"]);
-    const p = rows.find((r) => r.kind === "project" && r.projectId === "p") as any;
+    const p = rows.find((r) => r.kind === "project" && r.projects[0]!.projectId === "p") as any;
     expect(p).toMatchObject({ workspaceCount: 1, hiddenCount: 1 });
-    expect(rows.find((r) => r.kind === "project" && r.projectId === "q")).toMatchObject({ workspaceCount: 0, hiddenCount: 1 });
+    expect(rows.find((r) => r.kind === "project" && r.projects[0]!.projectId === "q")).toMatchObject({ workspaceCount: 0, hiddenCount: 1 });
     const shown = buildSidebarRows(input(hidden, true));
     // Projects with no activity sort alphabetically after the busy ones ("only-hidden" < "proj").
     expect(shown.filter((r) => r.kind === "workspace").map((r: any) => [r.workspaceId, r.hidden])).toEqual([["c", true], ["a", true], ["b", false]]);

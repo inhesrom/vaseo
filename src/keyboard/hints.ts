@@ -41,15 +41,17 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
   if (u.focus === "panel") return { here: [hint("j/k", "move"), hint("[ ]", "files · changes · PR"), ...cmd("panel.toggle", "close panel"), hint("Esc", "back")], always };
   if (u.focus === "sidebar") {
     const onWorkspace = !!u.cursor?.includes(":ws:");
+    const onStatus = !!u.cursor?.startsWith("~status:");
     return {
       here: [
         hint("j/k", "move"),
         hint("⏎", onWorkspace ? "open" : "fold"),
         ...cmd("agent.new", "new agent"),
         ...cmd("workspace.open", "add folder"),
-        hint("m", "menu for this row"),
+        ...(onStatus ? [] : [hint("m", "menu for this row")]),
         ...(onWorkspace ? [hint("f", "favourite"), hint("x", "hide")] : []),
-        hint("a", onWorkspace ? "archive" : "remove project"),
+        ...(onStatus ? [] : [hint("a", onWorkspace ? "archive" : "remove project")]),
+        hint("s", "group by"),
       ],
       always,
     };

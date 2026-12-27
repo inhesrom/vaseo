@@ -50,12 +50,15 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `Space s f` / `Space s g` / `/` | Find a file / search inside files / search this tab |
 | `Space w v` / `Space w s` | Split side by side / one above the other |
 | `+`, then `n` / `t` / `f` | New tab: agent / terminal / file |
+| `Space o`, or `s` in the sidebar | Group workspaces by project, by status, or not at all |
+| `Space h h` | Edit hosts: add, rename, reconnect, remove, switch |
 | `gt` `gT` `3gt` | Change tabs |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
 | `i`, `Esc` | Write a message / back to Normal mode |
 | `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |
 
+- The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders and worktrees go.
 - Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
 - Closing a tab only hides it on this device; the agent or terminal keeps running. `Space a x` stops an agent's turn.
 - Change any key under Settings, Keyboard. It warns when a key is already taken.

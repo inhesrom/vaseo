@@ -15,6 +15,8 @@ import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { Backdrop } from "./Overlay";
 import { useTheme } from "../../theme/theme";
 import { padEnd, truncate } from "../text";
+import { GROUP_BY } from "../sidebar/model";
+import { GROUP_LABELS } from "./GroupByModal";
 import { usableProviders } from "./simple";
 
 const SECTIONS = ["appearance", "agents", "hosts", "keyboard", "about"] as const;
@@ -72,6 +74,7 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
       { id: "activity", label: "Expand finished activity", value: onOff(s.expandActivity), change: () => set({ expandActivity: !live().expandActivity }) },
       { id: "panelSide", label: "Files & changes panel", value: s.panelSide === "left" ? "left" : "right", hint: "which side it opens on (C)", change: () => set({ panelSide: live().panelSide === "left" ? "right" : "left" }) },
       { id: "sidebar", label: "Sidebar width", value: s.sidebar, change: (d) => set({ sidebar: cycleIn(["narrow", "normal", "wide"] as const, live().sidebar, d) }) },
+      { id: "groupBy", label: "Group workspaces by", value: GROUP_LABELS[s.groupBy].toLowerCase(), hint: "in the sidebar", change: (d) => set({ groupBy: cycleIn(GROUP_BY, live().groupBy, d) }) },
     ],
     agents: [
       {

@@ -11,6 +11,15 @@ export interface WorkspaceCtx {
   hostId: string;
 }
 
+/** Puts a workspace on screen, making its host the active one. */
+export function showWorkspace({ ui, store, runtimes }: Omit<WorkspaceCtx, "hostId">, hostId: string, workspaceId: string): void {
+  // Selected first, so the host does not flash the workspace it had open before.
+  ui.actions.selectWorkspace(hostId, workspaceId);
+  if (store.getState().activeHostId === hostId) return;
+  store.actions.setActiveHost(hostId);
+  runtimes.setDefaultHost(hostId);
+}
+
 /**
  * Favourite/unfavourite = the daemon's pin, so it is the star Paseo Desktop shows. The row
  * updates at once and is put back if the daemon refuses.
@@ -30,16 +39,13 @@ export function setFavourite(ctx: WorkspaceCtx, workspaceId: string): void {
   );
 }
 
-/** Hides a workspace; if it is on screen, the next visible one in the sidebar takes its place. */
+/** Hides a workspace; if it is on screen, the next visible one on its host takes its place. */
 export function hideWorkspace(ctx: WorkspaceCtx, workspaceId: string): void {
   const { ui, store, hostId } = ctx;
   const host = store.getState().hosts[hostId];
   if (!host) return;
   const rows = buildSidebarRows({
-    hostId,
-    projects: host.projects,
-    workspaces: host.workspaces,
-    agents: host.agents,
+    hosts: [{ hostId, label: host.config.label, projects: host.projects, workspaces: host.workspaces, agents: host.agents }],
     collapsed: ui.getState().collapsed,
     hidden: ui.getState().hiddenWorkspaces,
   });

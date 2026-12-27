@@ -6,6 +6,7 @@ import { DEFAULT_THEME, THEMES } from "../theme/themes";
 import type { Theme } from "../theme/theme";
 import { mixHex } from "../theme/color";
 import { log } from "../log";
+import { GROUP_BY, type GroupBy } from "../ui/sidebar/model";
 
 export const SETTINGS_FILE = join(CONFIG_DIR, "config.json");
 
@@ -24,6 +25,8 @@ export interface Settings {
   /** Open finished activity groups by default. */
   expandActivity: boolean;
   sidebar: SidebarSize;
+  /** What the sidebar groups workspaces by. */
+  groupBy: GroupBy;
   /** Which side the Files / Changes / PR panel opens on. */
   panelSide: "left" | "right";
   /** Pixels, in the browser only; unset uses the default for the device. Not synced: screens differ. */
@@ -48,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showThoughts: false,
   expandActivity: false,
   sidebar: "normal",
+  groupBy: "project",
   panelSide: "right",
   agentDefaults: {},
   keymap: {},
@@ -74,6 +78,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     showThoughts: bool("showThoughts"),
     expandActivity: bool("expandActivity"),
     sidebar: r.sidebar === "narrow" || r.sidebar === "wide" ? r.sidebar : "normal",
+    groupBy: GROUP_BY.find((g) => g === r.groupBy) ?? DEFAULT_SETTINGS.groupBy,
     panelSide: r.panelSide === "left" ? "left" : "right",
     ...(typeof r.terminalShell === "string" && r.terminalShell.trim() && !r.terminalShell.includes("\0")
       ? { terminalShell: r.terminalShell.trim() } : {}),
