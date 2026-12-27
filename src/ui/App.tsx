@@ -5,9 +5,10 @@ import { useApp, useSession, useSettings, useUi } from "../stores/context";
 import { tabsKey, type Modal } from "../stores/ui";
 import { useTheme } from "../theme/theme";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { UsageModal } from "./modals/UsageModal";
 import { ExplorerPanel, PANEL_MIN_TERM_WIDTH, panelWidth } from "./explorer/ExplorerPanel";
 import { OpenInModal } from "./modals/OpenInModal";
-import { RenameWorkspaceModal } from "./modals/RenameWorkspaceModal";
+import { RenameTabModal, RenameWorkspaceModal } from "./modals/RenameModals";
 import { ArchiveWorkspaceModal } from "./modals/ArchiveWorkspaceModal";
 import { GroupByModal } from "./modals/GroupByModal";
 import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
@@ -271,6 +272,8 @@ function ModalLayer() {
       return <KeysModal command={modal.command} />;
     case "renameWorkspace":
       return <RenameWorkspaceModal hostId={modal.hostId} workspaceId={modal.workspaceId} />;
+    case "renameTab":
+      return <RenameTabModal hostId={modal.hostId} tab={modal.tab} />;
     case "openIn":
       return <OpenInModal hostId={modal.hostId} workspaceId={modal.workspaceId} />;
     case "sidebarMenu":
@@ -291,6 +294,8 @@ function ModalLayer() {
       return <ModelModal />;
     case "thinking":
       return <ThinkingModal />;
+    case "usage":
+      return <UsageModal />;
     case "agents":
       return <AgentsModal />;
     case "subagents":

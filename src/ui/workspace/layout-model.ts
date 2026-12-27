@@ -44,6 +44,9 @@ export function parseTab(id: string): { kind: TabKind; ref: string } {
   return { kind: "agent", ref: id };
 }
 
+/** Agents and terminals have names of their own; other tabs are called after what they show. */
+export const canRename = (id: string) => ["agent", "terminal"].includes(parseTab(id).kind);
+
 export const single = (tabs: WorkspaceTabs = emptyTabs()): Layout => ({ root: { type: "leaf", id: "l0", tabs }, focus: "l0", zoom: false, next: 1 });
 
 export const leaves = (node: LayoutNode): Leaf[] => (node.type === "leaf" ? [node] : [...leaves(node.a), ...leaves(node.b)]);

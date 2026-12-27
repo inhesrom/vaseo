@@ -129,6 +129,9 @@ export function compareWorkspaces(a: PaseoWorkspace, b: PaseoWorkspace): number 
   return recency(b) - recency(a);
 }
 
+/** Finished, and nobody has looked yet: what Paseo calls "Ready to review". */
+export const isUnread = (w: Pick<PaseoWorkspace, "status"> | undefined): boolean => w?.status === "attention";
+
 export function workspaceLabel(w: PaseoWorkspace): string {
   return (w.title || w.name || w.id).trim();
 }

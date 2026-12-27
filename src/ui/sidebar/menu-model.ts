@@ -1,7 +1,7 @@
 /** What the sidebar's context menu offers for a row, as pure data. */
 import type { PaseoAgent, PaseoProject, PaseoWorkspace } from "@getpaseo/client";
 import type { AgentTarget, SidebarMenuTarget } from "../../stores/ui";
-import { compareWorkspaces, projectKey, workspaceLabel, type ProjectRef } from "./model";
+import { compareWorkspaces, isUnread, projectKey, workspaceLabel, type ProjectRef } from "./model";
 
 export type MenuAction =
   | "open"
@@ -14,6 +14,8 @@ export type MenuAction =
   | "hide"
   | "unhide"
   | "showHidden"
+  | "read"
+  | "unread"
   | "archive"
   | "toggle"
   | "removeProject";
@@ -23,6 +25,8 @@ export interface MenuItem {
   label: string;
   /** Dim text on the right. */
   hint?: string;
+  /** Runs it, in the menu and on its row in the sidebar; shown as the hint. */
+  key?: string;
   /** Which host's project it acts on, when the row stands for several. */
   on?: ProjectRef;
   danger?: boolean;
@@ -74,9 +78,9 @@ export function menuItems(host: MenuHost, hostId: string, target: SidebarMenuTar
       Object.values(p.workspaces).filter((x) => x.projectId === p.projectId && !x.archivingAt && !!host.hidden?.[`${p.hostId}:${x.id}`]),
     ).length;
     return [
-      { id: "newWorkspace", label: "New workspace…", hint: "N" },
+      { id: "newWorkspace", label: "New workspace…", key: "N" },
       { id: "newAgent", label: "New agent", hint: everywhere.length > 1 ? host.label : undefined, disabled: !w },
-      ...(hiddenHere ? [{ id: "showHidden" as const, label: host.showHidden ? "Hide hidden workspaces" : `Show ${hiddenHere} hidden` }] : []),
+      ...(hiddenHere ? [{ id: "showHidden" as const, label: host.showHidden ? "Hide hidden workspaces" : `Show ${hiddenHere} hidden`, key: "U" }] : []),
       { id: "toggle", label: collapsed ? "Expand" : "Collapse", hint: "h l" },
       ...everywhere.map(({ hostId, projectId, label }) => ({
         id: "removeProject" as const,
@@ -89,15 +93,16 @@ export function menuItems(host: MenuHost, hostId: string, target: SidebarMenuTar
   return [
     { id: "open", label: "Open", hint: "⏎" },
     { id: "newAgent", label: "New agent", disabled: !w },
-    { id: "newWorkspace", label: "New workspace…", hint: "N", disabled: !w?.projectId },
-    { id: "favourite", label: w?.pinnedAt ? "Unfavourite" : "Favourite", hint: "f" },
-    { id: "openIn", label: "Open in…", hint: "O", disabled: !w },
-    { id: "rename", label: "Rename…", disabled: !w },
+    { id: "newWorkspace", label: "New workspace…", key: "N", disabled: !w?.projectId },
+    { id: "favourite", label: w?.pinnedAt ? "Unfavourite" : "Favourite", key: "f" },
+    isUnread(w) ? { id: "read", label: "Mark as read", key: "r" } : { id: "unread", label: "Mark as unread", key: "R", disabled: !w },
+    { id: "openIn", label: "Open in…", key: "O", disabled: !w },
+    { id: "rename", label: "Rename…", key: "c", disabled: !w },
     { id: "copyPath", label: "Copy path", disabled: !w || !workspaceDirectory(w) },
     hidden
-      ? { id: "unhide" as const, label: "Show in the sidebar again" }
-      : { id: "hide" as const, label: "Hide", hint: "local only" },
-    { id: "archive", label: "Archive…", danger: true },
+      ? { id: "unhide" as const, label: "Unhide", key: "u" }
+      : { id: "hide" as const, label: "Hide on this device", key: "x" },
+    { id: "archive", label: "Archive…", key: "a", danger: true },
   ];
 }
 

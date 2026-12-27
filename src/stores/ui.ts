@@ -49,6 +49,7 @@ export type Modal =
   | { kind: "sidebarMenu"; hostId: string; target: SidebarMenuTarget; /** Screen cell the menu opens at. */ x: number; y: number }
   | { kind: "openIn"; hostId: string; workspaceId: string }
   | { kind: "renameWorkspace"; hostId: string; workspaceId: string }
+  | { kind: "renameTab"; hostId: string; tab: string }
   | { kind: "jump"; only?: "files" | "tabs" }
   | { kind: "prompt"; prompt: ":" | "/" | "grep" }
   /** What it holds is in `newWorkspace`, so work can go on with the dialog closed. */
@@ -59,6 +60,7 @@ export type Modal =
   | { kind: "mode" }
   | { kind: "thinking" }
   | { kind: "agents" }
+  | { kind: "usage" }
   | { kind: "subagents" }
   | { kind: "confirm"; title: string; body: string; confirmLabel: string; action: string; payload?: unknown };
 

@@ -13,15 +13,16 @@ import { activateTab, closeTab as closeTabModel, cycleTab, openTab, selectTabInd
 import { composerHandle } from "../ui/agent/composer-handle";
 import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 import type { RuntimeManager } from "../paseo/runtime-manager";
+import { usageSummary } from "../paseo/usage";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { SessionStore } from "../stores/session";
 import type { SettingsStore } from "../stores/settings";
 import { panelShown, layoutOf, tabsKey, type UiStore } from "../stores/ui";
 import { openAddFolder, openNewWorkspace } from "../ui/new-workspace/open";
-import { workspaceLabel } from "../ui/sidebar/model";
-import { hideWorkspace, setFavourite } from "../ui/sidebar/workspace-actions";
+import { isUnread, workspaceLabel } from "../ui/sidebar/model";
+import { hideWorkspace, setFavourite, setRead, unhideWorkspace } from "../ui/sidebar/workspace-actions";
 
-const { parseTab, tabId } = L;
+const { canRename, parseTab, tabId } = L;
 
 export interface CommandCtx {
   ui: UiStore;
@@ -271,6 +272,18 @@ export async function grepFiles(c: CommandCtx, text: string) {
 }
 const GREP = `{ if command -v rg >/dev/null 2>&1; then rg --smart-case --line-number --heading --color=always -- "$1"; else git grep -n -i --heading --break --color=always -e "$1"; fi || echo "Nothing found for: $1"; } 2>&1 | less -R`;
 
+/** The open tab, when it has a name of its own: files, diffs and pull requests are called what they are. */
+const renamableTab = (c: CommandCtx) => {
+  const { hostId } = selection(c);
+  const tab = c.ui.getState().pickerOpen ? null : tabsOf(c)?.active;
+  return hostId && tab && canRename(tab) ? { hostId, tab } : null;
+};
+
+const markSelected = (c: CommandCtx, read: boolean) => {
+  const { hostId, workspaceId } = selection(c);
+  if (hostId && workspaceId) return setRead({ ui: c.ui, store: c.store, runtimes: c.runtimes, hostId }, workspaceId, read);
+};
+
 const motion = (c: CommandCtx) => focusedMotions(c.ui.getState());
 
 function changeTextSize(c: CommandCtx, by: number) {
@@ -339,6 +352,11 @@ export const COMMANDS: Command[] = [
     run: (c) => {
       c.ui.actions.setPickerOpen(true);
       c.ui.actions.setFocus("main");
+    } },
+  { id: "tab.rename", title: "Rename this tab…", short: "rename", group: "Tabs", keys: ["space b r"], when: (c) => !!renamableTab(c),
+    run: (c) => {
+      const tab = renamableTab(c);
+      if (tab) c.ui.actions.openModal({ kind: "renameTab", ...tab });
     } },
   { id: "newtab.terminal", title: "New terminal, on the new tab page", group: "Tabs", keys: ["t"], hidden: true, when: inPicker, run: newTerminal },
   { id: "newtab.file", title: "Find a file, on the new tab page", group: "Tabs", keys: ["f"], hidden: true, when: inPicker, run: (c) => c.ui.actions.openModal({ kind: "jump", only: "files" }) },
@@ -412,6 +430,21 @@ export const COMMANDS: Command[] = [
       const { hostId, workspaceId } = selection(c);
       if (hostId && workspaceId) hideWorkspace({ ui: c.ui, store: c.store, runtimes: c.runtimes, hostId }, workspaceId);
     } },
+  { id: "workspace.unhide", title: "Unhide this workspace", group: "Workspace", keys: [],
+    when: (c) => {
+      const { hostId, workspaceId } = selection(c);
+      return !!c.ui.getState().hiddenWorkspaces[`${hostId}:${workspaceId}`];
+    },
+    run: (c) => {
+      const { hostId, workspaceId } = selection(c);
+      if (hostId && workspaceId) unhideWorkspace({ ui: c.ui, store: c.store, runtimes: c.runtimes, hostId }, workspaceId);
+    } },
+  { id: "workspace.read", title: "Mark this workspace as read", group: "Workspace", keys: [],
+    when: (c) => isUnread(selection(c).workspace),
+    run: (c) => markSelected(c, true) },
+  { id: "workspace.unread", title: "Mark this workspace as unread", group: "Workspace", keys: [],
+    when: (c) => !!selection(c).workspace && !isUnread(selection(c).workspace),
+    run: (c) => markSelected(c, false) },
   { id: "workspace.hidden.toggle", title: "Show hidden workspaces", group: "Workspace", keys: [],
     when: (c) => Object.keys(c.ui.getState().hiddenWorkspaces).length > 0,
     detail: (c) => (c.ui.getState().showHiddenWorkspaces ? "on" : "off"),
@@ -506,6 +539,12 @@ export const COMMANDS: Command[] = [
       return id && id !== "default" ? id : undefined;
     },
     run: (c) => c.ui.actions.openModal({ kind: "thinking" }) },
+  { id: "usage.open", title: "Usage and limits…", short: "usage", group: "Agent", keys: ["space u"], when: (c) => !!selection(c).hostId,
+    detail: (c) => {
+      const { hostId, agentId } = selection(c);
+      return usageSummary(c.store.getState().usage[`${hostId}:${agentId}`]).map((p) => p.text).join(" · ") || undefined;
+    },
+    run: (c) => c.ui.actions.openModal({ kind: "usage" }) },
   { id: "agent.permissions", title: "Answer questions & review permissions", short: "answer", group: "Agent", keys: ["p", "space a p"],
     when: (c) => Object.values(selection(c).host?.agents ?? {}).some((a) => (a.pendingPermissions?.length ?? 0) > 0),
     run: (c) => c.ui.actions.openModal({ kind: "permissions" }) },
@@ -558,11 +597,15 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Sidebar", keys: "⏎ / Space", title: "Open workspace · fold group" },
   { group: "Sidebar", keys: "a", title: "Archive workspace / remove project…" },
   { group: "Sidebar", keys: "X  a", title: "Archive the workspace…" },
-  { group: "Sidebar", keys: "f  x", title: "Favourite · hide (Ctrl-K shows hidden)" },
+  { group: "Sidebar", keys: "f  x", title: "Favourite · hide" },
+  { group: "Sidebar", keys: "c", title: "Change the workspace's name…" },
+  { group: "Sidebar", keys: "u  U", title: "Unhide · show or stop showing hidden workspaces" },
+  { group: "Sidebar", keys: "r  R", title: "Mark as read · unread" },
   { group: "Sidebar", keys: "O", title: "Open in VS Code · Zed · Finder · GitHub…" },
   { group: "Sidebar", keys: "h l", title: "Fold / unfold" },
   { group: "Sidebar", keys: "s", title: "Group by project, status or nothing" },
   { group: "Tabs", keys: "`", title: "Last used tab" },
+  { group: "Tabs", keys: "right-click", title: "Rename an agent or terminal…" },
   { group: "Tabs", keys: "x", title: "Close tab (it keeps running)" },
   { group: "Terminal", keys: "i / ⏎", title: "Type in the terminal" },
   { group: "Terminal", keys: "^\\ ^N  or F2", title: "Stop typing in it" },
@@ -576,6 +619,7 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "File", keys: "*  #", title: "Next / previous use of this word" },
   { group: "File", keys: "v  V", title: "Select characters · lines" },
   { group: "File", keys: "yy  yw  y$ …", title: "Copy a line, or up to a motion" },
+  { group: "File", keys: "r  o", title: "HTML: page or source · open in a browser" },
   { group: "Move", keys: "5j", title: "A number repeats the next key, in lists too" },
   { group: "Move", keys: "v … y", title: "Select lines, then copy them" },
   { group: "Conversation", keys: "e  r", title: "Expand activity · show thoughts" },

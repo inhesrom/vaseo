@@ -99,6 +99,7 @@ async function touch(name, width, height, panes) {
   await t.ev(() => document.activeElement.blur()); await t.wait(200); await tapText("hello by touch", 700);
   expect(`${name}: long press shows a message as text`, await t.ev(() => [document.getElementById("copy").open, document.getElementById("copy-text").textContent]), [true, "hello by touch"]); await t.shot("copy");
   await t.page.tap("#copy-close"); await t.wait(150); expect(`${name}: and closes`, await t.ui("modal"), null);
+  await htmlPage(name, t, tap); await nav("chat");
   await links(name, t, tap);
   await images(name, t, tap);
   await t.ev(() => vaseo.state.ui.actions.openModal({ kind: "settings", section: "appearance" })); await t.wait(250); await t.shot("settings");
@@ -159,6 +160,21 @@ async function touch(name, width, height, panes) {
   await t.page.context().close();
 }
 
+/** Opens an HTML file: its text in the pane, then the page itself, which may not run or fetch anything. */
+async function htmlPage(name, t, press) {
+  const left = []; await t.page.context().route("https://example.com/pixel.png", (r) => { left.push(r.request().url()); return r.abort(); }); // what the page's policy blocks never gets here
+  const was = await t.ev(() => vaseo.state.ui.getState().tabs["demo:w-checkout"].active);
+  const title = await t.page.title();
+  await t.ev(() => { const { ui } = vaseo.state; ui.actions.openFile("docs/coverage.html"); ui.actions.setFocus("main"); }); await t.wait(500); await t.shot("html");
+  expect(`${name}: an HTML file is drawn, not listed`, [/Coverage\W+report/.test(await t.text()), (await t.text()).includes("<h1>")], [true, false]);
+  const at = await t.find("open ↗"); if (at) await press(...at); await t.wait(600); await t.shot("html-page");
+  const frame = t.page.frames().find((f) => f !== t.page.mainFrame());
+  expect(`${name}: open shows the page with its own styles`, frame && await frame.locator("h1").evaluate((e) => [e.textContent, getComputedStyle(e).color], null, { timeout: 2000 }).catch((e) => String(e)), ["Coverage report", "rgb(200, 30, 90)"]);
+  expect(`${name}: its scripts do not run and its pictures are not fetched`, [await frame?.locator("body").getAttribute("data-ran", { timeout: 2000 }), await t.page.title() === title, left], [null, true, []]);
+  await t.page.click("#page button"); await t.wait(200); expect(`${name}: and closes`, await t.ev(() => document.getElementById("page").open), false);
+  await t.ev((was) => { const { ui } = vaseo.state; ui.actions.closeTab("demo:w-checkout"); ui.actions.showTab("demo:w-checkout", was); }, was); await t.wait(200);
+}
+
 const d = await open("desktop", { viewport: { width: 1360, height: 800 } });
 expect("desktop: agents and terminals have tabs", await d.ev(() => vaseo.state.ui.getState().tabs["demo:w-checkout"].tabs), ["a-checkout", "a-checkout-2", "term:t1"]);
 expect("desktop: starts", (await t0(d)).includes("Checkout redesign"));
@@ -172,6 +188,7 @@ await d.shot("chat"); { const at = await d.find("‹", 0.5); await d.page.mouse.
   const copy = await d.find("⧉ copy"); if (copy) await d.page.mouse.click(...copy); await d.wait(200); expect("desktop: a code block can be copied", [!!copy, (await d.text()).includes("✓ copied")], [true, true]); await d.shot("copied");
   expect("desktop: the files panel starts open", await d.ui("panelOpen")); const close = await d.ev(() => { const { term } = vaseo, r = document.querySelector("#term canvas").getBoundingClientRect(); for (let y = 3; y < term.rows; y++) { const x = term.buffer.active.getLine(y).translateToString().indexOf("›"); if (x >= 0) return [r.left + ((x + 0.5) * r.width) / term.cols, r.top + ((y + 0.5) * r.height) / term.rows]; } }); if (close) await d.page.mouse.click(...close); await d.wait(300); expect("desktop: its arrow closes it", await d.ui("panelOpen"), false); await d.shot("panel-closed");
   const cols = await d.ev(() => vaseo.term.cols); const box = await d.ev(() => { const r = document.querySelector("#term canvas").getBoundingClientRect(); return [r.right, r.top + r.height / 2]; }); await d.page.mouse.click(box[0] - 3, box[1]); await d.wait(300); expect("desktop: and the arrow at the edge opens it", [cols > 0, await d.ui("panelOpen")], [true, true]); }
+await htmlPage("desktop", d, (x, y) => d.page.mouse.click(x, y));
 await links("desktop", d, (x, y) => d.page.mouse.click(x, y));
 await images("desktop", d, (x, y) => d.page.mouse.click(x, y));
 expect("desktop: no touch controls", await d.ev(() => document.body.classList.contains("touch")), false); expect("desktop: no page errors", d.errors, []);

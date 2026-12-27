@@ -4,6 +4,7 @@ import type { HostConfig } from "../config/hosts";
 import { emptyTimeline, type TimelineState } from "../paseo/timeline";
 import { emptyChanges, type ChangesState } from "../paseo/changes";
 import { emptyFiles, type FilesState } from "../paseo/files";
+import type { UsageReport } from "../paseo/usage";
 
 /** A terminal running on the daemon, whoever started it. */
 export interface HostTerminal {
@@ -44,6 +45,8 @@ export interface SessionState {
   changes: Record<string, ChangesState>;
   /** Directory listings for the Files tab, keyed like `changes`. */
   files: Record<string, FilesState>;
+  /** What is used up of the account each open agent runs on, keyed like `timelines`. */
+  usage: Record<string, UsageReport[]>;
 }
 
 export const timelineKey = (hostId: string, agentId: string) => `${hostId}:${agentId}`;
@@ -72,6 +75,7 @@ export function createSessionStore() {
     timelines: {},
     changes: {},
     files: {},
+    usage: {},
   }));
   const { setState, getState } = store;
 
@@ -168,6 +172,17 @@ export function createSessionStore() {
         const prev = s.timelines[key] ?? emptyTimeline();
         const next = fn(prev);
         return next === prev ? s : { timelines: { ...s.timelines, [key]: next } };
+      });
+    },
+    setUsage(key: string, reports: UsageReport[]) {
+      setState((s) => ({ usage: { ...s.usage, [key]: reports } }));
+    },
+    /** The daemon read an account again: updates every agent that runs on it. */
+    updateUsageReport(hostId: string, report: UsageReport) {
+      setState((s) => {
+        const mine = Object.entries(s.usage).filter(([key, list]) => key.startsWith(`${hostId}:`) && list.some((r) => r.id === report.id));
+        if (!mine.length) return s;
+        return { usage: { ...s.usage, ...Object.fromEntries(mine.map(([key, list]) => [key, list.map((r) => (r.id === report.id ? report : r))])) } };
       });
     },
     dropTimeline(key: string) {

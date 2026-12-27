@@ -6,8 +6,20 @@ import { AppContext } from "../src/stores/context";
 import { createSessionStore } from "../src/stores/session";
 import { createSettingsStore } from "../src/stores/settings";
 import { createUiStore } from "../src/stores/ui";
+import { AppRoot } from "../src/app-root";
 import { App } from "../src/ui/App";
-import { RenameWorkspaceModal } from "../src/ui/modals/RenameWorkspaceModal";
+import { RenameWorkspaceModal } from "../src/ui/modals/RenameModals";
+
+/** Silences React's act() warnings, which mean nothing here. */
+async function quietly(work: () => Promise<void>) {
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    await work();
+  } finally {
+    console.error = origError;
+  }
+}
 
 const ws = (id: string, extra: Record<string, unknown> = {}) =>
   ({ id, projectId: "p", projectDisplayName: "proj", name: id, title: id, status: "done", workspaceKind: "local_checkout",
@@ -33,6 +45,11 @@ function setup(opts: { title?: string | null; reject?: boolean } = {}) {
         if (opts.reject) throw new Error("daemon said no");
         return { title };
       },
+      renameAgent: async (id: string, name: string) => {
+        if (opts.reject) throw new Error("daemon said no");
+        calls.push([id, name]);
+      },
+      renameTerminal: async (id: string, name: string) => void calls.push([id, name]),
     }),
   } as never;
   const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
@@ -120,6 +137,87 @@ describe("renaming a workspace", () => {
   });
 });
 
+describe("rename keys", () => {
+  const mount = async (s: ReturnType<typeof setup>) => {
+    const t = await testRender(<AppRoot state={s} />, { width: 100, height: 28 });
+    const settle = async () => {
+      await Bun.sleep(20);
+      await t.renderOnce();
+    };
+    const type = async (keys: string) => {
+      for (const ch of keys) t.mockInput.pressKey(ch);
+      await settle();
+    };
+    await settle();
+    return { t, settle, type };
+  };
+
+  test("c in the sidebar renames the row's workspace, and is not typed into the name", () => quietly(async () => {
+    const s = setup();
+    const { t, settle, type } = await mount(s);
+    await type("c");
+    expect(s.ui.getState().modal).toEqual({ kind: "renameWorkspace", hostId: "h", workspaceId: "w1" });
+    await type("-new");
+    t.mockInput.pressEnter();
+    await settle();
+    expect(s.calls).toEqual([["w1", "w1-new"]]);
+    t.renderer.destroy();
+  }));
+
+  test("Space b r renames the open agent or terminal; an empty name is refused", () => quietly(async () => {
+    const s = setup();
+    s.store.actions.setTerminals("h", [{ id: "t1", workspaceId: "w1", name: "zsh", title: "vim" }]);
+    const { t, settle, type } = await mount(s);
+    s.ui.actions.setFocus("main");
+    s.ui.actions.updateTabs("h:w1", (x) => ({ ...x, tabs: ["a", "term:t1", "file:README.md"], active: "a" }));
+    await settle();
+    await type(" br");
+    expect(s.ui.getState().modal).toEqual({ kind: "renameTab", hostId: "h", tab: "a" });
+    t.mockInput.pressBackspace();
+    await settle();
+    t.mockInput.pressEnter();
+    await settle();
+    expect(t.captureCharFrame()).toContain("Type a name");
+    await type("Parser");
+    t.mockInput.pressEnter();
+    await settle();
+    expect(s.calls).toEqual([["a", "Parser"]]);
+    expect(s.ui.getState().modal).toBeNull();
+
+    s.ui.actions.updateTabs("h:w1", (x) => ({ ...x, active: "term:t1" }));
+    await settle();
+    s.ui.actions.setFocus("main");
+    await type(" br");
+    expect(t.captureCharFrame()).toContain("Rename terminal");
+    await type("2");
+    t.mockInput.pressEnter();
+    await settle();
+    expect(s.calls.at(-1)).toEqual(["t1", "vim2"]);
+
+    s.ui.actions.updateTabs("h:w1", (x) => ({ ...x, active: "file:README.md" }));
+    s.ui.actions.setFocus("main");
+    await settle();
+    await type(" br");
+    expect(s.ui.getState().modal).toBeNull(); // a file's name is its own
+    t.renderer.destroy();
+  }));
+
+  test("right-clicking a tab renames that one; a refusal stays open", () => quietly(async () => {
+    const s = setup({ reject: true });
+    const { t, settle, type } = await mount(s);
+    const lines = t.captureCharFrame().split("\n");
+    const y = lines.findIndex((l) => l.includes("○ A"));
+    await t.mockMouse.click(lines[y]!.indexOf("○ A"), y, 2);
+    await settle();
+    expect(s.ui.getState().modal).toEqual({ kind: "renameTab", hostId: "h", tab: "a" });
+    await type("B");
+    t.mockInput.pressEnter();
+    await settle();
+    expect(t.captureCharFrame()).toContain("daemon said no");
+    t.renderer.destroy();
+  }));
+});
+
 describe("the sidebar's archive keys and menu", () => {
   test("X archives the row's workspace, even with an agent open (it is not the delete-agent key there)", async () => {
     const origError = console.error;
@@ -169,7 +267,7 @@ describe("the sidebar's archive keys and menu", () => {
       const frame = t.captureCharFrame();
       expect(frame).toContain("Rename…");
       expect(frame).toContain("Archive…");
-      for (let i = 0; i < 5; i++) t.mockInput.pressArrow("down"); // Open, New agent, New workspace, Favourite, Open in…, Rename…
+      for (let i = 0; i < 6; i++) t.mockInput.pressArrow("down"); // Open, New agent, New workspace, Favourite, Mark as unread, Open in…, Rename…
       t.mockInput.pressEnter();
       await Bun.sleep(20);
       await t.renderOnce();

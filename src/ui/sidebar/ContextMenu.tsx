@@ -2,6 +2,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useRenderer, useTerminalDimensions } from "@opentui/react";
 import { useRef, useState } from "react";
 import { dialogCount, stepBy } from "../../keyboard/motions";
+import { specOf } from "../../keyboard/keys";
 import { useApp, useSession, useUi } from "../../stores/context";
 import type { SidebarMenuTarget } from "../../stores/ui";
 import { TOUCH } from "../../util/touch";
@@ -12,7 +13,9 @@ import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/co
 import { menuAgentTarget, menuItems, menuTitle, menuWorkspace, type MenuItem } from "./menu-model";
 import { projectKey } from "./model";
 import { openNewWorkspace } from "../new-workspace/open";
-import { hideWorkspace, setFavourite, showWorkspace } from "./workspace-actions";
+import { hideWorkspace, setFavourite, setRead, showWorkspace, unhideWorkspace } from "./workspace-actions";
+
+const hintOf = (i: MenuItem) => i.key ?? i.hint ?? "";
 
 /** The menu opens at the click; keep it on screen. */
 export function menuPlacement(x: number, y: number, width: number, height: number, term: { width: number; height: number }) {
@@ -89,7 +92,11 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
         return;
       }
       case "unhide":
-        if (target.kind === "workspace") ui.actions.showWorkspace(`${hostId}:${target.workspaceId}`);
+        if (target.kind === "workspace") unhideWorkspace({ ui, store, runtimes, hostId }, target.workspaceId);
+        return;
+      case "read":
+      case "unread":
+        if (w) void setRead({ ui, store, runtimes, hostId }, w.id, action === "read");
         return;
       case "showHidden":
         ui.actions.toggleHiddenWorkspaces();
@@ -132,9 +139,11 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
     if (k.name === "down" || k.name === "j" || k.name === "tab") return step(n);
     if (k.name === "up" || k.name === "k") return step(-n);
     if (k.name === "return" || k.name === "enter") return run(list[c]);
+    const pressed = specOf(k);
+    run(list.find((i) => i.key === pressed));
   });
 
-  const labelW = Math.max(...items.map((i) => i.label.length + (i.hint ? i.hint.length + 2 : 0)), title.length, 14);
+  const labelW = Math.max(...items.map((i) => i.label.length + (hintOf(i) ? hintOf(i).length + 2 : 0)), title.length, 14);
   const width = Math.min(term.width - 2, labelW + 6);
   const inner = width - 4;
   const row = TOUCH ? 2 : 1;
@@ -162,7 +171,7 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
         {items.map((it, i) => {
           const sel = i === cursor && !it.disabled;
           const fg = it.disabled ? t.subtle : it.danger ? t.error : sel ? t.text : t.muted;
-          const hint = it.hint ?? "";
+          const hint = hintOf(it);
           return (
             <box
               key={it.on ? `${it.id}:${it.on.hostId}` : it.id}

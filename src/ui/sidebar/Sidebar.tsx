@@ -17,7 +17,7 @@ import { placeRows, scrollToShow, type PlacedRow } from "./layout";
 import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
 import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { openNewWorkspace } from "../new-workspace/open";
-import { hideWorkspace, setFavourite, showWorkspace, type WorkspaceCtx } from "./workspace-actions";
+import { hideWorkspace, setFavourite, setRead, showWorkspace, unhideWorkspace, type WorkspaceCtx } from "./workspace-actions";
 
 export const SIDEBAR_MAX_WIDTH = 38;
 /** Up to 36 columns, but never more than ~40% of a narrow terminal. */
@@ -114,6 +114,16 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
         // X (shift) archives — the a key's confirm; plain x hides it from the list.
         if (k.shift) return row?.kind === "workspace" && confirmArchiveWorkspace({ ui, store }, row.hostId, row.workspaceId);
         return row && withRow(row, hideWorkspace);
+      case "c":
+        if (k.shift || k.ctrl || k.meta || k.option || k.super) return;
+        return row && withRow(row, ({ hostId }, workspaceId) => ui.actions.openModal({ kind: "renameWorkspace", hostId, workspaceId }));
+      case "u":
+        if (k.ctrl || k.meta || k.option || k.super) return;
+        if (k.shift) return ui.actions.toggleHiddenWorkspaces();
+        return row && withRow(row, unhideWorkspace);
+      case "r":
+        if (k.ctrl || k.meta || k.option || k.super) return;
+        return row && withRow(row, (ctx, id) => void setRead(ctx, id, !k.shift));
       case "m":
         return menuAtCursor();
       case "s":

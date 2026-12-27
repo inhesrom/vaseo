@@ -7,6 +7,7 @@ import type { AppContextValue } from "../src/stores/context";
 import { emptyChanges, type ChangesState, type DiffFile, type DiffToken } from "../src/paseo/changes";
 import { emptyFiles, type DirEntry } from "../src/paseo/files";
 import { emptyTimeline, hydrateTimeline } from "../src/paseo/timeline";
+import type { UsageReport } from "../src/paseo/usage";
 import { changesKey, timelineKey } from "../src/stores/session";
 
 export const HOST = "demo";
@@ -215,6 +216,27 @@ export function CardField({ onChange }: Props) {
 }
 `;
 
+const inMinutes = (n: number) => new Date(Date.now() + n * 60_000).toISOString();
+/** Accounts with their limits, as a daemon reports them. */
+export const usage = (): UsageReport[] => [
+  {
+    id: "claude", sourceId: "claude", sourceLabel: "Claude", account: { label: "you@acme.dev" }, fetchedAt: iso(1),
+    report: { status: "available", planLabel: "Max 20x", windows: [
+      { id: "five_hour", label: "Session", shortLabel: "5h", summary: true, usedPct: 34, resetsAt: inMinutes(134), durationSeconds: 18_000 },
+      { id: "weekly", label: "Weekly", shortLabel: "wk", summary: true, usedPct: 78, resetsAt: inMinutes(3_300), durationSeconds: 604_800, tone: "warning" },
+      { id: "weekly_opus", label: "Weekly · Opus", shortLabel: "wk Opus", usedPct: 52, resetsAt: inMinutes(3_300), durationSeconds: 604_800 },
+    ] },
+  },
+  {
+    id: "codex", sourceId: "codex", sourceLabel: "Codex", account: { label: "you@acme.dev" }, fetchedAt: iso(4),
+    report: { status: "available", planLabel: "Pro", windows: [
+      { id: "session", label: "Session", shortLabel: "5h", summary: true, usedPct: 6, resetsAt: inMinutes(251) },
+      { id: "weekly", label: "Weekly", shortLabel: "wk", summary: true, usedPct: 19, resetsAt: inMinutes(7_900) },
+    ] },
+  },
+  { id: "cursor", sourceId: "cursor", sourceLabel: "Cursor", account: {}, fetchedAt: iso(4), report: { status: "unavailable", problem: { kind: "expired", expiresAt: iso(900), refreshedBy: "Cursor" } } },
+];
+
 export function seed(s: AppContextValue, selected: { workspace: string; agent: string }, opts: { pending?: unknown } = {}) {
   const { store, ui } = s;
   store.actions.addHost({ id: HOST, label: "workstation", url: "ws://127.0.0.1:6767/ws" });
@@ -226,6 +248,7 @@ export function seed(s: AppContextValue, selected: { workspace: string; agent: s
   store.actions.setAgents(HOST, AGENTS.map((a) => (opts.pending && a.id === selected.agent ? { ...a, pendingPermissions: [opts.pending] } : a)) as never);
   store.actions.updateTimeline(timelineKey(HOST, "a-checkout"), () => hydrateTimeline(emptyTimeline(), { epoch: "E", endCursor: { epoch: "E", seq: 100 }, entries: ENTRIES as never }));
   store.actions.updateTimeline(timelineKey(HOST, "a-flaky"), () => hydrateTimeline(emptyTimeline(), { epoch: "E", endCursor: { epoch: "E", seq: 100 }, entries: FLAKY as never }));
+  for (const a of AGENTS) store.actions.setUsage(timelineKey(HOST, a.id), usage().filter((r) => r.id === a.provider));
   ui.actions.selectWorkspace(HOST, selected.workspace);
   ui.actions.setCursor(`${HOST}:ws:${selected.workspace}`);
   ui.actions.updateTabs(`${HOST}:${selected.workspace}`, (t) => ({ ...t, tabs: AGENTS.filter((a) => a.workspaceId === selected.workspace).map((a) => a.id), active: selected.agent }));
@@ -252,7 +275,7 @@ export function demoRuntimes() {
   return {
     get: () => ({
       openTimeline: () => () => {}, loadOlder: noop, loadChanges: noop, listDir: noop, send: noop, cancel: noop,
-      respondToPermission: noop,
+      respondToPermission: noop, usageReports: async () => usage(),
       readFile: async () => ({ kind: "text", text: FILE_TEXT, size: FILE_TEXT.length, truncated: false }),
     }),
     hosts: () => [], start: () => {}, disposeAll: noop,
