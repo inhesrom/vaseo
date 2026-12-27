@@ -44,6 +44,13 @@ export function loadUiState(file = STATE_FILE): Partial<PersistedUi> {
     if (raw.hiddenWorkspaces && typeof raw.hiddenWorkspaces === "object") {
       out.hiddenWorkspaces = Object.fromEntries(Object.entries(raw.hiddenWorkspaces).filter(([, v]) => v === true));
     }
+    if (raw.workspaceMemory && typeof raw.workspaceMemory === "object") {
+      const texts = (o: unknown, ok: (v: string) => boolean) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([, v]) => typeof v === "string" && ok(v)));
+      out.workspaceMemory = {
+        into: texts(raw.workspaceMemory.into, Boolean),
+        workIn: texts(raw.workspaceMemory.workIn, (v) => v === "worktree" || v === "directory") as Record<string, "worktree" | "directory">,
+      };
+    }
     if (typeof raw.showHiddenWorkspaces === "boolean") out.showHiddenWorkspaces = raw.showHiddenWorkspaces;
     if (typeof raw.sidebarVisible === "boolean") out.sidebarVisible = raw.sidebarVisible;
     if (typeof raw.panelOpen === "boolean" && !TOUCH) out.panelOpen = raw.panelOpen;
@@ -70,6 +77,7 @@ export function persistUiState(ui: UiStore, file = STATE_FILE, delayMs = 400): (
       history: s.history,
       hiddenWorkspaces: s.hiddenWorkspaces,
       showHiddenWorkspaces: s.showHiddenWorkspaces,
+      workspaceMemory: s.workspaceMemory,
     };
   };
   let last = JSON.stringify(pick());

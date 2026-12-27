@@ -36,9 +36,19 @@ export function demo(): AppContextValue {
       { name: "compact", description: "Summarise the conversation to free up context", argumentHint: "[what to keep]", kind: "command" },
       { name: "review", description: "Review the changes on this branch", argumentHint: "", kind: "skill" },
     ],
-    providers: async () => ({ entries: [] }),
-    branches: async () => ({ branches: ["main", "develop"], default: "main" }),
-    createWorktree: async () => {
+    providers: async () => ({ entries: [{ provider: "claude", label: "Claude", modes: [{ id: "default", label: "Auto" }, { id: "plan", label: "Plan" }] }] }),
+    listModels: async () => ({ models: [{ id: "opus", label: "Opus 4.5", thinkingOptions: [{ id: "high", label: "High" }] }, { id: "haiku", label: "Haiku" }] }),
+    canClone: () => true,
+    home: async () => "/home/you",
+    listDirs: async () => ["acme-web", "acme-api", "dotfiles"],
+    branches: async () => ({ branches: ["main", "develop", "feat/card-validation"].map((name) => ({ name, remote: true })), main: "main" }),
+    pullRequests: async () => [{ number: 42, title: "Validate card numbers as you type", head: "feat/card-validation" }],
+    worktrees: async () => [],
+    searchRepositories: async (query: string) => ({ repos: [{ repo: `acme/${query}`, address: `https://github.com/acme/${query}.git`, description: "Found on GitHub", isPrivate: false }] }),
+    cloneRepository: async () => {
+      throw new Error("The demo has no disk to clone to");
+    },
+    createWorkspace: async () => {
       throw new Error("The demo has no projects on disk");
     },
     archiveRisk: async () => "uncommitted changes",

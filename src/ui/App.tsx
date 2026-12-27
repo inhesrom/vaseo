@@ -6,7 +6,6 @@ import { tabsKey, type Modal } from "../stores/ui";
 import { useTheme } from "../theme/theme";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ExplorerPanel, PANEL_MIN_TERM_WIDTH, panelWidth } from "./explorer/ExplorerPanel";
-import { AddFolderModal } from "./modals/AddFolderModal";
 import { OpenInModal } from "./modals/OpenInModal";
 import { RenameWorkspaceModal } from "./modals/RenameWorkspaceModal";
 import { ArchiveWorkspaceModal } from "./modals/ArchiveWorkspaceModal";
@@ -14,7 +13,7 @@ import { GroupByModal } from "./modals/GroupByModal";
 import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
 import { NewAgentModal } from "./modals/NewAgentModal";
 import { JumpModal } from "./modals/JumpModal";
-import { NewWorktreeModal } from "./modals/NewWorktreeModal";
+import { NewWorkspaceModal } from "./new-workspace/NewWorkspaceModal";
 import { IS_WEB } from "#platform";
 import { PasswordModal } from "./modals/PasswordModal";
 import { PromptModal } from "./modals/PromptModal";
@@ -262,8 +261,6 @@ function ModalLayer() {
       return <AddHostModal />;
     case "editHost":
       return <EditHostModal hostId={modal.id} label={modal.label} />;
-    case "addFolder":
-      return <AddFolderModal thenAgent={modal.thenAgent} />;
     case "archiveWorkspace":
       return <ArchiveWorkspaceModal />;
     case "removeProject":
@@ -288,8 +285,8 @@ function ModalLayer() {
       return <PasswordModal hostId={modal.hostId} refused={modal.refused} />;
     case "text":
       return null; // the page shows it, as text you can select (src/web/copy-sheet.ts)
-    case "newWorktree":
-      return <NewWorktreeModal />;
+    case "newWorkspace":
+      return <NewWorkspaceModal pick={modal.pick} quick={modal.quick} />;
     case "model":
       return <ModelModal />;
     case "thinking":

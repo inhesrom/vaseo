@@ -53,6 +53,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `Space o`, or `s` in the sidebar | Group workspaces by project, by status, or not at all |
 | `Space h h` | Edit hosts: add, rename, reconnect, remove, switch |
 | `gt` `gT` `3gt` | Change tabs |
+| `N` or `Space n` / `A` | New workspace / add a folder |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
 | `5j` `2k` `10G` | A number repeats a move, in lists too |
 | In a file | Read-only, with vim's keys: `w b e` `0 ^ $` `f t ;` `{ }` `H M L` `zz` `*`, `v` and `V` to select, `yy` or `y` and a move to copy. `:q` or `x` closes it |
@@ -60,7 +61,8 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |
 
-- The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders and worktrees go.
+- The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders go.
+- New workspace (`N`, or `+` in the sidebar) takes a project, a folder or a repository to clone, on any host. It works in a new worktree from a branch or pull request, an existing worktree, or the project directory, and starts an agent, a terminal or nothing. A project that is not on the chosen host is cloned there first. Searching GitHub and pull requests needs a signed-in `gh` on that host; `owner/name` and git addresses can always be typed.
 - Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
 - Code blocks have a copy button in their top right corner. It copies the code as written, not as wrapped on screen.
 - The files panel starts open. Close and open it with its arrow or `C`; each device remembers.

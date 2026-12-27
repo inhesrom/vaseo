@@ -11,6 +11,7 @@ import { padEnd, truncate } from "../text";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
 import { menuAgentTarget, menuItems, menuTitle, menuWorkspace, type MenuItem } from "./menu-model";
 import { projectKey } from "./model";
+import { openNewWorkspace } from "../new-workspace/open";
 import { hideWorkspace, setFavourite, showWorkspace } from "./workspace-actions";
 
 /** The menu opens at the click; keep it on screen. */
@@ -67,6 +68,11 @@ export function SidebarMenu({ hostId, target, x, y }: { hostId: string; target: 
         if (!where) return;
         showWorkspace({ ui, store, runtimes }, hostId, where.workspaceId);
         ui.actions.openModal({ kind: "newAgent", target: where });
+        return;
+      }
+      case "newWorkspace": {
+        const projectId = target.kind === "project" ? target.projectId : w?.projectId;
+        if (projectId) openNewWorkspace({ ui, store }, { hostId, projectId });
         return;
       }
       case "rename":

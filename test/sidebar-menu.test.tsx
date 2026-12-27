@@ -27,7 +27,7 @@ const host = (extra: Record<string, unknown> = {}) => ({
 describe("sidebar menu model", () => {
   test("a workspace offers open, new agent, copy path and a danger-styled archive", () => {
     const items = menuItems(host(), "h", { kind: "workspace", workspaceId: "a" });
-    expect(items.map((i) => i.id)).toEqual(["open", "newAgent", "favourite", "openIn", "rename", "copyPath", "hide", "archive"]);
+    expect(items.map((i) => i.id)).toEqual(["open", "newAgent", "newWorkspace", "favourite", "openIn", "rename", "copyPath", "hide", "archive"]);
     expect(items.find((i) => i.id === "archive")?.danger).toBe(true);
   });
 
@@ -40,8 +40,8 @@ describe("sidebar menu model", () => {
 
   test("a project's menu folds it and starts agents in its most recent workspace", () => {
     expect(projectWorkspace(host(), "p")?.id).toBe("b");
-    expect(menuItems(host(), "h", { kind: "project", projectId: "p" }).map((i) => i.label)).toEqual(["New agent", "Collapse", "Remove project…"]);
-    expect(menuItems(host({ collapsed: { "h:p": true } }), "h", { kind: "project", projectId: "p" })[1]!.label).toBe("Expand");
+    expect(menuItems(host(), "h", { kind: "project", projectId: "p" }).map((i) => i.label)).toEqual(["New workspace…", "New agent", "Collapse", "Remove project…"]);
+    expect(menuItems(host({ collapsed: { "h:p": true } }), "h", { kind: "project", projectId: "p" })[2]!.label).toBe("Expand");
     expect(menuAgentTarget(host(), "h", { kind: "project", projectId: "p" })).toEqual({ hostId: "h", workspaceId: "b", cwd: "/r/b", label: "b" });
   });
 
@@ -86,7 +86,7 @@ describe("sidebar menu in the app", () => {
       expect(s.ui.getState().modal).toMatchObject({ kind: "sidebarMenu", hostId: "h", target: { kind: "workspace", workspaceId: "w1" }, x: 6, y: 4 });
       expect(t.captureCharFrame()).toContain("Copy path");
 
-      for (let i = 0; i < 7; i++) t.mockInput.pressArrow("down"); // …to "Archive…", the last row
+      for (let i = 0; i < 8; i++) t.mockInput.pressArrow("down"); // …to "Archive…", the last row
       await Bun.sleep(10);
       await t.renderOnce();
       t.mockInput.pressEnter();

@@ -13,6 +13,7 @@ import type { SyncFile } from "../sync";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
 import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
+import { usualProtocol, type Plan } from "../ui/new-workspace/model";
 import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type StreamEnvelope } from "./timeline";
 
 /** The oldest daemon this has been written against. Features beyond it are checked one by one. */
@@ -76,6 +77,14 @@ const MENTION_SKIP = new Set([
   "__pycache__", ".next", ".nuxt", ".cache", "coverage", ".turbo", ".gradle", ".idea",
 ]);
 
+export interface PullRequest {
+  number: number;
+  title: string;
+  head: string;
+  forge?: string;
+  projectPath?: string;
+}
+
 /** One of an agent's own slash commands or skills. */
 export type AgentCommand = PaseoAgentCommandsResult["commands"][number];
 
@@ -90,6 +99,7 @@ export class HostRuntime {
   private lastSig = "";
   private cleanups: Unsub[] = [];
   private timelines = new Map<string, OpenTimeline>();
+  private homeDir: Promise<string> | null = null;
   /** Images shown lately, oldest first. */
   private imageCache = new Map<string, Promise<Uint8Array>>();
   /** Agents' own commands and skills, kept for COMMAND_CACHE_MS. */
@@ -362,26 +372,75 @@ export class HostRuntime {
     }
   }
 
-  /** Branches to start from, most recent first, and the project's default one. */
-  async branches(cwd: string): Promise<{ branches: string[]; default?: string }> {
-    const [list, status] = await Promise.all([
-      this.api.daemon.getBranchSuggestions({ cwd, limit: 200 }).catch(() => null),
-      this.api.daemon.getCheckoutStatus(cwd).catch(() => null),
-    ]);
-    const base = (status as { baseRef?: string | null } | null)?.baseRef ?? undefined;
-    const branches = list?.branches ?? [];
-    return { branches, default: base ?? ["main", "master"].find((b) => branches.includes(b)) };
+  /** Whether this daemon can clone; older ones cannot. */
+  canClone(): boolean {
+    return !!this.client?.daemon.getLastServerInfoMessage()?.features?.projectGithubClone;
   }
 
-  /** Cuts a worktree, and starts an agent in it when there is a first message. */
-  async createWorktree(input: { projectId: string; cwd: string; base?: string; branch?: string; message?: string; agent?: { provider: string; modeId?: string } }): Promise<{ workspaceId: string; agentId?: string }> {
-    const workspace = await this.api.workspaces.create({
-      source: { kind: "worktree", projectId: input.projectId, cwd: input.cwd, action: "branch-off", ...(input.base ? { refName: input.base } : {}), ...(input.branch ? { branchName: input.branch } : {}) },
-      ...(input.message ? { firstAgentContext: { prompt: input.message } } : {}),
-    });
-    if (!input.agent || !input.message) return { workspaceId: workspace.id };
-    const agent = await workspace.agents.create({ config: { provider: input.agent.provider, ...(input.agent.modeId ? { modeId: input.agent.modeId } : {}) }, prompt: input.message });
-    return { workspaceId: workspace.id, agentId: agent.id };
+  /** The home folder on the daemon's machine, for paths that start with ~. */
+  async home(): Promise<string> {
+    this.homeDir ??= this.api.daemon.listDirectory("/", "~").then((d) => `/${d.path.replace(/^\/+/, "")}`);
+    try {
+      return await this.homeDir;
+    } catch (err) {
+      this.homeDir = null;
+      throw err;
+    }
+  }
+
+  /** Repositories on GitHub that match, or why there are none: the host needs a signed-in `gh`. */
+  async searchRepositories(query: string): Promise<{ repos: { repo: string; address: string; description: string; isPrivate: boolean }[]; problem?: string }> {
+    const r = await this.api.daemon.searchGithubRepositories({ query, limit: 30 });
+    if (r.status !== "success") return { repos: [], problem: r.status === "unavailable" ? "GitHub's gh is not installed on this host" : r.status === "unauthenticated" ? "gh is not signed in on this host" : r.error };
+    return { repos: r.repositories.map((x) => ({ repo: x.nameWithOwner, address: x.cloneUrl, description: x.description ?? "", isPrivate: x.visibility !== "public" })) };
+  }
+
+  /** Clones into a folder, which is made when it is missing. Takes owner/name or any git address. */
+  async cloneRepository(repo: string, into: string): Promise<{ projectId: string; path: string }> {
+    const remotes = Object.values(this.store.getState().hosts[this.id]?.workspaces ?? {}).map((w) => w.gitRuntime?.remoteUrl);
+    const r = await this.api.daemon.cloneGithubProject({ repo, targetDirectory: into, cloneProtocol: usualProtocol(remotes) });
+    if (r.error || !r.project) throw new Error(r.error ?? "The daemon did not say where it put the clone");
+    await this.refreshProjects();
+    return { projectId: r.project.projectId, path: r.project.projectRootPath };
+  }
+
+  /** Branches a worktree can start from. */
+  async branches(cwd: string, query = ""): Promise<{ branches: { name: string; remote: boolean }[]; main?: string }> {
+    const [list, status] = await Promise.all([
+      this.api.daemon.getBranchSuggestions({ cwd, limit: 200, ...(query ? { query } : {}) }),
+      this.api.daemon.getCheckoutStatus(cwd).catch(() => null),
+    ]);
+    const remote = new Map((list.branchDetails ?? []).map((b) => [b.name, b.hasRemote !== false]));
+    const base = (status as { baseRef?: string | null } | null)?.baseRef ?? undefined;
+    return { branches: list.branches.map((name) => ({ name, remote: remote.get(name) ?? true })), main: base ?? ["main", "master"].find((b) => list.branches.includes(b)) };
+  }
+
+  /** Open pull requests, or none where the host cannot ask the forge. */
+  async pullRequests(cwd: string, query = ""): Promise<PullRequest[]> {
+    if (!this.client?.daemon.getLastServerInfoMessage()?.features?.forgeSearch) return [];
+    const r = await this.api.daemon.searchForge({ cwd, query, limit: 50, kinds: ["change_request"] });
+    if (r.error) return [];
+    return (r.items as (PullRequest & { state?: string; headRefName?: string | null })[])
+      .filter((x) => !x.state || /^open/i.test(x.state))
+      .map((x) => ({ number: x.number, title: x.title, head: x.headRefName ?? "", ...(x.forge ? { forge: x.forge } : {}), ...(x.projectPath ? { projectPath: x.projectPath } : {}) }));
+  }
+
+  /** Worktrees Paseo made for a project. */
+  async worktrees(cwd: string): Promise<{ path: string; branch: string | null }[]> {
+    const r = await this.api.daemon.getPaseoWorktreeList({ cwd });
+    return (r.worktrees ?? []).map((w) => ({ path: w.worktreePath, branch: w.branchName ?? null }));
+  }
+
+  /** Makes a new workspace in a project's folder, in a worktree that exists, or in a new one. */
+  async createWorkspace({ place, workIn, existing, start, itself, name, message }: Pick<Plan, "workIn" | "existing" | "start" | "itself" | "name" | "message"> & { place: { projectId: string; path: string } }): Promise<string> {
+    const { projectId, path } = place;
+    const source =
+      workIn !== "worktree" ? { kind: "directory" as const, projectId, path: existing ?? path }
+      : start?.kind === "pull" ? { kind: "worktree" as const, projectId, cwd: path, action: "checkout" as const, checkoutSource: { kind: "change_request" as const, number: start.number, ...(start.forge ? { forge: start.forge } : {}), ...(start.projectPath ? { projectPath: start.projectPath } : {}) } }
+      : { kind: "worktree" as const, projectId, cwd: path, action: itself ? ("checkout" as const) : ("branch-off" as const), ...(start ? { refName: start.name } : {}), ...(name && !itself ? { branchName: name } : {}) };
+    // The first message also gives the workspace its name.
+    const workspace = await this.api.workspaces.create({ source, ...(message ? { firstAgentContext: { prompt: message } } : {}) });
+    return workspace.id;
   }
 
   /** Renames a workspace (its tab title); null goes back to the daemon's own name. */

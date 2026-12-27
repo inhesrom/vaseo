@@ -416,81 +416,10 @@ describe("composer slash commands", () => {
     }
   });
 });
-import { AddFolderModal, normalizeFolderPath } from "../src/ui/modals/AddFolderModal";
 import { NewAgentModal, agentTarget } from "../src/ui/modals/NewAgentModal";
-
-describe("add folder", () => {
-  test("paths expand ~, lose quotes and trailing slashes, and must be absolute", () => {
-    expect(normalizeFolderPath("~/Lab/x", "/Users/me")).toEqual({ path: "/Users/me/Lab/x" });
-    expect(normalizeFolderPath("~", "/Users/me")).toEqual({ path: "/Users/me" });
-    expect(normalizeFolderPath('  "/tmp/a b/"  ')).toEqual({ path: "/tmp/a b" });
-    expect(normalizeFolderPath("/")).toEqual({ path: "/" });
-    expect("error" in normalizeFolderPath("Lab/x")).toBe(true);
-    expect("error" in normalizeFolderPath("   ")).toBe(true);
-  });
-
-  async function openModal() {
-    const store = createSessionStore();
-    store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
-    store.actions.setActiveHost("h");
-    const ui = createUiStore();
-    ui.actions.setFocus("main");
-    const calls: { path: string; create: boolean }[] = [];
-    const runtimes = {
-      get: () => ({ openFolder: async (path: string, create: boolean) => { calls.push({ path, create }); return { id: "w-new" }; } }),
-    } as never;
-    const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-    const t = await testRender(
-      <AppContext.Provider value={{ store, ui, runtimes, settings }}>
-        <box width={90} height={20}><AddFolderModal /></box>
-      </AppContext.Provider>,
-      { width: 90, height: 20 },
-    );
-    await t.renderOnce();
-    return { t, ui, calls };
-  }
-
-  test("Enter opens the folder and selects the new workspace", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const { t, ui, calls } = await openModal();
-      for (const ch of "/tmp/vaseo-new") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      t.mockInput.pressEnter();
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(calls).toEqual([{ path: "/tmp/vaseo-new", create: false }]);
-      expect(ui.getState().selectedWorkspace.h).toBe("w-new");
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
-  });
-
-  test("^G creates the folder when it is missing", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const { t, calls } = await openModal();
-      for (const ch of "/tmp/brand-new") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      t.mockInput.pressKey("g", { ctrl: true });
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(calls).toEqual([{ path: "/tmp/brand-new", create: true }]);
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
-  });
-});
 
 import { completeFolder, splitFolderInput } from "../src/ui/modals/folder-complete";
 import { longestCommonPrefix } from "../src/util/text";
-import { homedir } from "node:os";
 
 describe("folder completion", () => {
   test("splits the path and keeps ~ whole", () => {
@@ -509,73 +438,6 @@ describe("folder completion", () => {
     expect(completeFolder("/tmp/.", [".git", "src"], home).candidates).toEqual([".git"]);
     expect(completeFolder("~/La", ["Lab"], home)).toMatchObject({ value: "~/Lab/", listDir: `${home}/` });
     expect(completeFolder("/tmp/zz", ["alpha"], home).value).toBe("/tmp/zz");
-  });
-
-  async function openModal(entries: string[]) {
-    const store = createSessionStore();
-    store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
-    store.actions.setActiveHost("h");
-    const ui = createUiStore();
-    const calls: { path: string; create: boolean }[] = [];
-    const listed: string[] = [];
-    const runtimes = {
-      get: () => ({
-        listDirs: async (p: string) => { listed.push(p); return entries; },
-        openFolder: async (path: string, create: boolean) => { calls.push({ path, create }); return { id: "w-new" }; },
-      }),
-    } as never;
-    const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-    const t = await testRender(
-      <AppContext.Provider value={{ store, ui, runtimes, settings }}>
-        <box width={90} height={24}><AddFolderModal /></box>
-      </AppContext.Provider>,
-      { width: 90, height: 24 },
-    );
-    await t.renderOnce();
-    return { t, ui, calls, listed };
-  }
-
-  test("Tab completes against the daemon's listing and Enter opens the completed path", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const { t, calls, listed } = await openModal(["alpha", "beta"]);
-      for (const ch of "/tmp/al") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      t.mockInput.pressTab();
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(listed).toEqual(["/tmp/"]);
-      const frame = t.captureCharFrame();
-      expect(frame).toContain("/tmp/alpha/");
-      t.mockInput.pressEnter();
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(calls).toEqual([{ path: "/tmp/alpha", create: false }]);
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
-  });
-
-  test("Tab expands ~ before asking the daemon", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const { t, listed } = await openModal(["Lab"]);
-      for (const ch of "~/L") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      t.mockInput.pressTab();
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(listed).toEqual([`${homedir()}/`]);
-      expect(t.captureCharFrame()).toContain("~/Lab/");
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
   });
 });
 
@@ -922,39 +784,6 @@ describe("a new agent in a folder that isn't in the sidebar", () => {
     expect(agentTarget(undefined, { hostId: null, workspace: { id: "w1" } })).toBeNull();
   });
 
-  test("^N in Add folder opens the folder and then offers a new agent in it", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const store = createSessionStore();
-      store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
-      store.actions.setActiveHost("h");
-      const ui = createUiStore();
-      const opened: { path: string; create: boolean }[] = [];
-      const runtimes = { get: () => ({ openFolder: async (path: string, create: boolean) => { opened.push({ path, create }); return { id: "w-new" }; } }) } as never;
-      const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-      const t = await testRender(
-        <AppContext.Provider value={{ store, ui, runtimes, settings }}>
-          <box width={90} height={20}><AddFolderModal /></box>
-        </AppContext.Provider>,
-        { width: 90, height: 20 },
-      );
-      await t.renderOnce();
-      for (const ch of "/tmp/brand-new") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      t.mockInput.pressKey("n", { ctrl: true });
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(opened).toEqual([{ path: "/tmp/brand-new", create: true }]); // a folder that doesn't exist yet
-      expect(ui.getState().modal).toEqual({ kind: "newAgent", target: { hostId: "h", workspaceId: "w-new", cwd: "/tmp/brand-new", label: "brand-new" } });
-      expect(ui.getState().selectedWorkspace.h).toBe("w-new");
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
-  });
-
   test("the new-agent pickers keep the draft and start the chosen model in the target folder", async () => {
     const origError = console.error;
     console.error = () => {};
@@ -1035,46 +864,6 @@ describe("a new agent in a folder that isn't in the sidebar", () => {
       expect(ui.getState().modal).toBeNull();
       t.renderer.destroy();
     } finally {
-      console.error = origError;
-    }
-  });
-});
-
-describe("new agent without a workspace", () => {
-  test("n with nothing selected asks for a folder, then goes straight to the agent", async () => {
-    const store = createSessionStore();
-    store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
-    store.actions.setActiveHost("h");
-    const ui = createUiStore();
-    ui.actions.setFocus("sidebar");
-    const opened: { path: string; create: boolean }[] = [];
-    const runtimes = { get: () => ({ openFolder: async (path: string, create: boolean) => { opened.push({ path, create }); return { id: "w-fresh" }; } }) } as never;
-    const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-    installDispatcher({ ui, store, runtimes, settings, quit: () => {} });
-
-    expect(dispatchGlobal(key("n"))).toBe(true);
-    expect(ui.getState().modal).toEqual({ kind: "addFolder", thenAgent: true });
-
-    const origError = console.error;
-    console.error = () => {};
-    const t = await testRender(
-      <AppContext.Provider value={{ store, ui, runtimes, settings }}>
-        <box width={90} height={20}><AddFolderModal thenAgent /></box>
-      </AppContext.Provider>,
-      { width: 90, height: 20 },
-    );
-    try {
-      await t.renderOnce();
-      for (const ch of "/tmp/fresh") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      t.mockInput.pressEnter(); // plain Enter: open it *and* continue to the agent dialog
-      await Bun.sleep(30);
-      await t.renderOnce();
-      expect(opened).toEqual([{ path: "/tmp/fresh", create: false }]);
-      expect(ui.getState().modal).toEqual({ kind: "newAgent", target: { hostId: "h", workspaceId: "w-fresh", cwd: "/tmp/fresh", label: "fresh" } });
-    } finally {
-      t.renderer.destroy();
       console.error = origError;
     }
   });

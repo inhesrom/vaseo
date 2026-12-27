@@ -10,7 +10,6 @@ import type { HostRuntime } from "../src/paseo/host-runtime";
 import { toPrComments, repoOfPr } from "../src/paseo/changes";
 import { emptyTimeline, hydrateTimeline } from "../src/paseo/timeline";
 import { layoutOf } from "../src/stores/ui";
-import { branchName } from "../src/ui/modals/NewWorktreeModal";
 import * as L from "../src/ui/workspace/layout-model";
 
 const now = new Date().toISOString();
@@ -273,28 +272,6 @@ test("archiving a worktree with unsaved work asks again, and never forces", asyn
   await keys("Enter");
   await keys();
   expect(calls.filter(([n]) => n === "archiveWorkspace")).toEqual([["archiveWorkspace", "w"]]);
-});
-
-test("the worktree form cuts a branch from the chosen base and starts an agent only with a message", async () => {
-  const made: unknown[] = [];
-  const { keys, t, ui } = await mount({
-    runtime: {
-      providers: async () => ({ entries: [] }),
-      branches: async () => ({ branches: ["main", "dev"], default: "main" }),
-      createWorktree: async (input: unknown) => {
-        made.push(input);
-        return { workspaceId: "w" };
-      },
-    },
-  });
-  await keys(" ", "g", "w");
-  await keys();
-  await t.mockInput.typeText("fix: my thing");
-  await keys("Enter");
-  await keys();
-  expect(made).toEqual([{ projectId: "p", cwd: "/repo", base: "main", branch: "fix-my-thing", message: undefined }]);
-  expect(ui.getState().modal).toBeNull();
-  expect([branchName("  a b..c.lock"), branchName("feat/x"), branchName("///")]).toEqual(["a-b.c", "feat/x", ""]);
 });
 
 test("pull request comments: oldest first, empty reviews dropped, places and verdicts kept", () => {

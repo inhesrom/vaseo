@@ -4,6 +4,7 @@
  *   E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… bun scripts/e2e-daemon.ts
  *
  * It creates a git repository in a temporary folder, worktrees and terminals. No agent is started.
+ * With E2E_CLONE=owner/name (a small public repository with open pull requests) it also clones that.
  */
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -120,13 +121,13 @@ git(repo, "checkout", "cart.ts");
 // ── Worktrees ──
 const project = a.host().workspaces[ws]!.projectId!;
 const from = await a.rt().branches(repo);
-check("branches are offered, with a default", [from.branches.includes("main"), from.default], [true, "main"]);
+check("branches are offered, with a default", [from.branches.some((x) => x.name === "main"), from.main], [true, "main"]);
 const make = async (branch: string) => {
-  const made = await a.rt().createWorktree({ projectId: project, cwd: repo, base: "main", branch });
-  await until("worktree", () => a.host().workspaces[made.workspaceId]);
-  const dir = a.host().workspaces[made.workspaceId]!.workspaceDirectory!;
+  const id = await a.rt().createWorkspace({ place: { projectId: project, path: repo }, workIn: "worktree", start: { kind: "branch", name: "main" }, itself: false, name: branch });
+  await until("worktree", () => a.host().workspaces[id]);
+  const dir = a.host().workspaces[id]!.workspaceDirectory!;
   await until("its folder", () => existsSync(join(dir, "cart.ts")));
-  return { id: made.workspaceId, dir };
+  return { id, dir };
 };
 const clean = await make("clean-one");
 check("a worktree is cut on its own branch", [existsSync(join(clean.dir, "cart.ts")), git(clean.dir, "branch", "--show-current")], [true, "clean-one"]);
@@ -140,6 +141,27 @@ check("unsaved work is noticed", /uncommitted/.test((await a.rt().archiveRisk(di
 const result = await a.rt().archiveWorkspace(dirty.id).then((r) => (r.kept ? "kept" : "archived"), () => "refused");
 console.log(`     archiving over unsaved work: ${result}`);
 check("archiving without force does not lose it", existsSync(join(dirty.dir, "precious.txt")));
+
+const again = await a.rt().createWorkspace({ place: { projectId: project, path: repo }, workIn: "existing", existing: dirty.dir, start: null, itself: false });
+check("a worktree that exists gets another workspace", [again !== dirty.id, await until("it", () => a.host().workspaces[again]?.workspaceDirectory === dirty.dir)], [true, true]);
+check("worktrees are listed with their branch", (await a.rt().worktrees(repo)).some((w) => w.branch === "dirty-one"));
+git(repo, "branch", "spare");
+const itself = await a.rt().createWorkspace({ place: { projectId: project, path: repo }, workIn: "worktree", start: { kind: "branch", name: "spare" }, itself: true });
+await until("it", () => a.host().workspaces[itself]?.workspaceDirectory);
+check("a branch can be worked on itself", git(a.host().workspaces[itself]!.workspaceDirectory!, "branch", "--show-current"), "spare");
+check("the host's own home folder is known", (await a.rt().home()).startsWith("/"));
+
+if (process.env.E2E_CLONE) {
+  const into = join(realpathSync(mkdtempSync(join(tmpdir(), "vaseo-clone-"))), "made", "here");
+  const cloned = await a.rt().cloneRepository(process.env.E2E_CLONE, into);
+  check("a repository is cloned, into a folder made for it", [cloned.path, existsSync(join(cloned.path, ".git"))], [join(into, process.env.E2E_CLONE.split("/")[1]!), true]);
+  check("cloning over it is refused", await a.rt().cloneRepository(process.env.E2E_CLONE, into).then(() => "", (e: Error) => /exists/.test(e.message)));
+  const [pull] = await a.rt().pullRequests(cloned.path);
+  check("its pull requests are offered", !!pull?.title);
+  const id = await a.rt().createWorkspace({ place: { projectId: cloned.projectId, path: cloned.path }, workIn: "worktree", start: { kind: "pull", ...pull! }, itself: false });
+  await until("its worktree", () => a.host().workspaces[id]?.workspaceDirectory);
+  check("one is checked out in its own worktree", a.host().workspaces[id]?.workspaceKind, "worktree");
+}
 
 // ── Synced settings ──
 const f = a.rt().syncFile();

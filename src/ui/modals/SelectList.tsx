@@ -1,6 +1,6 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyLike } from "../../keyboard/keys";
 import { dialogCount, stepBy } from "../../keyboard/motions";
 import { useTheme } from "../../theme/theme";
@@ -73,6 +73,10 @@ export function SelectList(props: {
   /** Starts filtered by this (type-to-search from the field that opens it). */
   initialQuery?: string;
   filterable?: boolean;
+  /** What has been typed, for a list that looks things up. */
+  onQuery?: (query: string) => void;
+  /** Shown instead of "No matches". */
+  empty?: string;
   onSelect: (item: ListItem) => void;
   onCancel: () => void;
   /** Called as the cursor moves (live preview, e.g. themes). */
@@ -83,6 +87,7 @@ export function SelectList(props: {
   const t = useTheme();
   const [query, setQuery] = useState(props.initialQuery ?? "");
   const filterable = props.filterable !== false;
+  useEffect(() => props.onQuery?.(query.trim()), [query]);
   const visible = useMemo(() => filterItems(props.items, filterable ? query : ""), [props.items, query, filterable]);
   const initial = Math.max(0, visible.findIndex((i) => i.id === props.initialId));
   const [cursor, setCursor] = useState(initial);
@@ -141,7 +146,7 @@ export function SelectList(props: {
       {filterable ? (
         <FilterLine query={query} placeholder={props.placeholder ?? "Type to filter"} />
       ) : null}
-      {visible.length === 0 ? <text fg={t.subtle}>{"No matches"}</text> : null}
+      {visible.length === 0 ? <text fg={t.subtle}>{props.empty ?? "No matches"}</text> : null}
       {page.map((it) => {
         const sel = it.id === visible[cur]?.id;
         const hint = it.hint ?? "";

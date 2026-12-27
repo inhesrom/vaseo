@@ -16,6 +16,7 @@ import { useActions } from "../use-actions";
 import { placeRows, scrollToShow, type PlacedRow } from "./layout";
 import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
 import { COMPACT_COLS, TOUCH } from "../../util/touch";
+import { openNewWorkspace } from "../new-workspace/open";
 import { hideWorkspace, setFavourite, showWorkspace, type WorkspaceCtx } from "./workspace-actions";
 
 export const SIDEBAR_MAX_WIDTH = 38;
@@ -156,10 +157,13 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       onMouseScroll={(e) => TOUCH && ui.actions.setCursor(moveCursor(rowsRef.current, ui.getState().cursor ?? cursor, e.scroll?.direction === "up" ? -1 : 1))}
     >
       <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between">
-        <Header width={inner - groupLabel.length - 1} />
+        <Header width={inner - groupLabel.length - PLUS - 1} />
         {host ? (
+          <box flexDirection="row" flexShrink={0}>
           <box id="sidebar-group-by" flexShrink={0} onMouseDown={(e) => { if (e.button === 0) chooseGrouping(); }}>
             <text wrapMode="none" selectable={false} fg={t.subtle}>{groupLabel}</text>
+          </box>
+          <Plus id="sidebar-new" onPress={() => openNewWorkspace({ ui, store })} />
           </box>
         ) : null}
       </box>
@@ -194,6 +198,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
             isCursor={p.row.key === cursor}
             isSelected={p.row.kind === "workspace" && p.row.hostId === host.config.id && p.row.workspaceId === selected}
             focused={focused}
+            onNew={() => p.row.kind === "project" && openNewWorkspace({ ui, store }, p.row.projects[0])}
             onMouse={(e) => {
               e.stopPropagation(); // opening a row may move the focus on
               if (e.button === 2) return openMenu(p.row, e.x, e.y);
@@ -215,7 +220,22 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   );
 }
 
-/** Every saved host and its state. The bright one is where new folders and worktrees go; a click changes it. */
+/** Starts a new workspace. Wider on a touch screen, where a finger has to hit it. */
+const PLUS = TOUCH ? 4 : 2;
+function Plus({ id, onPress }: { id: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <box id={id} width={PLUS} height={TOUCH ? 2 : 1} flexShrink={0} alignItems="flex-end" onMouseDown={(e) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      onPress();
+    }}>
+      <text wrapMode="none" selectable={false} fg={t.accent}>{TOUCH ? " + " : "+"}</text>
+    </box>
+  );
+}
+
+/** Every saved host and its state. The bright one is where new folders go; a click changes it. */
 function HostList({ width, height }: { width: number; height: number }) {
   const t = useTheme();
   const { runtimes, store } = useApp();
@@ -259,7 +279,7 @@ function Header({ width }: { width: number }) {
   const full = host.serverVersion ? `v${host.serverVersion}` : c.status === "connected" ? "" : c.status;
   const skew = isVersionSkewed(host.serverVersion);
   // The name matters more than the version.
-  const version = full.length + 9 + (skew ? 2 : 0) > width ? "" : full;
+  const version = host.config.label.length + full.length + 5 + (skew ? 2 : 0) > width ? "" : full;
   const label = truncate(host.config.label, Math.max(4, width - version.length - 5));
   return (
     <text flexShrink={0} wrapMode="none">
@@ -279,6 +299,7 @@ function Row(props: {
   isCursor: boolean;
   isSelected: boolean;
   focused: boolean;
+  onNew: () => void;
   onMouse: (e: MouseEvent) => void;
 }) {
   const t = useTheme();
@@ -293,13 +314,13 @@ function Row(props: {
     const roll = row.collapsed && !mark ? workspaceStatusGlyph(row.status, t) : null;
     const count = row.collapsed && !empty ? `${row.workspaceCount}` : "";
     const suffix = row.hiddenCount ? `${count}${count ? " " : ""}+${row.hiddenCount}h` : count;
-    const labelWidth = Math.max(4, width - 2 - (mark ? 2 : 0) - suffix.length - (roll?.glyph.trim() ? 2 : 0) - 1);
+    const labelWidth = Math.max(4, width - 2 - (mark ? 2 : 0) - suffix.length - (roll?.glyph.trim() ? 2 : 0) - 1 - (row.kind === "project" ? PLUS : 0));
     const bg = isCursor && focused ? t.element : undefined;
     return (
       <>
         {gap}
-        <box height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
-          <text>
+        <box height={TOUCH ? 2 : 1} flexShrink={0} flexDirection="row" justifyContent="space-between" backgroundColor={bg} onMouseDown={props.onMouse}>
+          <text wrapMode="none">
             <span fg={t.subtle}>{`${caret} `}</span>
             {mark ? <span fg={mark.color}>{`${mark.glyph} `}</span> : null}
             <span fg={empty ? t.subtle : t.muted} attributes={empty ? TextAttributes.NONE : TextAttributes.BOLD}>
@@ -308,6 +329,7 @@ function Row(props: {
             {roll?.glyph.trim() ? <span fg={roll.color}>{` ${roll.glyph}`}</span> : null}
             <span fg={t.subtle}>{` ${suffix}`}</span>
           </text>
+          {row.kind === "project" ? <Plus id={`new:${row.key}`} onPress={props.onNew} /> : null}
         </box>
       </>
     );
