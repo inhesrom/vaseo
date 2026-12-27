@@ -16,7 +16,7 @@ import * as T from "./tabs-model";
 import { useSelectedWorkspace } from "./use-workspace";
 
 const NONE: string[] = [];
-const START = [{ id: "workspace.open", title: "Add a folder" }, { id: "jump.open", title: "Jump to anything" }, { id: "hosts.open", title: "Switch host" }];
+const START = [{ id: "workspace.open", title: "Add a folder" }, { id: "jump.open", title: "Jump to anything" }, { id: "hosts.open", title: "Edit hosts" }];
 
 /** The selected workspace's splits, and the keys that act on tabs. */
 export function WorkspacePane({ width, height }: { width: number; height: number }) {

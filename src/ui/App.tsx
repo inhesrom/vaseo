@@ -10,6 +10,7 @@ import { AddFolderModal } from "./modals/AddFolderModal";
 import { OpenInModal } from "./modals/OpenInModal";
 import { RenameWorkspaceModal } from "./modals/RenameWorkspaceModal";
 import { ArchiveWorkspaceModal } from "./modals/ArchiveWorkspaceModal";
+import { GroupByModal } from "./modals/GroupByModal";
 import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
 import { NewAgentModal } from "./modals/NewAgentModal";
 import { JumpModal } from "./modals/JumpModal";
@@ -233,6 +234,8 @@ function ModalLayer() {
       return <PermissionsModal />;
     case "hosts":
       return <HostsModal />;
+    case "groupBy":
+      return <GroupByModal />;
     case "addHost":
       return <AddHostModal />;
     case "editHost":

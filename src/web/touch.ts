@@ -140,7 +140,7 @@ export function mountTouch(state: AppContextValue, term: Terminal, emit: (data: 
     message.form.hidden = !!u.modal || !s.agentId || (compact() && at !== "chat");
     keys.hidden = !u.modal && at !== "terminal";
     nav.hidden = typing && (compact() || keyboardUp());
-    const waiting = Object.values(s.host?.agents ?? {}).filter((a) => !a.archivedAt && a.pendingPermissions?.length).length;
+    const waiting = Object.values(store.getState().hosts).flatMap((h) => Object.values(h.agents)).filter((a) => !a.archivedAt && a.pendingPermissions?.length).length;
     badge.hidden = !waiting;
     badge.textContent = String(waiting);
     for (const [id, button] of buttons) button.classList.toggle("on", id === (u.modal ? "more" : at));

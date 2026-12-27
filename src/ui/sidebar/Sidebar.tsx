@@ -4,24 +4,29 @@ import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
 import { confirmArchiveWorkspace, confirmRemoveProject } from "../../keyboard/commands";
 import { TextAttributes, type MouseEvent } from "@opentui/core";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useActiveHost, useApp, useSession, useUi } from "../../stores/context";
+import { useActiveHost, useApp, useSession, useSettings, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { isVersionSkewed } from "../../paseo/host-runtime";
-import { buildSidebarRows, moveCursor, resolveCursor, type SidebarRow } from "./model";
+import { foldKeys, moveCursor, resolveCursor, type GroupBy, type ProjectRow, type SidebarRow, type StatusRow } from "./model";
+import { useSidebarRows } from "./use-rows";
 import { workspaceStatusGlyph } from "../status";
 import { ActionList } from "../ActionList";
 import { padEnd, truncate } from "../text";
 import { useActions } from "../use-actions";
 import { placeRows, scrollToShow, type PlacedRow } from "./layout";
 import { Shimmer, Skeleton, SpinnerSpan } from "../motion/Motion";
-import type { SidebarMenuTarget } from "../../stores/ui";
 import { COMPACT_COLS, TOUCH } from "../../util/touch";
-import { hideWorkspace, setFavourite, type WorkspaceCtx } from "./workspace-actions";
+import { hideWorkspace, setFavourite, showWorkspace, type WorkspaceCtx } from "./workspace-actions";
 
 export const SIDEBAR_MAX_WIDTH = 38;
 /** Up to 36 columns, but never more than ~40% of a narrow terminal. */
 export const sidebarWidth = (terminalWidth: number) => Math.max(22, Math.min(SIDEBAR_MAX_WIDTH, Math.floor(terminalWidth * 0.4)));
 
+const GROUPED: Record<GroupBy, { by: string; what: string }> = {
+  project: { by: "by ", what: "project" },
+  status: { by: "by ", what: "status" },
+  none: { by: "", what: "no groups" },
+};
 const ADD_HOST = [{ id: "hosts.add", title: "Add a host" }];
 const ADD_FOLDER = [{ id: "workspace.open", title: "Add a folder" }];
 
@@ -30,29 +35,12 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   const { ui, store, runtimes } = useApp();
   const host = useActiveHost();
   const focused = useUi((s) => s.focus === "sidebar");
-  const collapsed = useUi((s) => s.collapsed);
-  const hidden = useUi((s) => s.hiddenWorkspaces);
-  const showHiddenWorkspaces = useUi((s) => s.showHiddenWorkspaces);
   const addHost = useActions(ADD_HOST);
   const addFolder = useActions(ADD_FOLDER);
   const cursorRaw = useUi((s) => s.cursor);
   const selected = useUi((s) => (host ? s.selectedWorkspace[host.config.id] : undefined));
 
-  const rows = useMemo(
-    () =>
-      host
-        ? buildSidebarRows({
-            hostId: host.config.id,
-            projects: host.projects,
-            workspaces: host.workspaces,
-            agents: host.agents,
-            collapsed,
-            hidden,
-            showHiddenWorkspaces,
-          })
-        : [],
-    [host?.config.id, host?.projects, host?.workspaces, host?.agents, collapsed, hidden, showHiddenWorkspaces],
-  );
+  const { rows, ready } = useSidebarRows();
   const cursor = resolveCursor(rows, cursorRaw);
   // Key handlers read live values: several keys can arrive before React re-renders.
   const rowsRef = useRef(rows);
@@ -62,7 +50,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   }, [cursor, cursorRaw]);
 
   // Line-based windowing (rows have different heights); keeps the cursor's row fully visible.
-  // Padding + host header + spacer + a last blank line, and the host list when there are several.
+  // Padding + header + spacer + a last blank line, and the host list when there are several.
   const others = useSession((x) => x.hostOrder.length) > 1 && height > 16;
   const hostRows = others ? Math.min(6, store.getState().hostOrder.length) * (TOUCH ? 2 : 1) + 2 : 0;
   const listHeight = Math.max(2, height - 4 - hostRows);
@@ -73,47 +61,49 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
     if (nextScroll !== scroll) setScroll(nextScroll);
   }, [nextScroll]);
 
+  const fold = (row: ProjectRow | StatusRow, closed = !row.collapsed) => {
+    for (const key of foldKeys(row)) ui.actions.toggleCollapsed(key, closed);
+  };
   const activate = (row: SidebarRow, focusMain: boolean) => {
-    const hostId = store.getState().activeHostId;
-    if (!hostId) return;
     ui.actions.setCursor(row.key);
-    if (row.kind === "project") ui.actions.toggleCollapsed(row.key);
-    else {
-      ui.actions.selectWorkspace(hostId, row.workspaceId);
-      if (focusMain) ui.actions.setFocus("main");
-    }
+    if (row.kind !== "workspace") return fold(row);
+    showWorkspace({ ui, store, runtimes }, row.hostId, row.workspaceId);
+    if (focusMain) ui.actions.setFocus("main");
   };
 
-  /** The row under the cursor's workspace, with the host the sidebar is showing. */
+  /** The row under the cursor's workspace, with the host it is on. */
   const withRow = (row: SidebarRow, fn: (ctx: WorkspaceCtx, workspaceId: string) => void) => {
-    const hostId = store.getState().activeHostId;
-    if (hostId && row.kind === "workspace") fn({ ui, store, runtimes, hostId }, row.workspaceId);
+    if (row.kind === "workspace") fn({ ui, store, runtimes, hostId: row.hostId }, row.workspaceId);
   };
 
-  const targetOf = (row: SidebarRow): SidebarMenuTarget =>
-    row.kind === "project" ? { kind: "project", projectId: row.projectId } : { kind: "workspace", workspaceId: row.workspaceId };
+  const chooseGrouping = () => ui.actions.openModal({ kind: "groupBy" });
   /** Opens the row's menu at a screen cell (the click, or just under the row for `m`). */
   const openMenu = (row: SidebarRow, x: number, y: number) => {
-    const hostId = store.getState().activeHostId;
-    if (!hostId) return;
     ui.actions.setFocus("sidebar");
     ui.actions.setCursor(row.key);
-    ui.actions.openModal({ kind: "sidebarMenu", hostId, target: targetOf(row), x, y });
+    if (row.kind === "status") return chooseGrouping();
+    if (row.kind === "workspace") return ui.actions.openModal({ kind: "sidebarMenu", hostId: row.hostId, target: { kind: "workspace", workspaceId: row.workspaceId }, x, y });
+    const [{ hostId, projectId }, ...also] = row.projects as [ProjectRow["projects"][number], ...ProjectRow["projects"]];
+    ui.actions.openModal({ kind: "sidebarMenu", hostId, target: { kind: "project", projectId, ...(also.length ? { also } : {}) }, x, y });
   };
 
   useKeyboard((k) => {
     if (viewShouldIgnore(k)) return;
-    const hostId = store.getState().activeHostId;
-    if (ui.getState().focus !== "sidebar" || !hostId) return;
+    if (ui.getState().focus !== "sidebar") return;
     const rows = rowsRef.current;
     const cursor = resolveCursor(rows, ui.getState().cursor);
     const row = rows.find((r) => r.key === cursor);
+    const menuAtCursor = () => {
+      const at = placed.find((p) => p.row.key === cursor);
+      return row && at && openMenu(row, 3, 3 + at.top - nextScroll + (at.gapBefore ? 1 : 0) + at.height);
+    };
     const move = (d: number) => ui.actions.setCursor(moveCursor(rows, ui.getState().cursor ?? cursor, d));
     switch (k.name) {
       case "a":
         if (!k.shift && !k.ctrl && !k.meta && !k.option && !k.super) {
-          if (row?.kind === "workspace") confirmArchiveWorkspace({ ui, store }, hostId, row.workspaceId);
-          if (row?.kind === "project") confirmRemoveProject({ ui, store }, hostId, row.projectId);
+          if (row?.kind === "workspace") confirmArchiveWorkspace({ ui, store }, row.hostId, row.workspaceId);
+          // On several hosts, the menu asks which one to remove it from.
+          if (row?.kind === "project") row.projects.length > 1 ? menuAtCursor() : confirmRemoveProject({ ui, store }, row.projects[0]!.hostId, row.projects[0]!.projectId);
         }
         return;
       case "j":
@@ -136,32 +126,35 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
         return row && withRow(row, setFavourite);
       case "x":
         // X (shift) archives — the a key's confirm; plain x hides it from the list.
-        if (k.shift) return row?.kind === "workspace" && row && confirmArchiveWorkspace({ ui, store }, hostId, row.workspaceId);
+        if (k.shift) return row?.kind === "workspace" && confirmArchiveWorkspace({ ui, store }, row.hostId, row.workspaceId);
         return row && withRow(row, hideWorkspace);
-      case "m": {
-        const at = placed.find((p) => p.row.key === cursor);
-        return row && at && openMenu(row, 3, 3 + at.top - nextScroll + (at.gapBefore ? 1 : 0) + at.height);
-      }
+      case "m":
+        return menuAtCursor();
+      case "s":
+        if (!k.shift && !k.ctrl && !k.meta && !k.option && !k.super) chooseGrouping();
+        return;
       case "return":
       case "enter":
         return row && activate(row, true);
       case "l":
       case "right":
-        if (row?.kind === "project") return ui.actions.toggleCollapsed(row.key, false);
+        if (row && row.kind !== "workspace") return fold(row, false);
         return row && activate(row, false);
       case "h":
       case "left":
-        if (row?.kind === "project") return ui.actions.toggleCollapsed(row.key, true);
-        if (row?.kind === "workspace") return ui.actions.setCursor(row.projectKey);
+        if (row && row.kind !== "workspace") return fold(row, true);
+        if (row?.groupKey) return ui.actions.setCursor(row.groupKey);
         return;
     }
   });
 
-  const loading = host && !(host.loaded.projects && host.loaded.workspaces);
+  const connected = useSession((s) => Object.values(s.hosts).some((h) => h.connection.status === "connected"));
   const view = nextScroll;
-  // Rows fully inside the window; a project's gap line is dropped when it would sit at the top.
+  // Rows fully inside the window; a header's gap line is dropped when it would sit at the top.
   const visible = placed.filter((p) => p.top + (p.gapBefore ? 1 : 0) >= view && p.top + p.height <= view + listHeight);
   const inner = width - 2;
+  const groupBy = useSettings((s) => s.settings.groupBy);
+  const groupLabel = `${inner < 26 ? "" : GROUPED[groupBy].by}${GROUPED[groupBy].what} ▾`;
   const above = placed.some((p) => p.top + p.height <= view);
   const below = placed.some((p) => p.top + p.height > view + listHeight);
 
@@ -177,7 +170,14 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
       onMouseDown={() => ui.actions.setFocus("sidebar")}
       onMouseScroll={(e) => TOUCH && ui.actions.setCursor(moveCursor(rowsRef.current, ui.getState().cursor ?? cursor, e.scroll?.direction === "up" ? -1 : 1))}
     >
-      <HostHeader width={inner} />
+      <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between">
+        <Header width={inner - groupLabel.length - 1} />
+        {host ? (
+          <box id="sidebar-group-by" flexShrink={0} onMouseDown={(e) => { if (e.button === 0) chooseGrouping(); }}>
+            <text wrapMode="none" selectable={false} fg={t.subtle}>{groupLabel}</text>
+          </box>
+        ) : null}
+      </box>
       <box height={1} flexShrink={0} />
       {!host ? (
         <>
@@ -185,10 +185,10 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
           <box height={1} flexShrink={0} />
           <ActionList actions={addHost} onRun={runCommand} />
         </>
-      ) : loading ? (
+      ) : !ready ? (
         <box flexDirection="column">
           <text wrapMode="none">
-            <Shimmer text={host.connection.status === "connected" ? "Loading workspaces…" : "Waiting for daemon…"} />
+            <Shimmer text={connected ? "Loading workspaces…" : "Waiting for daemon…"} />
           </text>
           <box height={1} />
           <Skeleton rows={Math.max(2, Math.min(8, Math.floor((height - 6) / 2)))} width={inner} widths={[0.45, 0.8, 0.6, 0.35, 0.75, 0.55]} indent={1} gap={1} />
@@ -207,7 +207,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
             showGap={p.gapBefore && p.top >= view}
             width={inner}
             isCursor={p.row.key === cursor}
-            isSelected={p.row.kind === "workspace" && p.row.workspaceId === selected}
+            isSelected={p.row.kind === "workspace" && p.row.hostId === host.config.id && p.row.workspaceId === selected}
             focused={focused}
             onMouse={(e) => {
               e.stopPropagation(); // opening a row may move the focus on
@@ -230,7 +230,7 @@ export function Sidebar({ height, width }: { height: number; width: number }) {
   );
 }
 
-/** Every saved host, so switching is one click. */
+/** Every saved host and its state. The bright one is where new folders and worktrees go; a click changes it. */
 function HostList({ width, height }: { width: number; height: number }) {
   const t = useTheme();
   const { runtimes, store } = useApp();
@@ -262,14 +262,19 @@ function HostList({ width, height }: { width: number; height: number }) {
   );
 }
 
-function HostHeader({ width }: { width: number }) {
+/** The host, or just a title when the list below covers several. */
+function Header({ width }: { width: number }) {
   const t = useTheme();
   const host = useActiveHost();
+  const several = useSession((s) => s.hostOrder.length > 1);
+  if (several) return <text fg={t.text} attributes={TextAttributes.BOLD} wrapMode="none">{` ${truncate("Workspaces", width - 1)}`}</text>;
   if (!host) return <text fg={t.muted}>{"—"}</text>;
   const c = host.connection;
   const dot = c.status === "connected" ? t.success : c.status === "connecting" ? t.warning : t.error;
-  const version = host.serverVersion ? `v${host.serverVersion}` : c.status === "connected" ? "" : c.status;
+  const full = host.serverVersion ? `v${host.serverVersion}` : c.status === "connected" ? "" : c.status;
   const skew = isVersionSkewed(host.serverVersion);
+  // The name matters more than the version.
+  const version = full.length + 9 + (skew ? 2 : 0) > width ? "" : full;
   const label = truncate(host.config.label, Math.max(4, width - version.length - 5));
   return (
     <text flexShrink={0} wrapMode="none">
@@ -296,13 +301,14 @@ function Row(props: {
   const row = props.placed.row;
   const gap = props.showGap ? <box height={1} flexShrink={0} /> : null;
 
-  if (row.kind === "project") {
+  if (row.kind !== "workspace") {
     const empty = row.workspaceCount === 0;
     const caret = empty && !row.hiddenCount ? " " : row.collapsed ? "▸" : "▾";
-    const roll = row.collapsed ? workspaceStatusGlyph(row.status, t) : null;
+    const mark = row.kind === "status" ? workspaceStatusGlyph(row.status, t) : null;
+    const roll = row.collapsed && !mark ? workspaceStatusGlyph(row.status, t) : null;
     const count = row.collapsed && !empty ? `${row.workspaceCount}` : "";
     const suffix = row.hiddenCount ? `${count}${count ? " " : ""}+${row.hiddenCount}h` : count;
-    const labelWidth = Math.max(4, width - 2 - suffix.length - (roll?.glyph.trim() ? 2 : 0) - 1);
+    const labelWidth = Math.max(4, width - 2 - (mark ? 2 : 0) - suffix.length - (roll?.glyph.trim() ? 2 : 0) - 1);
     const bg = isCursor && focused ? t.element : undefined;
     return (
       <>
@@ -310,6 +316,7 @@ function Row(props: {
         <box height={TOUCH ? 2 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
           <text>
             <span fg={t.subtle}>{`${caret} `}</span>
+            {mark ? <span fg={mark.color}>{`${mark.glyph} `}</span> : null}
             <span fg={empty ? t.subtle : t.muted} attributes={empty ? TextAttributes.NONE : TextAttributes.BOLD}>
               {padEnd(truncate(row.label, labelWidth), labelWidth)}
             </span>
@@ -328,9 +335,9 @@ function Row(props: {
   const waiting = row.agents.permissions;
   const count = waiting ? `▲${waiting}` : row.agents.total ? String(row.agents.total) : "";
   const textWidth = Math.max(4, width - 6 - count.length - (row.pinned ? 2 : 0));
-  const meta = [row.branch, row.isWorktree ? "worktree" : null].filter(Boolean).join(" · ");
+  const second = TOUCH ? [row.detail, row.branch, row.isWorktree ? "worktree" : null].filter(Boolean).join(" · ") : row.detail;
   return (
-    <box flexDirection="column" height={TOUCH ? 3 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
+    <box flexDirection="column" height={TOUCH ? 3 : second ? 2 : 1} flexShrink={0} backgroundColor={bg} onMouseDown={props.onMouse}>
       <text wrapMode="none">
         <span fg={t.accent}>{isSelected ? "▌" : " "}</span>
         <span>{"  "}</span>
@@ -342,10 +349,10 @@ function Row(props: {
         </span>
         <span fg={waiting ? t.warning : t.subtle}>{count}</span>
       </text>
-      {TOUCH ? (
+      {second !== null ? (
         <text wrapMode="none">
           <span fg={t.accent}>{isSelected ? "▌" : " "}</span>
-          <span fg={t.subtle}>{`    ${truncate(meta, Math.max(4, width - 6))}`}</span>
+          <span fg={t.subtle}>{`    ${truncate(second, Math.max(4, width - 6))}`}</span>
         </text>
       ) : null}
     </box>

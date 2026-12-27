@@ -6,21 +6,22 @@ export interface PlacedRow {
   /** First line of the row (including its leading gap line, if any). */
   top: number;
   height: number;
-  /** Projects after the first get one blank line above them. */
+  /** Group headers after the first get one blank line above them. */
   gapBefore: boolean;
 }
 
 const isEmptyProject = (r: SidebarRow | undefined) => r?.kind === "project" && r.workspaceCount === 0;
 
 /**
- * Line heights: projects 1 (+1 gap above unless first), workspaces 1, with taller rows and the branch on touch screens.
+ * Line heights: headers 1 (+1 gap above unless first), workspaces 1, or 2 when they have a detail line.
+ * Touch screens get taller rows, with the branch.
  * Consecutive empty projects stack without gaps so they don't eat the list.
  */
 export function placeRows(rows: SidebarRow[]): { placed: PlacedRow[]; totalLines: number } {
   let top = 0;
   const placed = rows.map((row, i) => {
-    const gapBefore = row.kind === "project" && i > 0 && !(isEmptyProject(row) && isEmptyProject(rows[i - 1]));
-    const height = (row.kind === "project" ? (TOUCH ? 2 : 1) : TOUCH ? 3 : 1) + (gapBefore ? 1 : 0);
+    const gapBefore = row.kind !== "workspace" && i > 0 && !(isEmptyProject(row) && isEmptyProject(rows[i - 1]));
+    const height = (row.kind !== "workspace" ? (TOUCH ? 2 : 1) : TOUCH ? 3 : row.detail ? 2 : 1) + (gapBefore ? 1 : 0);
     const p = { row, top, height, gapBefore };
     top += height;
     return p;

@@ -1,7 +1,7 @@
 /** What the sidebar's context menu offers for a row, as pure data. */
 import type { PaseoAgent, PaseoProject, PaseoWorkspace } from "@getpaseo/client";
 import type { AgentTarget, SidebarMenuTarget } from "../../stores/ui";
-import { compareWorkspaces, workspaceLabel } from "./model";
+import { compareWorkspaces, projectKey, workspaceLabel, type ProjectRef } from "./model";
 
 export type MenuAction =
   | "open"
@@ -22,6 +22,8 @@ export interface MenuItem {
   label: string;
   /** Dim text on the right. */
   hint?: string;
+  /** Which host's project it acts on, when the row stands for several. */
+  on?: ProjectRef;
   danger?: boolean;
   disabled?: boolean;
 }
@@ -34,6 +36,9 @@ export interface MenuHost {
   /** Hidden workspace keys and whether they are listed, for the project menu's "Show N hidden". */
   hidden?: Record<string, true>;
   showHidden?: boolean;
+  /** The host's name, and the same project on other hosts. */
+  label?: string;
+  also?: (ProjectRef & { label: string; workspaces: Record<string, PaseoWorkspace> })[];
 }
 
 export const workspaceDirectory = (w: PaseoWorkspace) => w.workspaceDirectory ?? w.projectRootPath ?? null;
@@ -62,15 +67,21 @@ export function menuItems(host: MenuHost, hostId: string, target: SidebarMenuTar
   const w = menuWorkspace(host, target);
   const hidden = target.kind === "workspace" && !!host.hidden?.[`${hostId}:${target.workspaceId}`];
   if (target.kind === "project") {
-    const collapsed = !!host.collapsed[`${hostId}:${target.projectId}`];
-    const hiddenHere = Object.values(host.workspaces).filter(
-      (x) => x.projectId === target.projectId && !x.archivingAt && !!host.hidden?.[`${hostId}:${x.id}`],
+    const everywhere = [{ hostId, projectId: target.projectId, label: host.label ?? hostId, workspaces: host.workspaces }, ...(host.also ?? [])];
+    const collapsed = everywhere.some((p) => host.collapsed[projectKey(p.hostId, p.projectId)]);
+    const hiddenHere = everywhere.flatMap((p) =>
+      Object.values(p.workspaces).filter((x) => x.projectId === p.projectId && !x.archivingAt && !!host.hidden?.[`${p.hostId}:${x.id}`]),
     ).length;
     return [
-      { id: "newAgent", label: "New agent", disabled: !w },
+      { id: "newAgent", label: "New agent", hint: everywhere.length > 1 ? host.label : undefined, disabled: !w },
       ...(hiddenHere ? [{ id: "showHidden" as const, label: host.showHidden ? "Hide hidden workspaces" : `Show ${hiddenHere} hidden` }] : []),
       { id: "toggle", label: collapsed ? "Expand" : "Collapse", hint: "h l" },
-      { id: "removeProject", label: "Remove project…", danger: true },
+      ...everywhere.map(({ hostId, projectId, label }) => ({
+        id: "removeProject" as const,
+        label: everywhere.length > 1 ? `Remove from ${label}…` : "Remove project…",
+        on: { hostId, projectId },
+        danger: true,
+      })),
     ];
   }
   return [

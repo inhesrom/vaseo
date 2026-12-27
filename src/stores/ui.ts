@@ -26,7 +26,9 @@ export type PanelTab = "files" | "changes" | "pr";
 export const PANEL_TABS: PanelTab[] = ["files", "changes", "pr"];
 
 /** What a sidebar row's context menu is about. */
-export type SidebarMenuTarget = { kind: "workspace"; workspaceId: string } | { kind: "project"; projectId: string };
+export type SidebarMenuTarget =
+  | { kind: "workspace"; workspaceId: string }
+  | { kind: "project"; projectId: string; /** The same project on other hosts. */ also?: { hostId: string; projectId: string }[] };
 
 /** At most one modal is open; it owns all keyboard input while open. */
 export type Modal =
@@ -35,6 +37,7 @@ export type Modal =
   | { kind: "newAgent"; target?: AgentTarget }
   | { kind: "permissions" }
   | { kind: "hosts" }
+  | { kind: "groupBy" }
   | { kind: "addHost" }
   | { kind: "editHost"; id: string; label: string }
   | { kind: "addFolder"; thenAgent?: boolean }
@@ -66,7 +69,7 @@ export interface Toast {
 export interface UiState {
   focus: FocusArea;
   sidebarVisible: boolean;
-  /** Collapsed project keys, `${hostId}:${projectId}`. */
+  /** Collapsed sidebar groups: `${hostId}:${projectId}`, or a status (see sidebar model). */
   collapsed: Record<string, true>;
   /** Sidebar cursor row key (see sidebar model). */
   cursor: string | null;

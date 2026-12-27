@@ -1,10 +1,11 @@
-import { useMemo } from "react";
-import { useActiveHost, useApp, useUi } from "../../stores/context";
+import { useApp, useSession, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { TOUCH } from "../../util/touch";
 import { SpinnerSpan } from "../motion/Motion";
 import { workspaceStatusGlyph } from "../status";
-import { buildSidebarRows, type SidebarRow } from "./model";
+import type { WorkspaceRow } from "./model";
+import { useSidebarRows } from "./use-rows";
+import { showWorkspace } from "./workspace-actions";
 
 export const RAIL_COLS = 5;
 const ROW = TOUCH ? 2 : 1;
@@ -13,20 +14,13 @@ const TOP = 3;
 /** The collapsed sidebar: an arrow to open it again, and one status mark per workspace. */
 export function Rail({ height }: { height: number }) {
   const t = useTheme();
-  const { ui } = useApp();
-  const host = useActiveHost();
-  const hidden = useUi((s) => s.hiddenWorkspaces);
-  const selected = useUi((s) => (host ? s.selectedWorkspace[host.config.id] : undefined));
-  const rows = useMemo(
-    () =>
-      host
-        ? buildSidebarRows({ hostId: host.config.id, projects: host.projects, workspaces: host.workspaces, agents: host.agents, collapsed: {}, hidden })
-            .filter((r): r is Extract<SidebarRow, { kind: "workspace" }> => r.kind === "workspace")
-        : [],
-    [host?.config.id, host?.projects, host?.workspaces, host?.agents, hidden],
-  );
+  const { ui, store, runtimes } = useApp();
+  const hostId = useSession((s) => s.activeHostId);
+  const selected = useUi((s) => (hostId ? s.selectedWorkspace[hostId] : undefined));
+  const rows = useSidebarRows({ unfolded: true }).rows.filter((r): r is WorkspaceRow => r.kind === "workspace" && !r.hidden);
+  const isOpen = (r: WorkspaceRow) => r.hostId === hostId && r.workspaceId === selected;
   const fit = Math.max(1, Math.floor((height - TOP) / ROW));
-  const at = rows.findIndex((r) => r.workspaceId === selected);
+  const at = rows.findIndex(isOpen);
   const first = Math.max(0, Math.min(rows.length - fit, at - fit + 1));
 
   return (
@@ -35,13 +29,13 @@ export function Rail({ height }: { height: number }) {
         <text fg={t.accent}>{"›"}</text>
       </box>
       {rows.slice(first, first + fit).map((r) => {
-        const on = r.workspaceId === selected;
+        const on = isOpen(r);
         const g = workspaceStatusGlyph(r.status, t);
         return (
           <box key={r.key} height={ROW} flexShrink={0} backgroundColor={on ? t.element : undefined}
             onMouseDown={(e) => {
-              if (e.button !== 0 || !host) return;
-              ui.actions.selectWorkspace(host.config.id, r.workspaceId);
+              if (e.button !== 0) return;
+              showWorkspace({ ui, store, runtimes }, r.hostId, r.workspaceId);
               ui.actions.setCursor(r.key);
               ui.actions.setFocus("main");
             }}>

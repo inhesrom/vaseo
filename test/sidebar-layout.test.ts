@@ -27,5 +27,10 @@ describe("sidebar layout", () => {
     expect(r.totalLines).toBe(6);
   });
 
+  test("status headers get gaps too, and a detail line makes a row taller", () => {
+    const r = placeRows([{ kind: "status", key: "S" } as any, { ...w("a"), detail: "host" }, { kind: "status", key: "T" } as any, w("b")]);
+    expect(r.placed.map((x) => [x.top, x.height])).toEqual([[0, 1], [1, 2], [3, 2], [5, 1]]);
+  });
+
   test("clamps when content shrinks", () => expect(scrollToShow(placed, 3, "zzz", 6, 5)).toBe(0));
 });
