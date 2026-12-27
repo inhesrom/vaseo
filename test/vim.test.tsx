@@ -170,13 +170,13 @@ test("Visual mode copies whole lines, longer than the screen, without line numbe
   t.renderer.copyToClipboardOSC52 = ((text: string) => !!copied.push(text)) as never;
   ui.actions.setFilePath("src/index.ts");
   await keys();
-  await keys("G", "v");
+  await keys("G", "V");
   expect(frame()).toContain("VISUAL");
   await keys("g", "g");
   await keys();
   await keys("y");
   for (let i = 0; i < 40 && !copied.length; i++) await keys();
-  expect(copied[0]!.split("\n")).toEqual(Array.from({ length: 60 }, (_, i) => `row ${i + 1}`));
+  expect(copied[0]!.split("\n")).toEqual(Array.from({ length: 60 }, (_, i) => `  row ${i + 1}`));
   expect(ui.getState().visual).toBeNull();
 });
 

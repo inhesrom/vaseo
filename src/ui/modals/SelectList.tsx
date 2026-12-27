@@ -2,6 +2,7 @@ import { TextAttributes } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useMemo, useRef, useState } from "react";
 import type { KeyLike } from "../../keyboard/keys";
+import { dialogCount, stepBy } from "../../keyboard/motions";
 import { useTheme } from "../../theme/theme";
 import { padEnd, truncate } from "../text";
 import { TOUCH } from "../../util/touch";
@@ -91,17 +92,18 @@ export function SelectList(props: {
   const move = (d: number) => {
     const { visible: v, cursor: c } = live.current;
     if (!v.length) return;
-    const next = (c + d + v.length) % v.length;
+    const next = stepBy(c, d, v.length);
     setCursor(next);
     props.onHighlight?.(v[next]!);
   };
 
   useKeyboard((k) => {
     const { visible: v, cursor: c } = live.current;
-    if (props.onKey?.(k, v[c])) return;
+    const n = filterable ? 1 : dialogCount(k);
+    if (n === null || props.onKey?.(k, v[c])) return;
     if (k.name === "escape") return props.onCancel();
-    if (k.name === "up" || (k.ctrl && k.name === "p")) return move(-1);
-    if (k.name === "down" || (k.ctrl && k.name === "n") || k.name === "tab") return move(1);
+    if (k.name === "up" || (k.ctrl && k.name === "p")) return move(-n);
+    if (k.name === "down" || (k.ctrl && k.name === "n") || k.name === "tab") return move(n);
     if (k.name === "pageup") return move(-5);
     if (k.name === "pagedown") return move(5);
     if (k.name === "return" || k.name === "enter") {
@@ -110,8 +112,9 @@ export function SelectList(props: {
       return;
     }
     if (!filterable) {
-      if (k.name === "j") return move(1);
-      if (k.name === "k") return move(-1);
+      if (k.name === "j") return move(n);
+      if (k.name === "k") return move(-n);
+      if (k.name === "g") return move(k.shift ? v.length : -v.length);
       return;
     }
     if (k.name === "backspace") {

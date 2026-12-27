@@ -6,6 +6,7 @@ import { useApp } from "../stores/context";
 import { viewKey } from "../stores/ui";
 import { parseFileLink, pathInWorkspace } from "../util/file-link";
 import { openUrl } from "../util/open-url";
+import { cellsOf } from "./text";
 
 /** The http(s) addresses written out in a text, without the punctuation of the sentence around them. */
 export function findUrls(text: string): { url: string; start: number; end: number }[] {
@@ -22,9 +23,6 @@ export function findUrls(text: string): { url: string; start: number; end: numbe
     return /^https?:\/\/[^/]/i.test(url) ? [{ url, start: m.index, end: m.index + url.length }] : [];
   });
 }
-
-const WIDE = /[\p{Emoji_Presentation}\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u;
-const cellsOf = (ch: string) => (/[\p{M}\u200d\ufe0f]/u.test(ch) ? 0 : ch === "\t" || WIDE.test(ch) ? 2 : 1);
 
 /** The address drawn at a column of a line; columns are cells, so wide characters count twice. */
 export function urlAtColumn(line: string, column: number): string | undefined {

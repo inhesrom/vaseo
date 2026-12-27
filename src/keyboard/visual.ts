@@ -8,7 +8,8 @@ import type { VisualState } from "../stores/ui";
 import type { CommandCtx } from "./commands";
 import type { KeyLike } from "./keys";
 import { cursorLine, lastLine, moveCursorTo } from "./cursor";
-import { focusedMotions, type Motions } from "./motions";
+import { clearCount, countDigit, focusedMotions, typedCount, type Motions } from "./motions";
+import { textVisualKey } from "./text-keys";
 
 /** The button at the end of a code block's first line (see Markdown.tsx). */
 const COPY_BUTTON = /(^|\s)(⧉ copy|✓ copied)$/;
@@ -54,6 +55,15 @@ export function visualKey(c: CommandCtx, k: KeyLike): boolean {
   const view = focusedMotions(c.ui.getState());
   const { box: getBox, gutter = 0 } = view;
   const box = getBox?.();
+  // A count, as in 5j. A 0 of its own goes to the start of the line.
+  if (/^[0-9]$/.test(k.name) && !k.ctrl && !k.meta && !k.option && countDigit(Number(k.name))) return true;
+  const counted = typedCount() > 0;
+  const n = typedCount() || 1;
+  clearCount();
+  if (box && view.text) {
+    textVisualKey(c, view, v, k, n, counted);
+    return true;
+  }
   if (!box || k.name === "escape" || (k.name === "v" && !k.ctrl)) {
     c.ui.actions.setVisual(null);
     moveCursorTo(view, v.cursor);
@@ -67,7 +77,8 @@ export function visualKey(c: CommandCtx, k: KeyLike): boolean {
     });
     return true;
   }
-  const next = moveVisual(v, k, extent(view));
+  let next: VisualState | null = v;
+  for (let i = 0; next && i < n; i++) next = moveVisual(next, k, extent(view));
   if (!next) return true;
   const { rows } = extent(view);
   if (next.cursor < box.scrollTop) box.scrollTo(next.cursor);

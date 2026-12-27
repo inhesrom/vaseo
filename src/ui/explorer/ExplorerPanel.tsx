@@ -59,7 +59,6 @@ export function ExplorerPanel({ hostId, workspaceId, width, height, openUrl = de
     const at = PANEL_TABS.indexOf(u.panelTab);
     if (k.name === "]") return ui.actions.setPanelTab(PANEL_TABS[(at + 1) % PANEL_TABS.length]!);
     if (k.name === "[") return ui.actions.setPanelTab(PANEL_TABS[(at + PANEL_TABS.length - 1) % PANEL_TABS.length]!);
-    if (/^[1-3]$/.test(k.name)) return ui.actions.setPanelTab(PANEL_TABS[Number(k.name) - 1]!);
     if (k.name === "escape") return ui.actions.setFocus("main");
   });
 

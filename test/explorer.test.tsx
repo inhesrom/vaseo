@@ -351,7 +351,7 @@ describe("explorer panel", () => {
     }
   });
 
-  test("tabs switch with [ ] and 1-3, and the panel hands focus back with Esc", async () => {
+  test("tabs switch with [ ], and the panel hands focus back with Esc", async () => {
     const h = harness();
     h.ui.actions.openPanel("files");
     const { t, settle, done } = await mount(h);
@@ -359,7 +359,7 @@ describe("explorer panel", () => {
       t.mockInput.pressKey("]");
       await settle();
       expect(h.ui.getState().panelTab).toBe("changes");
-      t.mockInput.pressKey("3");
+      t.mockInput.pressKey("]");
       await settle();
       expect(h.ui.getState().panelTab).toBe("pr");
       t.mockInput.pressKey("[");
@@ -489,7 +489,7 @@ describe("explorer panel", () => {
     expect(h.ui.getState().focus).toBe("main");
   });
 
-  test("a file opens with line numbers; binary files say so; Esc returns to the panel", async () => {
+  test("a file opens with line numbers; binary files say so; Esc leaves it open", async () => {
     const h = harness();
     h.ui.actions.openPanel("files");
     h.ui.actions.setFilePath("src/a.ts");
@@ -515,8 +515,7 @@ describe("explorer panel", () => {
       t.mockInput.pressEscape();
       await Bun.sleep(20);
       await t.renderOnce();
-      expect(h.ui.getState().filePath).toBeNull();
-      expect(h.ui.getState().focus).toBe("panel");
+      expect(h.ui.getState().filePath).toBe("fonts/mono.woff2"); // as in vim; x or :q closes it
     } finally {
       t.renderer.destroy();
       console.error = origError;

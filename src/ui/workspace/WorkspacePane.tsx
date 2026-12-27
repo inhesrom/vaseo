@@ -1,7 +1,7 @@
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
-import { count } from "../../keyboard/motions";
+import { listMove } from "../../keyboard/motions";
 import { useApp, useUi } from "../../stores/context";
 import { layoutOf, tabsKey } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
@@ -71,8 +71,8 @@ export function WorkspacePane({ width, height }: { width: number; height: number
 
     if (pickerVisible) {
       const list = pickerChoices(store.getState().hosts[hostId], wsId);
-      if (k.name === "j" || k.name === "down") return setPickerCursor(Math.min(list.length - 1, cursorRef.current + count()));
-      if (k.name === "k" || k.name === "up") return setPickerCursor(Math.max(0, cursorRef.current - count()));
+      const to = listMove(k, cursorRef.current, Math.max(0, list.length - 1), height);
+      if (to !== null) return setPickerCursor(to);
       if ((k.name === "return" || k.name === "enter") && list[cursorRef.current]) return ui.actions.showTab(key, list[cursorRef.current]!);
       if (k.name === "escape") {
         if (now?.tabs.length) return ui.actions.setPickerOpen(false);

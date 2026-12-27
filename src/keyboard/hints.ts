@@ -68,7 +68,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
     agent: [...cmd("composer.focus", "write"), hint("j/k", "move"), hint("e", "expand activity")],
     terminal: cmd("terminal.focus", "type here"),
     diff: [hint("j/k", "move"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
-    file: [hint("j/k", "move"), hint("Esc", "close")],
+    file: [hint("hjkl", "move"), hint("v", "select"), hint("yy", "copy the line")],
     pr: [hint("j/k", "move"), ...(pr ? [hint("o", "open in browser")] : []), hint("r", "refresh")],
   };
   return {

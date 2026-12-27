@@ -7,6 +7,7 @@ import { IS_WEB } from "#platform";
 import { clampTextSize, defaultTextSize, SETTINGS_FILE, type Settings } from "../../config/settings";
 import { activeCommands } from "../../keyboard/dispatch";
 import { keyLabel } from "../../keyboard/keys";
+import { dialogCount, listMove, stepBy } from "../../keyboard/motions";
 import { COMMANDS, selection } from "../../keyboard/commands";
 import { conflictsOf, describeConflicts } from "../../keyboard/remap";
 import { useApp, useSession, useSettings } from "../../stores/context";
@@ -150,19 +151,21 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
     const { section, col } = nav.current;
     const list = nav.current.rows[section];
     const cur = Math.min(nav.current.row, Math.max(0, list.length - 1));
+    const n = dialogCount(k);
+    if (n === null) return;
     if (k.name === "escape" || (k.name === "q" && col === "nav")) {
       if (col === "rows") return setNav({ col: "nav" });
       return ui.actions.closeModal();
     }
     if (col === "nav") {
       const i = SECTIONS.indexOf(section);
-      if (k.name === "up" || k.name === "k") return setNav({ section: SECTIONS[(i + SECTIONS.length - 1) % SECTIONS.length]!, row: 0 });
-      if (k.name === "down" || k.name === "j") return setNav({ section: SECTIONS[(i + 1) % SECTIONS.length]!, row: 0 });
+      if (k.name === "up" || k.name === "k") return setNav({ section: SECTIONS[stepBy(i, -n, SECTIONS.length)]!, row: 0 });
+      if (k.name === "down" || k.name === "j") return setNav({ section: SECTIONS[stepBy(i, n, SECTIONS.length)]!, row: 0 });
       if (k.name === "return" || k.name === "right" || k.name === "l" || k.name === "tab") return setNav({ col: "rows" });
       return;
     }
-    if (k.name === "up" || k.name === "k") return setNav({ row: Math.max(0, cur - 1) });
-    if (k.name === "down" || k.name === "j") return setNav({ row: Math.min(list.length - 1, cur + 1) });
+    const to = listMove(k, cur, list.length - 1, 16, n, n > 1);
+    if (to !== null) return setNav({ row: to });
     if (k.name === "tab" || (k.name === "left" && !list[cur]?.change)) return setNav({ col: "nav" });
     const r = list[cur];
     if (!r?.change) return;

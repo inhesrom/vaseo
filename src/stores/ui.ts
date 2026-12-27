@@ -129,6 +129,11 @@ export interface UiState {
 export interface VisualState {
   anchor: number;
   cursor: number;
+  /** In a file: the columns too, whether it selects characters or whole lines, and the column j and k keep to. */
+  anchorCol?: number;
+  col?: number;
+  chars?: boolean;
+  want?: number;
 }
 
 export const tabsKey = (hostId: string, workspaceId: string) => `${hostId}:${workspaceId}`;

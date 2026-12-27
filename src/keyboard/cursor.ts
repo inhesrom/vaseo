@@ -4,6 +4,7 @@
  * the cursor is brought up to date whenever it is read or drawn.
  */
 import type { Renderable, ScrollBoxRenderable } from "@opentui/core";
+import { cellSpan } from "../ui/text";
 import type { Motions } from "./motions";
 
 interface Cursor {
@@ -13,6 +14,8 @@ interface Cursor {
   block: Renderable | null;
   offset: number;
   height: number;
+  /** The column j and k keep to, in a text; a shorter line shows it at its end. */
+  want: number;
   /** Where the view was when last looked at, to notice that something else moved it. */
   top: number;
   /** On the last line of a conversation, and staying there as it grows. */
@@ -69,7 +72,7 @@ function sync(m: Motions, box: ScrollBoxRenderable): Cursor {
   if (!c || c.doc !== m.doc) {
     // Another conversation in the same box starts at its end, wherever the last one was left.
     if (c) settle(box, c, !!m.tail);
-    c = { doc: m.doc, line: 0, block: null, offset: 0, height: 0, top, follow: !!m.tail, release: null };
+    c = { doc: m.doc, line: 0, block: null, offset: 0, height: 0, want: 0, top, follow: !!m.tail, release: null };
     cursors.set(box, c);
     put(box, c, m.tail ? last : 0);
   }
@@ -114,8 +117,46 @@ export function moveCursorTo(m: Motions, to: number, top?: number) {
   put(box, c, line);
   // Off the last line you are reading: new text must not push it away.
   if (m.tail && !c.follow && c.block) c.release = box.anchor(c.block);
+  revealColumn(m, box, line, c.want);
   c.top = box.scrollTop;
   box.requestRender();
+}
+
+const columnIn = (text: string | undefined, want: number) => Math.max(0, Math.min(want, [...(text ?? "")].length - 1));
+
+function revealColumn(m: Motions, box: ScrollBoxRenderable, line: number, want: number) {
+  if (!m.text) return;
+  const text = m.text.lines[line] ?? "";
+  const { from, width } = cellSpan(text, columnIn(text, want));
+  const room = Math.max(1, box.viewport.width - (m.gutter ?? 0) - 1);
+  const left = m.text.pan();
+  if (from < left) m.text.pan(from);
+  else if (from + width > left + room) m.text.pan(from + width - room);
+}
+
+/** Line and column in a text; null where there are no columns. */
+export function cursorPos(m: Motions): { line: number; col: number } | null {
+  const box = m.text ? boxOf(m) : null;
+  if (!box) return null;
+  const { line, want } = sync(m, box);
+  return { line, col: columnIn(m.text!.lines[line], want) };
+}
+
+export function moveTextCursor(m: Motions, to: { line: number; col: number }, want = to.col) {
+  const box = boxOf(m);
+  if (!box) return;
+  sync(m, box).want = want;
+  moveCursorTo(m, to.line);
+}
+
+/** Brings a place into view without moving the cursor there, for a selection. */
+export function reveal(m: Motions, { line, col }: { line: number; col: number }) {
+  const box = boxOf(m);
+  if (!box) return;
+  const rows = box.viewport.height;
+  if (line < box.scrollTop) box.scrollTo(line);
+  else if (line >= box.scrollTop + rows) box.scrollTo(line - rows + 1);
+  revealColumn(m, box, line, col);
 }
 
 /** Goes to a line by number; one that is out of view lands in the middle. */

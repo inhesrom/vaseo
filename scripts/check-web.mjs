@@ -178,6 +178,8 @@ await spec("w", "v"); expect("desktop: Space w v splits", await d.ev(() => vaseo
 await spec("3", "g", "t"); await spec("Control+w", "h"); await d.wait(200); await d.shot("split");
 await spec("Space", "g", "d"); await spec("Enter"); await d.wait(300); await d.shot("diff"); expect("desktop: a diff opens in the focused split", !!(await d.ui("diffPath")));
 await spec("Space", "Space"); await d.shot("jump"); await spec("Escape"); await spec("Space", "g", "w"); await d.shot("worktree"); await spec("Escape"); await spec("Space", "g", "p"); await d.shot("pr");
+await d.ev(() => { vaseo.state.ui.actions.setFilePath("src/checkout/card-field.tsx"); vaseo.state.ui.actions.setFocus("main"); }); await d.wait(400); await spec("9", "G"); await spec("w", "w"); await spec("v", "e"); await d.shot("file"); await spec("y"); await d.shot("file-cursor");
+expect("desktop: v, e and y copy a word in a file", [await d.ui("visual"), (await d.text()).includes("Copied 1 line")], [null, true]);
 expect("desktop: still no page errors", d.errors, []);
 await d.page.context().close();
 await touch("folded", 382, 580, 1);

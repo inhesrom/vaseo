@@ -7,7 +7,7 @@ import type { CliRenderer } from "@opentui/core";
 import { IS_WEB } from "#platform";
 import { clampTextSize, defaultTextSize } from "../config/settings";
 import * as L from "../ui/workspace/layout-model";
-import { count, focusedMotions, hasCount } from "./motions";
+import { count, focusedMotions, hasCount, holdCount } from "./motions";
 import { startVisual } from "./visual";
 import { activateTab, closeTab as closeTabModel, cycleTab, openTab, selectTabIndex } from "../ui/workspace/tabs-model";
 import { composerHandle } from "../ui/agent/composer-handle";
@@ -289,7 +289,11 @@ export const COMMANDS: Command[] = [
   { id: "jump.open", title: "Jump to anything", short: "jump to anything", group: "Search", keys: ["space space"], run: (c) => c.ui.actions.openModal({ kind: "jump" }) },
   { id: "line.open", title: "Command line", group: "General", keys: [":"], hidden: true, run: (c) => c.ui.actions.openModal({ kind: "prompt", prompt: ":" }) },
 
-  { id: "move.top", title: "Top", group: "Move", keys: ["g g"], hidden: true, run: (c) => (hasCount() ? c.goToLine?.(count()) : c.press?.("home")) },
+  { id: "move.top", title: "Top", group: "Move", keys: ["g g"], hidden: true, run: (c) => {
+    if (c.ui.getState().focus === "main" && (motion(c).text || (hasCount() && motion(c).box))) return c.goToLine?.(count());
+    holdCount(); // 5gg in a list goes to its fifth row
+    c.press?.("home");
+  } },
   { id: "move.hunkNext", title: "Next change", group: "Move", keys: ["] c"], hidden: true, when: (c) => !!motion(c).hunk, run: (c) => motion(c).hunk!(count()) },
   { id: "move.hunkPrevious", title: "Previous change", group: "Move", keys: ["[ c"], hidden: true, when: (c) => !!motion(c).hunk, run: (c) => motion(c).hunk!(-count()) },
   { id: "move.fileNext", title: "Next changed file", group: "Move", keys: ["] f"], hidden: true, when: (c) => !!motion(c).file, run: (c) => motion(c).file!(count()) },
@@ -562,10 +566,18 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Terminal", keys: "^\\ ^N  or F2", title: "Stop typing in it" },
   { group: "Conversation", keys: "↑↓ j k  ^D ^U", title: "Move the cursor line · half a page" },
   { group: "Conversation", keys: "gg G", title: "Top (loads older) · bottom" },
-  { group: "Move", keys: "5j", title: "A number repeats the next key" },
+  { group: "File", keys: "h j k l  0 ^ $", title: "Move · start and end of the line" },
+  { group: "File", keys: "w b e  W B E", title: "Next, previous and end of a word" },
+  { group: "File", keys: "f F t T  ;", title: "To a character in the line · again" },
+  { group: "File", keys: "{ }  H M L", title: "Paragraphs · top, middle, bottom of the view" },
+  { group: "File", keys: "zz zt zb  ^E ^Y", title: "Scroll around the cursor" },
+  { group: "File", keys: "*  #", title: "Next / previous use of this word" },
+  { group: "File", keys: "v  V", title: "Select characters · lines" },
+  { group: "File", keys: "yy  yw  y$ …", title: "Copy a line, or up to a motion" },
+  { group: "Move", keys: "5j", title: "A number repeats the next key, in lists too" },
   { group: "Move", keys: "v … y", title: "Select lines, then copy them" },
   { group: "Conversation", keys: "e  r", title: "Expand activity · show thoughts" },
-  { group: "Panel", keys: "[ ]  1 2 3", title: "Files · Changes · PR tab" },
+  { group: "Panel", keys: "[ ]", title: "Files · Changes · PR tab" },
   { group: "Panel", keys: "⏎  h l  .  r", title: "Files: open · fold · dotfiles · refresh" },
   { group: "Panel", keys: "⏎  m", title: "Changes: open diff · what to compare" },
   { group: "Panel", keys: "o  ⏎", title: "PR: open in browser · create" },

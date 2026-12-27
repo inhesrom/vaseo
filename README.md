@@ -54,6 +54,8 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `Space h h` | Edit hosts: add, rename, reconnect, remove, switch |
 | `gt` `gT` `3gt` | Change tabs |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
+| `5j` `2k` `10G` | A number repeats a move, in lists too |
+| In a file | Read-only, with vim's keys: `w b e` `0 ^ $` `f t ;` `{ }` `H M L` `zz` `*`, `v` and `V` to select, `yy` or `y` and a move to copy. `:q` or `x` closes it |
 | `i`, `Esc` | Write a message / back to Normal mode |
 | `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |

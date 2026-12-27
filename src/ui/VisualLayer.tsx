@@ -1,19 +1,20 @@
 import { parseColor, type OptimizedBuffer, type Renderable } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
 import { useEffect } from "react";
-import { cursorLine } from "../keyboard/cursor";
+import { cursorLine, cursorPos } from "../keyboard/cursor";
 import { focusedMotions } from "../keyboard/motions";
 import { useApp, useUi } from "../stores/context";
 import { useTheme } from "../theme/theme";
+import { cellSpan } from "./text";
 
-/** Marks the cursor line in Normal mode, and tints the lines selected in Visual mode, over whatever the focused split shows. */
+/** Marks the cursor in Normal mode, and tints what is selected in Visual mode, over whatever the focused split shows. */
 export function VisualLayer() {
   const t = useTheme();
   const { ui } = useApp();
   const v = useUi((s) => s.visual);
   const reading = useUi((s) => s.focus === "main");
   const box = v ? focusedMotions(ui.getState()).box?.() : null;
-  if (!v) return reading ? <CursorLine /> : null;
+  if (!v || focusedMotions(ui.getState()).text) return reading ? <CursorLine /> : null;
   if (!box) return null;
   const { x, y, width, height } = box.viewport;
   const first = Math.max(0, Math.min(v.anchor, v.cursor) - box.scrollTop);
@@ -48,29 +49,52 @@ function CursorLine() {
     const channels = (color: string) => parseColor(color).toInts();
     const green = channels(t.success);
     const solid = channels(t.overlay);
+    const mauve = channels(t.accent);
     const paint = (buffer: OptimizedBuffer) => {
-      if (ui.getState().modal) return;
+      const { modal, visual } = ui.getState();
+      if (modal) return;
       const view = focusedMotions(ui.getState());
-      const line = cursorLine(view);
-      if (line === null) return;
-      const box = view.box!()!;
+      const at = visual ? { line: visual.cursor, col: visual.col } : { line: cursorLine(view), col: cursorPos(view)?.col };
+      const box = view.box?.();
+      if (at.line === null || !box) return;
       const { x: left, y, width, height } = box.viewport;
-      const row = y + line - box.scrollTop;
-      if (row < y || row >= Math.min(y + height, buffer.height)) return;
-      const over = [...covers].filter((c) => row >= c.y && row < c.y + c.height);
-      const block = left + (view.gutter ?? 0);
+      const right = Math.min(left + width, buffer.width);
+      const text = left + (view.gutter ?? 0);
+      /** Screen columns of a character, or the first column where there are none. */
+      const cells = (line: number, col: number | undefined) => {
+        if (!view.text || col === undefined) return [text, text + 1] as const;
+        const { from, width: w } = cellSpan(view.text.lines[line] ?? "", col);
+        const x = text + from - view.text.pan();
+        return [x, x + w] as const;
+      };
       buffer.withBuffers(({ bg, fg }) => {
-        for (let x = left; x < Math.min(left + width, buffer.width); x++) {
-          if (over.some((c) => x >= c.x && x < c.x + c.width)) continue;
-          const at = (row * buffer.width + x) * 4;
-          for (let i = 0; i < 3; i++) {
-            // Where the terminal's own background shows through, the theme's stands in for it.
-            const under = bg[at + 3] ? bg[at + i]! : solid[i]!;
-            bg[at + i] = x === block ? green[i]! : Math.round(under + (green[i]! - under) * 0.18);
-            if (x === block) fg[at + i] = solid[i]!;
+        const colour = (line: number, from: number, to: number, color: number[], share: number, invert = false) => {
+          const row = y + line - box.scrollTop;
+          if (row < y || row >= Math.min(y + height, buffer.height)) return;
+          const over = [...covers].filter((c) => row >= c.y && row < c.y + c.height);
+          for (let x = Math.max(left, from); x < Math.min(right, to); x++) {
+            if (over.some((c) => x >= c.x && x < c.x + c.width)) continue;
+            const cell = (row * buffer.width + x) * 4;
+            for (let i = 0; i < 3; i++) {
+              // Where the terminal's own background shows through, the theme's stands in for it.
+              const under = bg[cell + 3] ? bg[cell + i]! : solid[i]!;
+              bg[cell + i] = Math.round(under + (color[i]! - under) * share);
+              if (invert) fg[cell + i] = solid[i]!;
+            }
+            bg[cell + 3] = 255;
           }
-          bg[at + 3] = 255;
-        }
+        };
+        if (visual) {
+          const forward = visual.anchor < visual.cursor || (visual.anchor === visual.cursor && (visual.anchorCol ?? 0) <= (visual.col ?? 0));
+          const [first, last] = forward ? [visual.anchor, visual.cursor] : [visual.cursor, visual.anchor];
+          const [firstCol, lastCol] = forward ? [visual.anchorCol, visual.col] : [visual.col, visual.anchorCol];
+          for (let line = Math.max(first, box.scrollTop); line <= Math.min(last, box.scrollTop + height); line++) {
+            const end = cells(line, Infinity)[0];
+            colour(line, visual.chars && line === first ? cells(line, firstCol)[0] : text, visual.chars ? (line === last ? cells(line, lastCol)[1] : Math.max(end, text + 1)) : right, mauve, 0.3);
+          }
+        } else colour(at.line!, left, right, green, 0.18);
+        const [from, to] = cells(at.line!, at.col);
+        colour(at.line!, from, to, green, 1, true);
       });
     };
     renderer.addPostProcessFn(paint);
