@@ -10,6 +10,7 @@ import { useApp, useSession } from "../../stores/context";
 import { changesKey } from "../../stores/session";
 import { useTheme } from "../../theme/theme";
 import { useSyntaxStyle } from "../../theme/syntax";
+import { Links } from "../links";
 import { openUrl } from "../../util/open-url";
 import { Markdown } from "../agent/Markdown";
 import { prLines } from "../explorer/pr-model";
@@ -83,7 +84,7 @@ export function PrView({ hostId, workspaceId, width, height }: { hostId: string;
                 <span fg={c.verdict === "approved" ? t.success : c.verdict === "changes_requested" ? t.error : t.subtle}>{c.verdict === "approved" ? "  approved" : c.verdict === "changes_requested" ? "  asked for changes" : ""}</span>
                 <span fg={t.subtle}>{`  ${relativeTime(new Date(c.at).toISOString())}${c.where ? `  ${c.where}` : ""}${c.resolved ? "  resolved" : ""}`}</span>
               </text>
-              {c.body ? <Markdown content={c.body} syntaxStyle={syntaxStyle} fg={t.muted} /> : null}
+              {c.body ? <Links flexShrink={0}><Markdown content={c.body} syntaxStyle={syntaxStyle} fg={t.muted} /></Links> : null}
             </box>
           ))}
         </box>

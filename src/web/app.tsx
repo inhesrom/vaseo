@@ -4,6 +4,7 @@ import { AppRoot, createAppState } from "../app-root";
 import { startSync } from "../sync";
 import { persistUiState } from "../stores/persist";
 import { TOUCH } from "../util/touch";
+import { mountImageLayer } from "./image-layer";
 import { mountCopySheet } from "./copy-sheet";
 import { mountSignIn } from "./sign-in";
 import { mountThemeCss } from "./theme-css";
@@ -21,6 +22,7 @@ export async function start(renderer: CliRenderer, session: BrowserTerminalSessi
     startSync(state);
   }
   createRoot(renderer).render(<AppRoot state={state} onQuit={() => state.ui.actions.toast("Close the browser tab to quit", "info")} />);
+  mountImageLayer(renderer, document.getElementById("term")!, session.term);
   mountTextSize(state, session.term as unknown as SizedTerminal, () => session.host.fit());
   if (TOUCH) {
     const host = session.host as unknown as { emitData: (data: string) => void };

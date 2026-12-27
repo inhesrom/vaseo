@@ -55,3 +55,14 @@ export const pageDaemon = () => ({
   url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
   label: location.hostname.split(".")[0] || "this host",
 });
+/** Shows an image over the whole page. Not in a new tab: phones may refuse to open one for an image made here. */
+export const showImage = (bytes: Uint8Array, type: string): boolean => {
+  const viewer = document.getElementById("viewer") as HTMLDialogElement;
+  if (viewer.open) return true;
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: `image/${type}` }));
+  viewer.querySelector("img")!.src = url;
+  viewer.onclick = () => viewer.close();
+  viewer.onclose = () => URL.revokeObjectURL(url);
+  viewer.showModal();
+  return true;
+};

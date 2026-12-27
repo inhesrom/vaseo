@@ -5,12 +5,15 @@
  */
 import { TextAttributes } from "@opentui/core";
 import type { SyntaxStyle } from "@opentui/core";
+import { useRenderer } from "@opentui/react";
 import type { TimelineEntry } from "../../paseo/timeline";
 import { useTheme, type Theme } from "../../theme/theme";
 import { truncate } from "../text";
 import { toolBody, toolSummary, type Tone } from "./tool-format";
 import { Markdown } from "./Markdown";
 import { SpinnerSpan } from "../motion/Motion";
+import type { LoadImage } from "../images";
+import { linkAt, Links } from "../links";
 import { BAR } from "../soft";
 
 /** Left gutter for everything the agent produced, so the user's ┃ block stands out. */
@@ -26,6 +29,8 @@ export interface ItemProps {
   /** The agent is still writing this entry. */
   streaming?: boolean;
   onToggle: () => void;
+  /** Reads an image on the host. */
+  loadImage?: LoadImage;
 }
 
 const toneColor = (tone: Tone, t: Theme) =>
@@ -33,6 +38,7 @@ const toneColor = (tone: Tone, t: Theme) =>
 
 export function TimelineItem(p: ItemProps) {
   const t = useTheme();
+  const renderer = useRenderer();
   const { item } = p.entry;
   const inner = Math.max(10, p.width - GUTTER);
 
@@ -40,18 +46,21 @@ export function TimelineItem(p: ItemProps) {
     case "user_message":
       return (
         <box border={["left"]} customBorderChars={BAR} borderColor={t.info} backgroundColor={t.raised} flexShrink={0}>
-          <box paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
-            <text fg={t.text} wrapMode="word">{item.text.trim()}</text>
-          </box>
+          <Links paddingTop={1} paddingBottom={1} paddingLeft={2} paddingRight={2}>
+            {item.text.trim() || !item.images?.length ? <text fg={t.text} wrapMode="word">{item.text.trim()}</text> : null}
+            {p.loadImage ? item.images?.map((image, i) => (
+              <image-view key={image.id} source={image.path} load={p.loadImage!} label={image.fileName} color={t.subtle} marginTop={i || item.text.trim() ? 1 : 0} />
+            )) : null}
+          </Links>
         </box>
       );
 
     case "assistant_message":
       if (!item.text.trim()) return null;
       return (
-        <box paddingLeft={GUTTER} flexShrink={0}>
-          <Markdown content={item.text.trim()} syntaxStyle={p.syntaxStyle} fg={t.text} streaming={p.streaming} />
-        </box>
+        <Links paddingLeft={GUTTER} flexShrink={0}>
+          <Markdown content={item.text.trim()} syntaxStyle={p.syntaxStyle} fg={t.text} streaming={p.streaming} loadImage={p.loadImage} />
+        </Links>
       );
 
     // ── Activity rows. Drawn inside an activity group (which owns the indent and the │ guide),
@@ -61,9 +70,11 @@ export function TimelineItem(p: ItemProps) {
       if (!text) return null;
       if (p.showThoughts || p.expanded) {
         return (
-          <box flexDirection="row" flexShrink={0} onMouseDown={p.onToggle}>
-            <text fg={t.subtle} flexShrink={0}>{"∴ "}</text>
-            <text fg={t.muted} attributes={TextAttributes.ITALIC} wrapMode="word" flexGrow={1}>{text}</text>
+          <box flexShrink={0} onMouseDown={(e) => { if (!linkAt(renderer, e)) p.onToggle(); }}>
+            <Links flexDirection="row" flexShrink={0}>
+              <text fg={t.subtle} flexShrink={0}>{"∴ "}</text>
+              <text fg={t.muted} attributes={TextAttributes.ITALIC} wrapMode="word" flexGrow={1}>{text}</text>
+            </Links>
           </box>
         );
       }
@@ -90,11 +101,11 @@ export function TimelineItem(p: ItemProps) {
             </span>
           </ActivityLine>
           {p.expanded ? (
-            <box paddingLeft={2} flexDirection="column" flexShrink={0}>
+            <Links paddingLeft={2} flexDirection="column" flexShrink={0}>
               {toolBody(item).map((l, i) => (
                 <text key={i} fg={toneColor(l.tone, t)} wrapMode="none">{truncate(l.text, p.width - 2) || " "}</text>
               ))}
-            </box>
+            </Links>
           ) : null}
         </box>
       );
@@ -118,10 +129,10 @@ export function TimelineItem(p: ItemProps) {
 
     case "error":
       return (
-        <box flexDirection="row" flexShrink={0}>
+        <Links flexDirection="row" flexShrink={0}>
           <text fg={t.error} flexShrink={0}>{"✗ "}</text>
           <text fg={t.error} wrapMode="word" flexGrow={1}>{item.message}</text>
-        </box>
+        </Links>
       );
 
     case "notification":

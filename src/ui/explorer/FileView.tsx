@@ -5,11 +5,12 @@
 import { TOUCH } from "../../util/touch";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FileContent } from "../../paseo/files";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { useApp, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { isImagePath } from "../images";
 import { truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
@@ -35,11 +36,14 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
   const { ui, runtimes } = useApp();
   const mine = useLeafIsFocused();
   const scrollRef = useRef<ScrollBoxRenderable>(null);
+  const picture = isImagePath(path);
+  const loadImage = useCallback((source: string) => runtimes.get(hostId)!.workspaceImage(workspaceId, source), [runtimes, hostId, workspaceId]);
   const [content, setContent] = useState<FileContent | null>(null);
 
   useEffect(() => {
     let current = true; // a late answer for a file we've left must not overwrite the new one
     setContent(null);
+    if (picture) return;
     void runtimes.get(hostId)?.readFile(workspaceId, path).then((c) => current && setContent(c));
     return () => {
       current = false;
@@ -89,12 +93,14 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
       </box>
       <box height={1} flexShrink={0} />
       <scrollbox ref={scrollRef} flexGrow={1} scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
-        {content === null ? (
+        {picture ? (
+          <image-view key={path} source={path} load={loadImage} label={path} color={t.muted} maxRows={Math.max(4, height - 4)} />
+        ) : content === null ? (
           <box flexShrink={0}><text fg={t.muted}>{"Loading…"}</text></box>
         ) : content.kind === "error" ? (
           <box flexShrink={0}><text fg={t.error} wrapMode="word">{content.message}</text></box>
         ) : content.kind !== "text" ? (
-          <box flexShrink={0}><text fg={t.muted}>{`${content.kind === "image" ? "Image" : "Binary file"} — not shown in the terminal`}</text></box>
+          <box flexShrink={0}><text fg={t.muted}>{`${content.kind === "image" ? "Image" : "Binary file"} — not shown here`}</text></box>
         ) : (
           <box flexDirection="row" flexShrink={0}>
             {searching && hit >= 0 ? <box position="absolute" left={0} top={hit} width={inner} height={1} backgroundColor={t.element} /> : null}

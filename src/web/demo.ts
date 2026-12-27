@@ -20,6 +20,16 @@ export function demo(): AppContextValue {
   const runtime = {
     ...base,
     mentionFiles: async () => ["src/checkout/card-field.tsx", "src/checkout/luhn.ts", "src/checkout/brands.ts", "src/index.tsx", "docs/checkout.md", "package.json"],
+    imageBytes: async () => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
+      const c = canvas.getContext("2d")!;
+      for (const [i, colour] of ["#f38ba8", "#f9e2af", "#a6e3a1", "#89b4fa"].entries()) {
+        c.fillStyle = colour;
+        c.fillRect(i * 160, 0, 160, 360);
+      }
+      const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!)));
+      return new Uint8Array(await blob.arrayBuffer());
+    },
     agentCommands: async () => [
       { name: "compact", description: "Summarise the conversation to free up context", argumentHint: "[what to keep]", kind: "command" },
       { name: "review", description: "Review the changes on this branch", argumentHint: "", kind: "skill" },
@@ -55,5 +65,7 @@ export function demo(): AppContextValue {
     },
   };
   Object.assign(state.runtimes, { get: () => runtime });
+  // `?demo=image`: with a picture in the conversation.
+  if (new URLSearchParams(location.search).get("demo") === "image") say("a-checkout", { type: "assistant_message", text: "Here is the PNG you asked for:\n\n![Four stripes](/tmp/stripes.png)\n\nClick or tap it to see it larger." });
   return state;
 }

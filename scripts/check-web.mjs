@@ -40,6 +40,43 @@ async function open(name, options) {
 }
 export { open, expect };
 
+/** Shows an answer with links in it, then presses each and expects a new tab at its address. */
+async function links(name, t, press) {
+  await t.page.context().route("https://example.com/**", (r) => r.fulfill({ body: "ok" }));
+  await t.ev(() => {
+    const { ui, store } = vaseo.state, key = `demo:${ui.getState().tabs["demo:w-checkout"].active}`;
+    store.actions.updateTimeline(key, (s) => ({ ...s, entries: [...s.entries, { ...s.entries.at(-1), key: "links", item: { type: "assistant_message", text: "Read [the guide](https://example.com/guide) or https://example.com/bare." } }] }));
+  });
+  await t.wait(400); await t.shot("links");
+  for (const [text, url] of [["the guide", "https://example.com/guide"], ["bare.", "https://example.com/bare"]]) { // the address wraps on narrow screens
+    const at = await t.find(text);
+    const opened = t.page.context().waitForEvent("page", { timeout: 3000 }).catch(() => null);
+    if (at) await press(...at);
+    const tab = await opened;
+    await tab?.waitForURL(url, { timeout: 3000 }).catch(() => {});
+    expect(`${name}: pressing "${text}" opens it`, tab?.url(), url); await tab?.close();
+  }
+}
+
+/** Shows an answer with an image, and expects the real picture exactly where the terminal has it. */
+async function images(name, t, press) {
+  await t.ev(() => {
+    const { ui, store } = vaseo.state, key = `demo:${ui.getState().tabs["demo:w-checkout"].active}`;
+    store.actions.updateTimeline(key, (s) => ({ ...s, entries: [...s.entries, { ...s.entries.at(-1), key: "image", item: { type: "assistant_message", text: "The result:\n\n![Four stripes](/tmp/stripes.png)" } }] }));
+  });
+  await t.wait(900); await t.shot("image");
+  const at = () => t.ev(() => { const el = document.querySelector("#pictures img"); if (!el) return null; const r = el.getBoundingClientRect(), c = document.querySelector("#term canvas").getBoundingClientRect(); return { loaded: el.naturalWidth, inside: r.left >= c.left && r.right <= c.right + 1, shape: Math.abs(r.width / r.height - 640 / 360) < 0.12, shown: el.style.display !== "none" }; });
+  expect(`${name}: an image in an answer shows`, await at(), { loaded: 640, inside: true, shape: true, shown: true });
+  const viewer = () => t.ev(() => { const v = document.getElementById("viewer"); return [v.open, v.open && v.querySelector("img").naturalWidth]; });
+  const middle = await t.ev(() => { const r = document.querySelector("#pictures img").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  await press(...middle); await t.wait(300); await t.shot("image-large"); expect(`${name}: pressing it shows it large`, await viewer(), [true, 640]);
+  if (name === "desktop") await t.page.keyboard.press("Escape"); else await t.page.tap("#viewer"); await t.wait(300); expect(`${name}: and closes`, await viewer(), [false, false]);
+  await t.ev(() => vaseo.state.ui.actions.openModal({ kind: "settings", section: "appearance" })); await t.wait(300); await t.shot("image-behind");
+  await t.ev(() => vaseo.state.ui.actions.closeModal()); await t.wait(300);
+  await t.ev(() => { const { ui, store } = vaseo.state, key = `demo:${ui.getState().tabs["demo:w-checkout"].active}`; store.actions.updateTimeline(key, (s) => ({ ...s, entries: s.entries.filter((e) => e.key !== "image") })); }); await t.wait(400);
+  expect(`${name}: and goes with its message`, await t.ev(() => document.querySelectorAll("#pictures img").length), 0);
+}
+
 async function touch(name, width, height, panes) {
   const t = await open(name, { viewport: { width, height }, hasTouch: true, isMobile: true });
   const cdp = await t.page.context().newCDPSession(t.page);
@@ -62,6 +99,8 @@ async function touch(name, width, height, panes) {
   await t.ev(() => document.activeElement.blur()); await t.wait(200); await tapText("hello by touch", 700);
   expect(`${name}: long press shows a message as text`, await t.ev(() => [document.getElementById("copy").open, document.getElementById("copy-text").textContent]), [true, "hello by touch"]); await t.shot("copy");
   await t.page.tap("#copy-close"); await t.wait(150); expect(`${name}: and closes`, await t.ui("modal"), null);
+  await links(name, t, tap);
+  await images(name, t, tap);
   await t.ev(() => vaseo.state.ui.actions.openModal({ kind: "settings", section: "appearance" })); await t.wait(250); await t.shot("settings");
   const size = () => t.ev(() => [vaseo.state.settings.getState().settings.textSize, vaseo.term.options.fontSize, vaseo.term.cols]);
   const tapBack = async () => { const at = await t.ev(() => { for (let y = 0; y < vaseo.term.rows; y++) { const l = vaseo.term.buffer.active.getLine(y).translateToString(); const m = /‹ \d+ ›/.exec(l); if (m) { const r = document.querySelector("#term canvas").getBoundingClientRect(); return [r.left + ((m.index + 0.5) * r.width) / vaseo.term.cols, r.top + ((y + 0.5) * r.height) / vaseo.term.rows]; } } }); await tap(...at); await t.wait(350); };
@@ -122,6 +161,8 @@ await d.ev(() => vaseo.state.ui.actions.setFocus("main")); await d.page.keyboard
 expect("desktop: i starts writing", (await d.text()).includes("still a keyboard app")); await d.page.keyboard.press("Escape"); await d.wait(150);
 await d.shot("chat"); { const at = await d.find("‹", 0.5); await d.page.mouse.click(...at); await d.wait(300); expect("desktop: clicking the arrow collapses the sidebar", await d.ui("sidebarVisible"), false); await d.shot("collapsed");
   const back = await d.find("›", 0.5); await d.page.mouse.click(...back); await d.wait(300); expect("desktop: and opens it", await d.ui("sidebarVisible")); }
+await links("desktop", d, (x, y) => d.page.mouse.click(x, y));
+await images("desktop", d, (x, y) => d.page.mouse.click(x, y));
 expect("desktop: no touch controls", await d.ev(() => document.body.classList.contains("touch")), false); expect("desktop: no page errors", d.errors, []);
 async function t0(x) { return x.text(); }
 const spec = (...keys) => (async () => { for (const k of keys) await d.page.keyboard.press(k); await d.wait(300); })();
