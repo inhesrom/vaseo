@@ -6,6 +6,7 @@ import { useApp, useSession, useSettings, useUi } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { COMPACT_COLS, TOUCH } from "../../util/touch";
 import { modelLabel, normalizeModels, usableProviders, type ModelList, type ProviderInfo } from "../modals/simple";
+import { stepThinking, thinkingLevel } from "../modals/thinking";
 import { Overlay, overlayInner } from "../modals/Overlay";
 import { SelectList, type ListItem } from "../modals/SelectList";
 import { WorkingLine } from "../motion/Motion";
@@ -89,8 +90,8 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     // Until the list is there, or when it cannot be had, the choice stands as it is.
     const modelId = model?.id ?? form.model ?? usual.model;
     const mode = provider?.modes.find((m) => m.id === form.mode) ?? provider?.modes.find((m) => m.id === (usual.modeId ?? provider.defaultModeId)) ?? provider?.modes[0];
-    const thinking = model?.thinkingOptions?.find((x) => x.id === form.thinking);
-    const rows = rowsFor(form, s, workIn, { taken: !!taken, thinking: !!model?.thinkingOptions?.length, modes: !!provider?.modes.length });
+    const thinking = provider && thinkingLevel(model, provider.provider, form.thinking, session.hosts[form.hostId ?? ""]?.agents);
+    const rows = rowsFor(form, s, workIn, { taken: !!taken, thinking: !!thinking, modes: !!provider?.modes.length });
     return { form, s, own, works, workIn, taken, into, list, provider, models, model, modelId, mode, thinking, rows };
   };
   const at = draft ? read(draft.form) : null;
@@ -238,7 +239,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
       case "agent": return set({ provider: step((v.list ?? []).map((p) => p.provider), v.provider?.provider ?? "") ?? null, model: null, mode: null, thinking: null });
       case "model": return set({ model: step((v.models ?? []).map((m) => m.id), v.model?.id ?? "") ?? null, thinking: null });
       case "mode": return set({ mode: step((v.provider?.modes ?? []).map((m) => m.id), v.mode?.id ?? "") ?? null });
-      case "thinking": return set({ thinking: step([null, ...(v.model?.thinkingOptions ?? []).map((x) => x.id)], v.form.thinking) ?? null });
+      case "thinking": return set({ thinking: stepThinking(v.model, v.thinking, d) });
       case "existing": return set({ existing: step(v.own.map((w) => w.path), v.form.existing ?? "") ?? null });
     }
   };
@@ -246,7 +247,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     const d = ui.getState().newWorkspace;
     const v = now();
     if (!d || !v || d.step) return;
-    const agent = v.provider ? { provider: v.modelId ? `${v.provider.provider}/${v.modelId}` : v.provider.provider, ...(v.mode ? { modeId: v.mode.id } : {}), ...(v.thinking ? { thinkingOptionId: v.thinking.id } : {}) } : null;
+    const agent = v.provider ? { provider: v.modelId ? `${v.provider.provider}/${v.modelId}` : v.provider.provider, ...(v.mode ? { modeId: v.mode.id } : {}), ...(v.thinking?.id ? { thinkingOptionId: v.thinking.id } : {}) } : null;
     const plan = makePlan({ ...v.form, into: v.into }, v.s, v.workIn, agent, !!v.taken);
     if ("error" in plan) {
       go(plan.row);
@@ -389,7 +390,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
         set({ mode: id });
         done("mode");
       }, { selected: at.mode?.id })
-      : list([{ id: "", label: "Model default", marker: dot(!at.thinking) }, ...(at.model?.thinkingOptions ?? []).map((x) => ({ id: x.id, label: x.label, marker: dot(x.id === at.thinking?.id) }))], (id) => {
+      : list([...(at.thinking?.id === null ? [{ id: "", label: "Model default", marker: dot(true) }] : []), ...(at.model?.thinkingOptions ?? []).map((x) => ({ id: x.id, label: x.label, marker: dot(x.id === at.thinking?.id) }))], (id) => {
         set({ thinking: id || null });
         done("thinking");
       }, { selected: at.thinking?.id ?? "" });
@@ -417,7 +418,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     agent: { value: at.provider?.label ?? (at.list ? "none set up on this host" : connected ? "looking…" : "not connected") },
     model: { value: at.models ? (at.model ? modelLabel(at.model) : "default") : at.provider ? "looking…" : "—" },
     mode: { value: at.mode?.label ?? "default" },
-    thinking: { value: at.thinking?.label ?? "model default" },
+    thinking: { value: at.thinking?.label ?? "", note: at.thinking?.note },
   };
   const rows = at.rows.filter((r) => r !== "message" && r !== "create");
   const focus = at.rows.includes(row) ? row : at.rows[0]!;
