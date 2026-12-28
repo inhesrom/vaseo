@@ -31,5 +31,12 @@ describe("ui persistence", () => {
     writeFileSync(join(dir, "partial.json"), JSON.stringify({ tabs: { ok: { tabs: [], active: null, mru: [] }, bad: { tabs: 3 } } }));
     expect(Object.keys(loadUiState(join(dir, "partial.json")).tabs!)).toEqual(["ok"]);
     expect(loadUiState(join(dir, "missing.json"))).toEqual({ panelOpen: true });
+    // Written before workspaces remembered their agent, and with junk in it.
+    const memory = (agent?: unknown) => {
+      writeFileSync(join(dir, "memory.json"), JSON.stringify({ workspaceMemory: { into: { h: "/x" }, agent } }));
+      return loadUiState(join(dir, "memory.json")).workspaceMemory!;
+    };
+    expect(memory()).toEqual({ into: { h: "/x" }, workIn: {}, agent: {} });
+    expect(memory({ "h:w": { provider: "pi", model: "m", thinking: "high", x: 1 }, a: { model: "m" }, b: 3, c: null }).agent).toEqual({ "h:w": { provider: "pi", model: "m", thinking: "high" } });
   });
 });

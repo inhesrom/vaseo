@@ -240,7 +240,7 @@ test("another host: the project is cloned there first, and only its remote branc
     ["ryzen", "createTerminal", "w-new", undefined],
   ]);
   expect([c.store.getState().activeHostId, c.ui.getState().focus]).toEqual(["ryzen", "terminal"]);
-  expect(c.ui.getState().workspaceMemory).toEqual({ into: { ryzen: "/home/me" }, workIn: { [key("app")]: "worktree" } });
+  expect(c.ui.getState().workspaceMemory).toEqual({ into: { ryzen: "/home/me" }, workIn: { [key("app")]: "worktree" }, agent: {} });
 });
 
 test("branches and pull requests: a new branch, the branch itself, or the pull request", async () => {

@@ -67,7 +67,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 
 - The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders go.
 - New workspace (`N`, or `+` in the sidebar) takes a project, a folder or a repository to clone, on any host. It works in a new worktree from a branch or pull request, an existing worktree, or the project directory, and starts an agent, a terminal or nothing. A project that is not on the chosen host is cloned there first. Searching GitHub and pull requests needs a signed-in `gh` on that host; `owner/name` and git addresses can always be typed.
-- A new agent starts at the thinking level the form shows: the one your last agent like it used, else the model's default. `←` and `→` change it.
+- A new agent tab starts with the model and thinking level last used in that workspace. `←` and `→` change them.
 - Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
 - Next to an agent's model is how much of the subscription it runs on is used, such as `5h 34%  wk 78%`. The host has to have usage turned on in Paseo.
 - Markdown and HTML files open as the document they describe; `r` switches to the source and back. In a diff or the Changes list, `o` opens a changed Markdown file that way.

@@ -11,7 +11,7 @@ import { Skeleton, WorkingLine } from "../motion/Motion";
 import { truncate } from "../text";
 import { Overlay, overlayInner } from "./Overlay";
 import { SelectList } from "./SelectList";
-import { stepThinking, thinkingLevel } from "./thinking";
+import { lastChoice, stepThinking, thinkingLevel } from "./thinking";
 import { modelLabel, normalizeModels, usableProviders, type ProviderInfo } from "./simple";
 
 type Field = "provider" | "model" | "thinking" | "mode" | "prompt";
@@ -38,6 +38,9 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
   const where = agentTarget(target, sel);
   const runtime = where ? runtimes.get(where.hostId) : undefined;
 
+  // As it was when the form opened: agents go on changing behind it.
+  const [last] = useState(() => (where ? lastChoice(store.getState().hosts[where.hostId]?.agents, where.workspaceId, ui.getState().workspaceMemory.agent[tabsKey(where.hostId, where.workspaceId)]) : undefined));
+  const usual = [last, defaults, { provider: sel.agent?.provider, model: sel.agent?.model ?? undefined }];
   const [providers, setProviders] = useState<ProviderInfo[] | null>(null);
   const [pi, setPi] = useState(0);
   const [catalog, setCatalog] = useState<{ provider: string; models: ReturnType<typeof normalizeModels> } | null>(null);
@@ -59,9 +62,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
       .then((snap) => {
         const list = usableProviders(snap);
         setProviders(list);
-        const preferred = defaults.provider ?? sel.agent?.provider;
-        const idx = list.findIndex((p) => p.provider === preferred);
-        setPi(idx >= 0 ? idx : 0);
+        setPi(usual.map((u) => list.findIndex((p) => p.provider === u?.provider)).find((i) => i >= 0) ?? 0);
       })
       .catch((e) => setError(String(e?.message ?? e)));
   }, []);
@@ -77,9 +78,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
       .then((r) => {
         if (!active) return;
         const list = normalizeModels(r);
-        const preferred = provider.provider === (defaults.provider ?? sel.agent?.provider) ? defaults.model ?? sel.agent?.model : undefined;
-        const idx = list.findIndex((m) => m.id === preferred);
-        setMi(idx >= 0 ? idx : 0);
+        setMi(usual.map((u) => (u?.provider === provider.provider ? list.findIndex((m) => m.id === u.model) : -1)).find((i) => i >= 0) ?? 0);
         setCatalog({ provider: provider.provider, models: list });
       })
       .catch(() => {
@@ -91,7 +90,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
   }, [provider?.provider]);
 
   const agents = useSession((s) => (where ? s.hosts[where.hostId]?.agents : undefined));
-  const thinking = provider && thinkingLevel(models?.[mi], provider.provider, pickedThinking, agents, sel.agentId);
+  const thinking = provider && thinkingLevel(models?.[mi], provider.provider, pickedThinking, agents, last);
   // A row that has nothing to choose from is left out, rather than one the arrows do nothing on.
   const fields: Field[] = ["provider", "model", ...(thinking ? ["thinking" as const] : []), ...(provider?.modes.length ? ["mode" as const] : []), "prompt"];
 
@@ -110,6 +109,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
         ...(prompt ? { prompt } : {}),
       });
       const key = tabsKey(where.hostId, where.workspaceId);
+      ui.actions.rememberWorkspace({ agent: { [key]: { provider: provider.provider, ...(model ? { model } : {}), ...(thinking?.id ? { thinking: thinking.id } : {}) } } });
       ui.actions.updateTabs(key, (s) => openTab(s, handle.id, { after: "active" }));
       ui.actions.setPickerOpen(false);
       ui.actions.closeModal();
@@ -125,7 +125,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
     const field = fieldRef.current;
     if (field === "provider" && providers?.length) setPi((i) => (i + d + providers.length) % providers.length);
     if (field === "model" && models?.length) setMi((i) => (i + d + models.length) % models.length);
-    if (field === "thinking") setPickedThinking((now) => stepThinking(models?.[mi], provider && thinkingLevel(models?.[mi], provider.provider, now, agents, sel.agentId), d));
+    if (field === "thinking") setPickedThinking((now) => stepThinking(models?.[mi], provider && thinkingLevel(models?.[mi], provider.provider, now, agents, last), d));
     if (field === "mode" && provider?.modes.length) setModeIdx((i) => (i + d + provider.modes.length) % provider.modes.length);
   };
 

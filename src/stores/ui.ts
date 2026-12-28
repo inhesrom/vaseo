@@ -340,7 +340,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     setNewWorkspace: (newWorkspace: Draft | null) => set({ newWorkspace }),
     updateNewWorkspace: (change: Partial<Draft>) => set((s) => (s.newWorkspace ? { newWorkspace: { ...s.newWorkspace, ...change } } : s)),
     rememberWorkspace: (change: Partial<WorkspaceMemory>) =>
-      set((s) => ({ workspaceMemory: { into: { ...s.workspaceMemory.into, ...change.into }, workIn: { ...s.workspaceMemory.workIn, ...change.workIn } } })),
+      set((s) => ({ workspaceMemory: { into: { ...s.workspaceMemory.into, ...change.into }, workIn: { ...s.workspaceMemory.workIn, ...change.workIn }, agent: { ...s.workspaceMemory.agent, ...change.agent } } })),
     toast: (text: string, kind: Toast["kind"] = "info", ttlMs = 3500) => {
       const id = ++toastSeq;
       set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, kind }] }));

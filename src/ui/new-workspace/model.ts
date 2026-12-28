@@ -2,6 +2,7 @@
  * The New workspace form, as data: which projects and hosts there are, which rows apply, and what
  * creating it takes. Nothing here draws or talks to a daemon.
  */
+import type { AgentChoice } from "../modals/thinking";
 import { NO_PROJECT, projectGroups, type ProjectRef, type SidebarHost } from "../sidebar/model";
 
 /** A project on one host. */
@@ -59,8 +60,10 @@ export interface WorkspaceMemory {
   into: Record<string, string>;
   /** Last choice per project. */
   workIn: Record<string, "worktree" | "directory">;
+  /** What the last agent was started with, per workspace (keyed like tabs). */
+  agent: Record<string, AgentChoice>;
 }
-export const emptyMemory = (): WorkspaceMemory => ({ into: {}, workIn: {} });
+export const emptyMemory = (): WorkspaceMemory => ({ into: {}, workIn: {}, agent: {} });
 
 /** "remote:github.com/owner/name" → "owner/name". Other forges need the address itself. */
 const repoOfKey = (key: string | undefined) => /^remote:github\.com\/([^/]+\/[^/]+)$/i.exec(key ?? "")?.[1] ?? null;

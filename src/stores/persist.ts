@@ -49,6 +49,10 @@ export function loadUiState(file = STATE_FILE): Partial<PersistedUi> {
       out.workspaceMemory = {
         into: texts(raw.workspaceMemory.into, Boolean),
         workIn: texts(raw.workspaceMemory.workIn, (v) => v === "worktree" || v === "directory") as Record<string, "worktree" | "directory">,
+        agent: Object.fromEntries(Object.entries(raw.workspaceMemory.agent ?? {}).flatMap(([key, v]) => {
+          const { provider, model, thinking } = texts(v, Boolean) as Record<string, string>;
+          return provider ? [[key, { provider, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) }]] : [];
+        })),
       };
     }
     if (typeof raw.showHiddenWorkspaces === "boolean") out.showHiddenWorkspaces = raw.showHiddenWorkspaces;
