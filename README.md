@@ -45,6 +45,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 
 | Keys | Do |
 | --- | --- |
+| `Tab` / `Shift+Tab` | Next / previous pane. While writing a message, `Shift+Tab` changes the agent's mode instead |
 | `Space Space` | Jump to any workspace, agent, terminal or file |
 | `Space a a` / `Space a s` | New agent / open another agent |
 | `Space s f` / `Space s g` / `/` | Find a file / search inside files / search this tab |

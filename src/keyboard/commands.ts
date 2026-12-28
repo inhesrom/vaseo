@@ -13,7 +13,7 @@ import { activateTab, closeTab as closeTabModel, cycleTab, openTab, selectTabInd
 import { composerHandle } from "../ui/agent/composer-handle";
 import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 import type { RuntimeManager } from "../paseo/runtime-manager";
-import { usageSummary } from "../paseo/usage";
+import { usageLine } from "../paseo/usage";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { SessionStore } from "../stores/session";
 import type { SettingsStore } from "../stores/settings";
@@ -367,9 +367,11 @@ export const COMMANDS: Command[] = [
   { id: "app.quit", title: "Quit", group: "General", keys: ["q", "space q"], run: (c) => c.quit() },
 
   // Not while composing: there Tab completes a / command or indents (see Composer).
-  { id: "focus.cycle", title: "Switch pane", group: "Navigation", keys: ["tab"], inComposer: false, hidden: true, run: (c) => {
+  { id: "focus.cycle", title: "Next pane", group: "Navigation", keys: ["tab"], inComposer: false, hidden: true, run: (c) => {
     c.ui.actions.cycleFocus(c.settings.getState().settings.panelSide);
   } },
+  // Before agent.cycleMode, which has the same key while composing.
+  { id: "focus.cycleBack", title: "Previous pane", group: "Navigation", keys: ["shift+tab"], hidden: true, run: (c) => c.ui.actions.cycleFocus(c.settings.getState().settings.panelSide, -1) },
   { id: "sidebar.toggle", title: "Toggle sidebar", short: "sidebar", group: "Navigation", keys: ["ctrl+b", "space e"], inComposer: true, run: (c) => c.ui.actions.toggleSidebar() },
   { id: "sidebar.groupBy", title: "Group workspaces by…", short: "group workspaces", group: "Navigation", keys: ["space o"],
     detail: (c) => c.settings.getState().settings.groupBy,
@@ -519,7 +521,7 @@ export const COMMANDS: Command[] = [
     run: (c) => attempt(c, () => runtimeOf(c)!.cancel(selection(c).agentId!), "Stopped") },
   { id: "agent.subagents", title: "Subagents…", group: "Agent", keys: [], when: hasAgent,
     run: (c) => c.ui.actions.openModal({ kind: "subagents" }) },
-  { id: "agent.cycleMode", title: "Next mode", group: "Agent", keys: ["shift+tab"], inComposer: true, when: (c) => (selection(c).agent?.availableModes?.length ?? 0) > 1,
+  { id: "agent.cycleMode", title: "Next mode (the key works while writing)", short: "next mode", group: "Agent", keys: ["shift+tab"], inComposer: true, when: (c) => (selection(c).agent?.availableModes?.length ?? 0) > 1,
     run: (c) => {
       const { agent, agentId } = selection(c);
       const modes = agent!.availableModes!;
@@ -542,7 +544,7 @@ export const COMMANDS: Command[] = [
   { id: "usage.open", title: "Usage and limits…", short: "usage", group: "Agent", keys: ["space u"], when: (c) => !!selection(c).hostId,
     detail: (c) => {
       const { hostId, agentId } = selection(c);
-      return usageSummary(c.store.getState().usage[`${hostId}:${agentId}`]).map((p) => p.text).join(" · ") || undefined;
+      return usageLine(c.store.getState().usage[`${hostId}:${agentId}`]).map((p) => p.text).join(" · ") || undefined;
     },
     run: (c) => c.ui.actions.openModal({ kind: "usage" }) },
   { id: "agent.permissions", title: "Answer questions & review permissions", short: "answer", group: "Agent", keys: ["p", "space a p"],

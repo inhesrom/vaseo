@@ -247,14 +247,16 @@ describe("PR tab model", () => {
     const ui = createUiStore();
     ui.actions.openPanel("files");
     ui.actions.setFocus("sidebar");
-    const order = (side: "left" | "right") => {
+    const order = (side: "left" | "right", step?: -1) => {
       const seen: string[] = [];
       ui.actions.setFocus("sidebar");
-      for (let i = 0; i < 3; i++) { ui.actions.cycleFocus(side); seen.push(ui.getState().focus); }
+      for (let i = 0; i < 3; i++) { ui.actions.cycleFocus(side, step); seen.push(ui.getState().focus); }
       return seen;
     };
     expect(order("right")).toEqual(["main", "panel", "sidebar"]);
     expect(order("left")).toEqual(["panel", "main", "sidebar"]);
+    expect(order("right", -1)).toEqual(["panel", "main", "sidebar"]);
+    expect(order("left", -1)).toEqual(["main", "panel", "sidebar"]);
   });
 });
 

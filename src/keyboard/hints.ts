@@ -35,7 +35,9 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
     return key ? [hint(key, title)] : [];
   };
   const others = u.sidebarVisible || panelShown(u) || u.btwOpen;
-  const always = [...(others ? cmd("focus.cycle", "switch pane") : []), hint("Space", "menu"), ...cmd("help.open", "all keys")];
+  const [forward, back] = [cmd("focus.cycle", "switch pane")[0], cmd("focus.cycleBack", "previous pane")[0]];
+  const panes = forward && back ? [hint(`${forward.key}/${back.key}`, "panes")] : [forward, back].filter((h) => h !== undefined);
+  const always = [...(others ? panes : []), hint("Space", "menu"), ...cmd("help.open", "all keys")];
 
   if (u.focus === "terminal") return { here: [...cmd("terminal.toggle", "leave the terminal"), hint("^\\ ^N", "stop typing")], always: [] };
   if (u.focus === "btw") return { here: [hint("⏎", "send"), hint("⌥⏎", "new line"), hint("Esc", "back")], always: [] };

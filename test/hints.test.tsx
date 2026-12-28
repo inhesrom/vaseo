@@ -168,3 +168,31 @@ test("when space runs out, hints of the pane go before the ones that always appl
   expect(fitHints(hints, 6).map((h) => h.key)).toEqual(["?"]);
   expect(fitHints(hints, 3)).toEqual([]);
 });
+
+test("Tab and Shift+Tab go round the panes; while writing, Shift+Tab changes the agent's mode instead", async () => {
+  const modes = [{ id: "ask", label: "Ask" }, { id: "plan", label: "Plan" }];
+  const { state, ui, t, settle, bar } = await mount([{ ...agent("a"), currentModeId: "ask", availableModes: modes } as never]);
+  const set: string[] = [];
+  const runtime = state.runtimes.get("h")!;
+  state.runtimes.get = () => Object.assign(runtime, { setMode: async (_id: string, mode: string) => void set.push(mode) });
+  const tab = async (shift = false) => {
+    t.mockInput.pressTab({ shift });
+    await settle();
+    return ui.getState().focus;
+  };
+  try {
+    ui.actions.openPanel("files");
+    ui.actions.setFocus("main");
+    await settle();
+    expect(bar()).toContain("Tab/⇧Tab panes");
+    expect([await tab(), await tab(), await tab()]).toEqual(["panel", "sidebar", "main"]);
+    expect([await tab(true), await tab(true), await tab(true)]).toEqual(["sidebar", "panel", "main"]);
+    expect(set).toEqual([]);
+    ui.actions.setFocus("composer");
+    await settle();
+    expect(await tab(true)).toBe("composer");
+    expect(set).toEqual(["plan"]);
+  } finally {
+    t.renderer.destroy();
+  }
+});
