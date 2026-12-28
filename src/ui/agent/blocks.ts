@@ -53,6 +53,15 @@ export function summarize(c: ActivityCounts): string {
   return parts.join(" · ");
 }
 
+/**
+ * What came after the last /clear; the same list when there was none. The daemon keeps /clear as an
+ * ordinary message and everything before it, so this holds after a restart and can be undone.
+ */
+export function sinceClear(entries: TimelineEntry[]): TimelineEntry[] {
+  const at = entries.findLastIndex(({ item }) => item.type === "user_message" && /^\s*\/clear(\s|$)/i.test(item.text));
+  return at < 0 ? entries : entries.slice(at + 1);
+}
+
 export function buildBlocks(
   entries: TimelineEntry[],
   opts: { running: boolean; expandAll: boolean; toggled: Record<string, boolean> },

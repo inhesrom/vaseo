@@ -189,7 +189,7 @@ test("counts work in the sidebar, the files panel and dialogs", async () => {
   ui.actions.openModal({ kind: "settings", section: "appearance" });
   await settle();
   const before = state.settings.getState().settings.panelSide;
-  await type("6j");
+  await type("7j");
   t.mockInput.pressEnter();
   await settle();
   expect(state.settings.getState().settings.panelSide).not.toBe(before);
