@@ -95,7 +95,7 @@ E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… bun scripts/e2e-daemon.ts
 E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… node scripts/e2e-web.mjs
 ```
 
-To release, set `version` in `package.json`, commit, and push a matching tag (`v0.1.0`). GitHub Actions builds, tries each platform, and publishes.
+To release, set `version` in `package.json`, commit, and push a matching tag (`v0.1.0`). GitHub Actions builds, tries each platform, and publishes. When no runner is free for a platform, it tries again by itself.
 
 - `src/platform/` is everything that differs between terminal and browser.
 - `src/paseo/` is the only code that uses Paseo's client.
