@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { demoState, HOST, seed, usage } from "../scripts/demo-data";
 import { AppRoot } from "../src/app-root";
-import { timeUntil, usageSummary, usedPercent, usageLevel, type UsageReport } from "../src/paseo/usage";
+import { timeUntil, usageLine, usageSummary, usedPercent, usageLevel, withAccountNumbers, type UsageReport } from "../src/paseo/usage";
 import { createSessionStore } from "../src/stores/session";
 import { usageLines } from "../src/ui/modals/UsageModal";
 
@@ -24,6 +24,36 @@ test("a failed read keeps the last numbers", () => {
   const lines = usageLines([failed], new Set(["x"]));
   expect(lines.map((l) => l.kind)).toEqual(["head", "limit", "note"]);
   expect(lines[2]).toMatchObject({ text: "rate limited", problem: true });
+});
+
+const failed = (error: string, extra: object = {}) => report([], { report: { status: "error", error }, ...extra });
+
+test("an agent whose own sign-in cannot be read shows the same account's numbers, never another's", async () => {
+  const good = report([{ id: "five_hour", label: "Session", shortLabel: "5h", usedPct: 11 }]);
+  const other = report([{ id: "five_hour", label: "Session", shortLabel: "5h", usedPct: 99 }], { id: "y" });
+  let asked = 0;
+  const all = (list: UsageReport[]) => async () => (asked++, list);
+  expect(await withAccountNumbers([failed("Rate limited by Claude.")], all([other, good]))).toEqual([good]);
+  expect(await withAccountNumbers([failed("Rate limited by Claude.")], all([other]))).toEqual([failed("Rate limited by Claude.")]);
+  const stale = failed("x", { lastSuccessful: { fetchedAt: "2026-01-01T00:00:00Z", report: good.report } });
+  expect(await withAccountNumbers([failed("x")], all([stale]))).toEqual([stale]); // old numbers beat none
+  expect(await withAccountNumbers([failed("x")], async () => { throw new Error("offline"); })).toEqual([failed("x")]);
+  asked = 0;
+  expect(await withAccountNumbers([good], all([other]))).toEqual([good]);
+  expect(await withAccountNumbers([], all([other]))).toEqual([]);
+  expect(asked).toBe(0); // nothing more to ask for
+});
+
+test("without numbers the line says why, unless there is no limit to show", () => {
+  const line = (r: UsageReport) => usageLine([r]).map((p) => p.text);
+  const unavailable = (problem: object) => report([], { report: { status: "unavailable", problem } });
+  expect(line(failed("Rate limited by Claude."))).toEqual(["usage: rate limited"]);
+  expect(line(failed("Claude usage API returned 500"))).toEqual(["usage: could not be read"]);
+  expect(line(unavailable({ kind: "expired", expiresAt: "2026-01-01T00:00:00Z" }))).toEqual(["usage: sign-in expired"]);
+  expect(line(unavailable({ kind: "rejected", status: 401 }))).toEqual(["usage: sign-in refused"]);
+  expect(line(unavailable({ kind: "no_quota", detail: "API key" }))).toEqual([]);
+  expect(usageLine(usage()).map((p) => p.text)).toEqual(["5h 34%", "wk 78%"]);
+  expect(usageLine(undefined)).toEqual([]);
 });
 
 test("shares are clamped, and times read like a clock", () => {

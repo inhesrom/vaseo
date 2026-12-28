@@ -13,7 +13,7 @@ import { activateTab, closeTab as closeTabModel, cycleTab, openTab, selectTabInd
 import { composerHandle } from "../ui/agent/composer-handle";
 import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
 import type { RuntimeManager } from "../paseo/runtime-manager";
-import { usageSummary } from "../paseo/usage";
+import { usageLine } from "../paseo/usage";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { SessionStore } from "../stores/session";
 import type { SettingsStore } from "../stores/settings";
@@ -542,7 +542,7 @@ export const COMMANDS: Command[] = [
   { id: "usage.open", title: "Usage and limits…", short: "usage", group: "Agent", keys: ["space u"], when: (c) => !!selection(c).hostId,
     detail: (c) => {
       const { hostId, agentId } = selection(c);
-      return usageSummary(c.store.getState().usage[`${hostId}:${agentId}`]).map((p) => p.text).join(" · ") || undefined;
+      return usageLine(c.store.getState().usage[`${hostId}:${agentId}`]).map((p) => p.text).join(" · ") || undefined;
     },
     run: (c) => c.ui.actions.openModal({ kind: "usage" }) },
   { id: "agent.permissions", title: "Answer questions & review permissions", short: "answer", group: "Agent", keys: ["p", "space a p"],

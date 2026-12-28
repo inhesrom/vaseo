@@ -13,7 +13,7 @@ import type { SyncFile } from "../sync";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
 import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
-import type { UsageReport } from "./usage";
+import { withAccountNumbers, type UsageReport } from "./usage";
 import { usualProtocol, type Plan } from "../ui/new-workspace/model";
 import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type StreamEnvelope } from "./timeline";
 
@@ -352,7 +352,7 @@ export class HostRuntime {
     const { daemon } = this.api;
     try {
       let reports: UsageReport[];
-      if (daemon.getLastServerInfoMessage()?.features?.usageSources) reports = (await daemon.listUsageReports({ agentId })).reports;
+      if (daemon.getLastServerInfoMessage()?.features?.usageSources) reports = await withAccountNumbers((await daemon.listUsageReports({ agentId })).reports, () => this.usageReports());
       else {
         // Older daemons only know usage by provider.
         const provider = this.store.getState().hosts[this.id]?.agents[agentId]?.provider;

@@ -13,7 +13,7 @@ import { composerHandle } from "./composer-handle";
 import { useFocusLeaf, useLeafFocused } from "../workspace/leaf-context";
 import { truncate } from "../text";
 import type { AgentCommand } from "../../paseo/host-runtime";
-import { usageSummary, type UsagePart } from "../../paseo/usage";
+import { usageLine, type UsagePart } from "../../paseo/usage";
 import { usageColor } from "../modals/UsageModal";
 import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, withAgentCommands, type SlashItem } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
@@ -54,7 +54,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   };
   const initial = useRef(ui.getState().drafts[draftKey] ?? "").current;
   const agent = useSession((s) => s.hosts[hostId]?.agents[agentId]);
-  const usage = usageSummary(useSession((s) => s.usage[timelineKey(hostId, agentId)]));
+  const usage = usageLine(useSession((s) => s.usage[timelineKey(hostId, agentId)]));
   const ref = useRef<TextareaRenderable>(null);
   // Keep the name, not the index: a command can disappear when the agent's status changes.
   const slashPick = useRef<string | null>(null);

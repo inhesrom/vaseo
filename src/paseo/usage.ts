@@ -42,6 +42,40 @@ export function usageSummary(reports: UsageReport[] | undefined): UsagePart[] {
   }));
 }
 
+/** Why an agent has no numbers, short enough for its status line. Accounts without limits need no reason. */
+function usageNote(reports: UsageReport[] | undefined): UsagePart[] {
+  for (const { report } of reports ?? []) {
+    const why =
+      report.status === "error" ? (/rate.?limit/i.test(report.error) ? "rate limited" : "could not be read")
+      : report.status === "unavailable" && report.problem.kind === "expired" ? "sign-in expired"
+      : report.status === "unavailable" && report.problem.kind === "rejected" ? "sign-in refused"
+      : "";
+    if (why) return [{ text: `usage: ${why}`, level: "ok" }];
+  }
+  return [];
+}
+
+/** What an agent's status line says: its limits, or why they are missing. */
+export function usageLine(reports: UsageReport[] | undefined): UsagePart[] {
+  const summary = usageSummary(reports);
+  return summary.length ? summary : usageNote(reports);
+}
+
+/**
+ * An agent's own sign-in can fail to be read, for example when the vendor limits how often it may ask,
+ * while another tool is signed in to the same account and can. Reports with one id are one account, so
+ * its numbers are right for the agent too.
+ */
+export async function withAccountNumbers(own: UsageReport[], everything: () => Promise<UsageReport[]>): Promise<UsageReport[]> {
+  if (own.every((r) => r.report.status === "available")) return own;
+  const all = await everything().catch(() => []);
+  return own.map((r) => {
+    if (r.report.status === "available") return r;
+    const same = all.find((x) => x.id === r.id);
+    return same && (same.report.status === "available" || (usageNumbers(same) && !usageNumbers(r))) ? same : r;
+  });
+}
+
 /** "2h 14m" until a time; "" when it is unknown or past. */
 export function timeUntil(iso: string | null | undefined, now = Date.now()): string {
   const minutes = Math.ceil((Date.parse(iso ?? "") - now) / 60_000);
