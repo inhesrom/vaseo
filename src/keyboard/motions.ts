@@ -23,6 +23,8 @@ export interface Motions {
     lines: string[];
     /** Scrolls sideways to a cell when given one. Returns where it is. */
     pan: (to?: number) => number;
+    /** Columns that fit. */
+    width: () => number;
   };
   /** Next or previous change in a diff. */
   hunk?: (delta: number) => void;

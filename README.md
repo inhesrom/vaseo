@@ -60,7 +60,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `N` or `Space n` / `A` | New workspace / add a folder |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
 | `5j` `2k` `10G` | A number repeats a move, in lists too |
-| In a file | Read-only, with vim's keys: `w b e` `0 ^ $` `f t ;` `{ }` `H M L` `zz` `*`, `v` and `V` to select, `yy` or `y` and a move to copy. `:q` or `x` closes it |
+| In a file | Read-only, with vim's keys: `w b e` `0 ^ $` `f t ;` `{ }` `H M L` `zz` `*`, `v` and `V` to select, `yy` or `y` and a move to copy. Long lines scroll sideways with `Shift+←` `Shift+→`, `zh` `zl`, a trackpad or `Shift` and the wheel; in a diff they wrap. `:q` or `x` closes it |
 | `i`, `Esc` | Write a message / back to Normal mode |
 | `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one. In the middle of a message, its skills |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |

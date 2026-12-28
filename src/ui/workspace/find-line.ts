@@ -10,7 +10,7 @@ export function matchingLines(lines: string[], query: string): number[] {
 }
 
 /** Moves the cursor to the next matching line after the last one, wrapping around. Returns "2/7", or null. */
-export function findLine(lines: string[], query: string, delta: number, last: MutableRefObject<number>, view: Motions): string | null {
+export function findLine(lines: string[], query: string, delta: number, last: MutableRefObject<number>, view: Motions, /** The row each line starts on, where lines wrap. */ rows?: number[]): string | null {
   const hits = matchingLines(lines, query);
   const box = view.box?.();
   if (!hits.length || !box) return null;
@@ -18,7 +18,8 @@ export function findLine(lines: string[], query: string, delta: number, last: Mu
   let i = delta > 0 ? hits.findIndex((h) => h > from) : hits.findLastIndex((h) => h < from);
   if (i < 0) i = delta > 0 ? 0 : hits.length - 1;
   last.current = hits[i]!;
-  moveCursorTo(view, hits[i]!, hits[i]! - Math.floor(box.viewport.height / 3));
+  const row = rows?.[hits[i]!] ?? hits[i]!;
+  moveCursorTo(view, row, row - Math.floor(box.viewport.height / 3));
   return `${i + 1}/${hits.length}`;
 }
 

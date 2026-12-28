@@ -1,10 +1,11 @@
 /**
  * Syntax colours for the diff view. The daemon tokenizes each line (a style class per
- * token); this turns a class into a theme colour and clips tokens to the row's width.
+ * token); this turns a class into a theme colour and wraps tokens to the row's width.
  * Pure apart from the Theme lookup, so the mapping is unit-tested.
  */
 import { mixHex } from "../../theme/color";
 import type { DiffToken } from "../../paseo/changes";
+import { cellsOf } from "../text";
 import type { Theme } from "../../theme/theme";
 
 export type SyntaxRole = "keyword" | "string" | "number" | "comment" | "function" | "type" | "definition" | "operator" | "punctuation" | "tag" | "plain";
@@ -51,27 +52,36 @@ export function tokenColor(style: string | null, t: Theme, dim: boolean): string
 /** Tabs become two spaces; CRs go. Applied to tokens and plain text alike so widths agree. */
 export const cleanCode = (text: string) => text.replace(/\r/g, "").replace(/\t/g, "  ");
 
-/**
- * Tokens clipped to `width` cells with a trailing "…" when cut. Returns null when the
- * tokens don't add up to `content` (so the caller falls back to plain text).
- */
-export function clipTokens(tokens: DiffToken[], content: string, width: number): DiffToken[] | null {
+/** The line's tokens, or null when they don't add up to `content` (so the caller falls back to plain text). */
+export function lineTokens(tokens: DiffToken[], content: string): DiffToken[] | null {
   const cleaned = tokens.map((tk) => ({ text: cleanCode(tk.text), style: tk.style }));
-  if (cleaned.map((tk) => tk.text).join("") !== cleanCode(content)) return null;
-  const total = cleaned.reduce((n, tk) => n + [...tk.text].length, 0);
-  if (total <= width) return cleaned;
-  const out: DiffToken[] = [];
-  let left = Math.max(1, width - 1);
-  for (const tk of cleaned) {
-    const chars = [...tk.text];
-    if (chars.length <= left) {
-      out.push(tk);
-      left -= chars.length;
-    } else {
-      if (left > 0) out.push({ text: chars.slice(0, left).join(""), style: tk.style });
-      break;
+  return cleaned.map((tk) => tk.text).join("") === cleanCode(content) ? cleaned : null;
+}
+
+/** Breaks a line into rows of at most `width` cells: at a space where the row has one in its second half, else anywhere. */
+export function wrapTokens(tokens: DiffToken[], width: number): DiffToken[][] {
+  const chars = tokens.flatMap(({ text, style }) => [...text].map((ch) => ({ ch, style })));
+  const rows: DiffToken[][] = [];
+  let from = 0;
+  do {
+    let to = from;
+    let cells = 0;
+    let space = 0;
+    while (to < chars.length && cells + cellsOf(chars[to]!.ch) <= width) {
+      cells += cellsOf(chars[to]!.ch);
+      to++;
+      if (chars[to - 1]!.ch === " " && cells > width / 2) space = to;
     }
-  }
-  out.push({ text: "…", style: null });
-  return out;
+    const between = chars[to]?.ch === " "; // the space it breaks at is not drawn
+    if (to < chars.length && !between) to = space || Math.max(to, from + 1);
+    const row: DiffToken[] = [];
+    for (const { ch, style } of chars.slice(from, to)) {
+      const last = row.at(-1);
+      if (last && last.style === style) last.text += ch;
+      else row.push({ text: ch, style });
+    }
+    rows.push(row);
+    from = to + (between ? 1 : 0);
+  } while (from < chars.length);
+  return rows;
 }

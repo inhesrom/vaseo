@@ -20,10 +20,13 @@ import { colAtCell, truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
 import { findInText, matchingLines } from "../workspace/find-line";
-import { jumpToLine, moveCursorTo, moveTextCursor } from "../../keyboard/cursor";
+import { jumpToLine, moveCursorTo, moveTextCursor, scrollSideways } from "../../keyboard/cursor";
 import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 
 const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** Columns per notch of a wheel. */
+const SIDE_STEP = 4;
 
 const OPEN = "  o open ↗";
 
@@ -79,6 +82,7 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
   });
 
   const cols = useMemo(() => (content?.kind === "text" && page === null ? fileColumns(content.text) : null), [content, page]);
+  const longest = useMemo(() => (cols?.text ?? []).reduce((n, l) => Math.max(n, l.length), 0), [cols]);
   const codeRef = useRef<TextRenderable>(null);
   const found = useRef(-1);
   const view: Motions = {
@@ -92,6 +96,7 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
           if (codeRef.current && to !== undefined) codeRef.current.scrollX = to;
           return codeRef.current?.scrollX ?? 0;
         },
+        width: () => codeRef.current?.width ?? 1,
       },
       find: (q, d) => findInText(view, q, d),
     } : page ? {
@@ -120,6 +125,7 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
     ui.actions.fileLineShown();
   }, [goTo, content, page]);
   const inner = Math.max(10, width - 1);
+  const wide = !!cols && longest > inner - view.gutter!;
   const drawn = markdown ? "preview" : "page";
   const toggle = content?.kind === "text" && (html || markdown) ? `  r ${page !== null ? "source" : drawn}` : "";
   const meta =
@@ -138,7 +144,11 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
         </box>
       </box>
       <box height={1} flexShrink={0} />
-      <scrollbox ref={scrollRef} flexGrow={1} scrollY onMouseDown={(e) => {
+      <scrollbox ref={scrollRef} flexGrow={1} scrollY onMouseScroll={(e) => {
+        const dir = e.scroll?.direction;
+        const by = dir === "right" || (e.modifiers.shift && dir === "down") ? SIDE_STEP : dir === "left" || (e.modifiers.shift && dir === "up") ? -SIDE_STEP : 0;
+        if (cols && by) scrollSideways(view, by);
+      }} onMouseDown={(e) => {
         const box = scrollRef.current;
         if (e.button !== 0 || !cols || !box) return;
         const line = Math.min(cols.lines - 1, e.y - box.viewport.y + box.scrollTop);
@@ -168,7 +178,7 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
         )}
       </scrollbox>
       <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.openPanel(ui.getState().panelTab); } }}>
-        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : page !== null ? `r source · ${html ? "o open in browser · " : ""}/ search · v select · :q close` : `${html ? "r page · o open in browser · " : markdown ? "r preview · " : ""}read-only · hjkl w b e · / search · v V select · yy copy · :q close`}</text>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : page !== null ? `r source · ${html ? "o open in browser · " : ""}/ search · v select · :q close` : `${html ? "r page · o open in browser · " : markdown ? "r preview · " : ""}${wide ? "⇧←→ sideways · " : ""}read-only · hjkl w b e · / search · v V select · yy copy · :q close`}</text>
       </box>
     </box>
   );

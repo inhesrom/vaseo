@@ -4,7 +4,7 @@
 import { TOUCH } from "../../util/touch";
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { changesKey } from "../../stores/session";
 import { useApp, useSession } from "../../stores/context";
@@ -20,7 +20,7 @@ import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions
 import { mixHex } from "../../theme/color";
 import { fileGlyph, hunkHeader, numberedLines, prBadge } from "./model";
 import { isRendered, opener, preview } from "../explorer/rendered";
-import { cleanCode, clipTokens, syntaxRole, tokenColor } from "./syntax";
+import { cleanCode, lineTokens, syntaxRole, tokenColor, wrapTokens } from "./syntax";
 
 /** Stable fallback: a fresh object per render would loop useSyncExternalStore. */
 const EMPTY_CHANGES = emptyChanges();
@@ -60,13 +60,6 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
     }
   });
 
-  // Where each change starts, in lines from the top.
-  const starts: number[] = [];
-  const texts: string[] = [];
-  for (const h of file?.hunks ?? []) {
-    starts.push(texts.length);
-    texts.push("", ...h.lines.map((l) => l.content));
-  }
   const found = useRef(-1);
   const inner = Math.max(10, width - 1);
   // Added and removed code is a tinted row, not a +/- prefix. Tints blend with the solid
@@ -76,6 +69,26 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   const maxNo = file ? Math.max(1, ...file.hunks.flatMap((h) => [h.oldStart + h.oldCount, h.newStart + h.newCount])) : 1;
   const gutterW = String(maxNo).length;
   const codeW = Math.max(4, inner - gutterW - 2);
+  // Long lines wrap, so places are counted in rows. `starts` is where each change starts; `texts` and `at` are for searching.
+  const { hunks, starts, texts, at } = useMemo(() => {
+    const starts: number[] = [];
+    const texts: string[] = [];
+    const at: number[] = [];
+    let row = 0;
+    const highlight = !!file && file.hunks.reduce((n, h) => n + h.lines.length, 0) <= HIGHLIGHT_LINE_LIMIT;
+    const hunks = (file?.hunks ?? []).map((h) => {
+      starts.push(row++);
+      return numberedLines(h).map(({ line, no }) => {
+        const tokens = highlight && line.tokens ? lineTokens(line.tokens, line.content) : null;
+        const rows = wrapTokens(tokens ?? [{ text: cleanCode(line.content), style: null }], codeW);
+        texts.push(line.content);
+        at.push(row);
+        row += rows.length;
+        return { line, no, rows, coloured: !!tokens };
+      });
+    });
+    return { hunks, starts, texts, at };
+  }, [file, codeW]);
   const view: Motions = {
     box: () => scrollRef.current,
     doc: path,
@@ -89,21 +102,16 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
       const start = starts[Math.max(0, Math.min(starts.length - 1, to))]!;
       moveCursorTo(view, start, start);
     },
-    find: (q, d) => findLine(texts, q, d, found, view),
+    find: (q, d) => findLine(texts, q, d, found, view, at),
   };
   useMotions(view);
-  const highlight = !!file && file.hunks.reduce((n, h) => n + h.lines.length, 0) <= HIGHLIGHT_LINE_LIMIT;
-  /** One code line as coloured spans (daemon tokens), or plain text when there are none. */
-  const code = (line: { type: string; content: string; tokens?: { text: string; style: string | null }[] }, width: number) => {
-    const dim = line.type === "context";
-    const tokens = highlight && line.tokens ? clipTokens(line.tokens, line.content, width) : null;
-    if (!tokens) return <span fg={dim ? t.muted : t.text}>{truncate(cleanCode(line.content), width)}</span>;
-    return tokens.map((tk, i) => (
-      <span key={i} fg={tokenColor(tk.style, t, dim)} attributes={syntaxRole(tk.style) === "comment" ? TextAttributes.ITALIC : TextAttributes.NONE}>
+  /** One row as coloured spans (daemon tokens), or plain text when there are none. */
+  const code = (tokens: { text: string; style: string | null }[], coloured: boolean, dim: boolean) =>
+    tokens.map((tk, i) => (
+      <span key={i} fg={coloured ? tokenColor(tk.style, t, dim) : dim ? t.muted : t.text} attributes={syntaxRole(tk.style) === "comment" ? TextAttributes.ITALIC : TextAttributes.NONE}>
         {tk.text}
       </span>
     ));
-  };
   const body = (
     <box flexDirection="column" flexShrink={0}>
       {file?.hunks.map((h, hi) => (
@@ -111,12 +119,14 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
           <box height={1}>
             <text fg={t.info} wrapMode="none">{truncate(hunkHeader(h.oldStart, h.oldCount, h.newStart, h.newCount), inner)}</text>
           </box>
-          {numberedLines(h).map(({ line, no }, li) => (
-            <box key={li} height={1} backgroundColor={line.type === "add" ? addBg : line.type === "remove" ? delBg : undefined}>
-              <text wrapMode="none">
-                <span fg={line.type === "context" ? t.subtle : line.type === "add" ? t.success : t.error}>{`${String(no).padStart(gutterW)}  `}</span>
-                {code(line, codeW)}
-              </text>
+          {hunks[hi]!.map(({ line, no, rows, coloured }, li) => (
+            <box key={li} height={rows.length} flexDirection="column" flexShrink={0} backgroundColor={line.type === "add" ? addBg : line.type === "remove" ? delBg : undefined}>
+              {rows.map((row, ri) => (
+                <text key={ri} wrapMode="none">
+                  <span fg={line.type === "context" ? t.subtle : line.type === "add" ? t.success : t.error}>{`${(ri ? "" : String(no)).padStart(gutterW)}  `}</span>
+                  {code(row, coloured, line.type === "context")}
+                </text>
+              ))}
             </box>
           ))}
         </box>

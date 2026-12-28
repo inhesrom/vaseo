@@ -4,7 +4,7 @@
  * the cursor is brought up to date whenever it is read or drawn.
  */
 import type { Renderable, ScrollBoxRenderable } from "@opentui/core";
-import { cellSpan } from "../ui/text";
+import { cellSpan, colAtCell } from "../ui/text";
 import type { Motions } from "./motions";
 
 interface Cursor {
@@ -147,6 +147,21 @@ export function moveTextCursor(m: Motions, to: { line: number; col: number }, wa
   if (!box) return;
   sync(m, box).want = want;
   moveCursorTo(m, to.line);
+}
+
+/** Scrolls a text sideways, as vim's zl and zh. The cursor comes along where its line reaches that far. */
+export function scrollSideways(m: Motions, by: number) {
+  const box = m.text ? boxOf(m) : null;
+  if (!box || !m.text) return;
+  const left = m.text.pan();
+  const to = m.text.pan(Math.max(0, left + by));
+  if (to === left) return;
+  const c = sync(m, box);
+  const text = m.text.lines[c.line] ?? "";
+  const { from, width } = cellSpan(text, columnIn(text, c.want));
+  const col = from < to ? colAtCell(text, to + 1) : from + width > to + m.text.width() ? colAtCell(text, to + m.text.width() - 2) : null;
+  if (col !== null && cellSpan(text, col).from >= to) c.want = col;
+  box.requestRender();
 }
 
 /** Brings a place into view without moving the cursor there, for a selection. */
