@@ -16,7 +16,7 @@ import { buildRows, changeIndex, indexOfPath } from "../src/ui/explorer/tree";
 import { keepVisible } from "../src/ui/explorer/window";
 import { mixHex } from "../src/theme/color";
 import { numberedLines } from "../src/ui/changes/model";
-import { clipTokens, roleColor, syntaxRole, tokenColor } from "../src/ui/changes/syntax";
+import { lineTokens, roleColor, syntaxRole, tokenColor, wrapTokens } from "../src/ui/changes/syntax";
 import { findTheme } from "../src/theme/themes";
 import { toDiffFiles } from "../src/paseo/changes";
 
@@ -176,13 +176,20 @@ describe("syntax colours", () => {
     expect(tokenColor("string", theme, true)).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  test("tokens clip to the row with an ellipsis, expand tabs, and refuse to disagree with the text", () => {
+  test("long lines wrap at a space or anywhere, keep their colours, and refuse to disagree with the text", () => {
     const tokens = [tok("const", "keyword"), tok(" "), tok("name", "definition"), tok(" = "), tok("'value'", "string")];
-    expect(clipTokens(tokens, "const name = 'value'", 40)!.map((t) => t.text).join("")).toBe("const name = 'value'");
-    const cut = clipTokens(tokens, "const name = 'value'", 10)!;
-    expect(cut.map((t) => t.text).join("")).toBe("const nam…"); // 10 cells, ellipsis included
-    expect(clipTokens([tok("\tx", "keyword")], "\tx", 10)!.map((t) => t.text).join("")).toBe("  x");
-    expect(clipTokens(tokens, "something else", 40)).toBeNull();
+    const text = "const name = 'value'";
+    const rows = (width: number, list = tokens) => wrapTokens(list, width).map((r) => r.map((t) => t.text).join(""));
+    expect(rows(40)).toEqual([text]);
+    expect(rows(12)).toEqual(["const name =", "'value'"]);
+    expect(rows(11)).toEqual(["const name ", "= 'value'"]);
+    expect(rows(4, [tok("abcdefghij")])).toEqual(["abcd", "efgh", "ij"]);
+    expect(rows(4, [tok("日本語x")])).toEqual(["日本", "語x"]);
+    expect(rows(1, [tok("日")])).toEqual(["日"]); // wider than the row, but never stuck
+    expect(rows(5, [tok("")])).toEqual([""]);
+    expect(wrapTokens(tokens, 12)[1]).toEqual([{ text: "'value'", style: "string" }]);
+    expect(lineTokens([tok("\tx", "keyword")], "\tx")).toEqual([{ text: "  x", style: "keyword" }]);
+    expect(lineTokens(tokens, "something else")).toBeNull();
   });
 
   test("tokens survive the daemon mapping", () => {

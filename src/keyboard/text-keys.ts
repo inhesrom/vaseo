@@ -4,7 +4,7 @@
  * the top of the screen.
  */
 import type { VisualState } from "../stores/ui";
-import { cursorPos, moveTextCursor, reveal } from "./cursor";
+import { cursorPos, moveTextCursor, reveal, scrollSideways } from "./cursor";
 import type { CommandCtx } from "./commands";
 import type { KeyLike } from "./keys";
 import { clearCount, countDigit, focusedMotions, typedCount, type Motions } from "./motions";
@@ -125,6 +125,11 @@ export function textKey(c: CommandCtx, k: KeyLike): boolean {
     return go(found(lines, at, lastFind, n));
   }
   if (finding === "z") {
+    const side = { l: 1, h: -1, L: view.text!.width() / 2, H: -view.text!.width() / 2 }[ch];
+    if (side) {
+      scrollSideways(view, Math.trunc(side) * n);
+      return done();
+    }
     const rows = box.viewport.height;
     const top = ch === "z" ? at.line - Math.floor(rows / 2) : ch === "t" ? at.line : ch === "b" ? at.line - rows + 1 : null;
     if (top !== null) box.scrollTo(Math.max(0, top));
@@ -139,6 +144,10 @@ export function textKey(c: CommandCtx, k: KeyLike): boolean {
     return done();
   }
 
+  if (k.shift && !copying && (k.name === "left" || k.name === "right")) {
+    scrollSideways(view, Math.floor(view.text!.width() / 2) * (k.name === "right" ? n : -n));
+    return done();
+  }
   const to = textTarget(view, at, k, n, counted);
   if (to) return go(to);
   if (copying) return done();

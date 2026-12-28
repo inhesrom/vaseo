@@ -14,9 +14,17 @@ export interface MentionQuery {
  * The mention the cursor is inside, or null. A mention starts at an "@" at the start of the
  * line or after whitespace (so "me@example.com" is not one) and has no whitespace after it.
  */
-export function mentionAt(text: string, cursor: number): MentionQuery | null {
+export const mentionAt = (text: string, cursor: number) => tokenAt("@", text, cursor);
+
+/** The "/skill" the cursor is inside in the middle of a prompt; one that starts it is a command. */
+export function skillAt(text: string, cursor: number): MentionQuery | null {
+  const at = tokenAt("/", text, cursor);
+  return at && text.slice(0, at.start).trim() ? at : null;
+}
+
+function tokenAt(sign: string, text: string, cursor: number): MentionQuery | null {
   const before = text.slice(0, cursor);
-  const at = before.lastIndexOf("@");
+  const at = before.lastIndexOf(sign);
   if (at < 0) return null;
   const query = before.slice(at + 1);
   if (/\s/.test(query)) return null;
@@ -70,6 +78,10 @@ export function filterMentions(paths: readonly string[], query: string, limit = 
 export function applyMention(text: string, cursor: number, path: string): { text: string; cursor: number } {
   const m = mentionAt(text, cursor);
   if (!m) return { text, cursor };
-  const insert = `@${path} `;
-  return { text: text.slice(0, m.start) + insert + text.slice(cursor), cursor: m.start + insert.length };
+  return replaceToken(text, m, cursor, `@${path} `);
+}
+
+/** Puts something in the place of what is being typed, and the cursor after it. */
+export function replaceToken(text: string, at: MentionQuery, cursor: number, insert: string): { text: string; cursor: number } {
+  return { text: text.slice(0, at.start) + insert + text.slice(cursor), cursor: at.start + insert.length };
 }

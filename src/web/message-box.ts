@@ -1,8 +1,8 @@
 import { selection } from "../keyboard/commands";
 import type { AppContextValue } from "../stores/context";
-import { applyMention, filterMentions, mentionAt } from "../ui/agent/mentions";
+import { applyMention, filterMentions, mentionAt, replaceToken, skillAt } from "../ui/agent/mentions";
 import type { AgentCommand } from "../paseo/host-runtime";
-import { parseSlash, slashMatches, visibleSlash, withAgentCommands } from "../ui/agent/slash";
+import { inlineSkills, parseSlash, slashMatches, visibleSlash, withAgentCommands } from "../ui/agent/slash";
 
 const LINE = 22;
 const PAD = 22;
@@ -71,7 +71,18 @@ export function mountMessageBox(state: AppContextValue, options: { keyboardUp: (
       readCommands();
       for (const c of slashMatches(box.value, slashList()).slice(0, 8)) choices.push({ label: `/${c.name}`, note: c.title, pick: () => set(`/${c.name} `) });
     } else {
-      const mention = document.activeElement === box ? mentionAt(box.value, box.selectionStart) : null;
+      const typing = document.activeElement === box;
+      const mention = typing ? mentionAt(box.value, box.selectionStart) : null;
+      const skill = typing && !mention ? skillAt(box.value, box.selectionStart) : null;
+      if (skill) {
+        readCommands();
+        for (const c of slashMatches(`/${skill.query}`, inlineSkills(commands?.list ?? [])).slice(0, 8)) {
+          choices.push({ label: `/${c.name}`, note: c.title, pick: () => {
+            const next = replaceToken(box.value, skill, box.selectionStart, `/${c.name} `);
+            set(next.text, next.cursor);
+          } });
+        }
+      }
       const key = `${hostId}:${workspaceId}`;
       if (mention && hostId && workspaceId) {
         if (files?.key !== key) {

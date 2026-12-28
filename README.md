@@ -60,17 +60,18 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `N` or `Space n` / `A` | New workspace / add a folder |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
 | `5j` `2k` `10G` | A number repeats a move, in lists too |
-| In a file | Read-only, with vim's keys: `w b e` `0 ^ $` `f t ;` `{ }` `H M L` `zz` `*`, `v` and `V` to select, `yy` or `y` and a move to copy. `:q` or `x` closes it |
+| In a file | Read-only, with vim's keys: `w b e` `0 ^ $` `f t ;` `{ }` `H M L` `zz` `*`, `v` and `V` to select, `yy` or `y` and a move to copy. Long lines scroll sideways with `Shift+←` `Shift+→`, `zh` `zl`, a trackpad or `Shift` and the wheel; in a diff they wrap. `:q` or `x` closes it |
 | `i`, `Esc` | Write a message / back to Normal mode |
-| `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one |
+| `/`, `Tab` | In a message: vaseo's commands and the agent's own commands and skills / complete one. In the middle of a message, its skills |
 | `F2`, or `Ctrl+\` then `Ctrl+N` | Leave a terminal |
 
 - The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders go.
 - New workspace (`N`, or `+` in the sidebar) takes a project, a folder or a repository to clone, on any host. It works in a new worktree from a branch or pull request, an existing worktree, or the project directory, and starts an agent, a terminal or nothing. A project that is not on the chosen host is cloned there first. Searching GitHub and pull requests needs a signed-in `gh` on that host; `owner/name` and git addresses can always be typed.
-- A new agent starts at the thinking level the form shows: the one your last agent like it used, else the model's default. `←` and `→` change it.
+- A new agent tab starts with the model and thinking level last used in that workspace. `←` and `→` change them.
 - Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
 - Next to an agent's model is how much of the subscription it runs on is used, such as `5h 34%  wk 78%`. The host has to have usage turned on in Paseo.
-- HTML files open as the document they describe; `r` switches to the source, and `o` opens the real page. In a terminal that is your browser, where the page's scripts run. The web client shows it without scripts or anything from the network, because it shares an address with your daemon.
+- Markdown and HTML files open as the document they describe; `r` switches to the source and back. In a diff or the Changes list, `o` opens a changed Markdown file that way.
+- `o` opens an HTML file as the real page, also from a diff or the Changes list. In a terminal that is your browser, where the page's scripts run. The web client shows it without scripts or anything from the network, because it shares an address with your daemon.
 - Read marks and names are the daemon's, so the Paseo apps show them too. Hiding is only on this device.
 - Code blocks have a copy button in their top right corner. It copies the code as written, not as wrapped on screen.
 - The files panel starts open. Close and open it with its arrow or `C`; each device remembers.

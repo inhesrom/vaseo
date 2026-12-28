@@ -13,9 +13,10 @@ afterEach(async () => {
 });
 
 /** A daemon with one conversation, whose connections can go silent the way they do after a sleep. */
-function daemon(port = 0) {
-  const history = [said(1), said(2)];
+function daemon(port = 0, length = 2) {
+  const history = Array.from({ length }, (_, i) => said(i + 1));
   const asked: string[] = [];
+  const pages: { direction: string; limit: number; sent: number }[] = [];
   const silent = new Set<unknown>();
   let latest: { ws: ServerWebSocket<unknown>; subscriptionId: string } | null = null;
   let ids = 0;
@@ -34,9 +35,12 @@ function daemon(port = 0) {
         return reply("agent.timeline.set_subscription.response", { subscriptionId, agentIds: m.agentIds });
       case "fetch_agent_timeline_request": {
         const seq = history.length;
+        const [from, to] = m.direction === "after" ? [m.cursor.seq + 1, seq] : m.direction === "before" ? [Math.max(1, m.cursor.seq - m.limit), m.cursor.seq - 1] : [Math.max(1, seq - m.limit + 1), seq];
+        const entries = history.slice(from - 1, to);
+        pages.push({ direction: m.direction, limit: m.limit, sent: entries.length });
         return reply("fetch_agent_timeline_response", {
-          agentId: m.agentId, agent: null, direction: "tail", projection: "projected", epoch: "E", reset: false, staleCursor: false, gap: false,
-          window: { minSeq: 1, maxSeq: seq, nextSeq: seq + 1 }, startCursor: { epoch: "E", seq: 1 }, endCursor: { epoch: "E", seq }, hasOlder: false, hasNewer: false, entries: history, error: null,
+          agentId: m.agentId, agent: null, direction: m.direction, projection: "projected", epoch: "E", reset: false, staleCursor: false, gap: false,
+          window: { minSeq: 1, maxSeq: seq, nextSeq: seq + 1 }, startCursor: { epoch: "E", seq: from }, endCursor: { epoch: "E", seq: to }, hasOlder: from > 1, hasNewer: false, entries, error: null,
         });
       }
     }
@@ -69,6 +73,7 @@ function daemon(port = 0) {
     port: server.port!,
     stop: () => server.stop(true),
     connections: () => connections,
+    pages,
     asked: (type: string) => asked.includes(type),
     hangUp: () => last!.close(),
     reads: () => asked.filter((t) => t === "fetch_agent_timeline_request").length,
@@ -103,12 +108,12 @@ async function until(ok: () => boolean, ms: number) {
   }
 }
 
-async function opened() {
-  const d = daemon();
+async function opened(length = 2) {
+  const d = daemon(0, length);
   const c = client(d.port);
   stop = () => (d.stop(), c.runtimes.disposeAll());
   c.runtimes.get("h")!.openTimeline("a");
-  await until(() => c.messages() === 2, 3000);
+  await until(() => c.messages() === length, 3000);
   await Bun.sleep(700);
   return { d, c };
 }
@@ -174,4 +179,21 @@ test("a host that hung up while everything was being set up is set up on the nex
   d.hangUp();
   expect(d.asked("session.events.set_subscription.request")).toBe(false);
   await until(() => d.asked("session.events.set_subscription.request"), 4000);
+}, 15_000);
+
+test("a conversation opens with its last messages, the rest follows, and after a reconnect only what is new is read", async () => {
+  const { d, c } = await opened(120);
+  expect(d.pages).toEqual([{ direction: "tail", limit: 30, sent: 30 }, { direction: "before", limit: 170, sent: 90 }]);
+  const before = c.timeline()!.entries;
+  d.goSilent();
+  d.say();
+  d.say();
+  c.runtimes.reconnectHost("h");
+  await until(() => c.messages() === 122, 3000);
+  // The last message was still open, so it is read again with the two new ones.
+  expect(d.pages.slice(2)).toEqual([{ direction: "after", limit: 200, sent: 3 }]);
+  const now = c.timeline()!;
+  expect(now.entries.map((e) => e.seq)).toEqual(Array.from({ length: 122 }, (_, i) => i + 1));
+  expect(now.entries.slice(0, 120).map((e) => e.key)).toEqual(before.map((e) => e.key)); // nothing is drawn anew
+  expect(now.hasOlder).toBe(false);
 }, 15_000);

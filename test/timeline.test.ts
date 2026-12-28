@@ -96,3 +96,58 @@ describe("timeline paging", () => {
     expect(prependOlder(base, { epoch: "F", entries: [] }).stale).toBe(true);
   });
 });
+
+import { continues, loadFailed, mergeNewer, resumeCursor, type FetchedEntry } from "../src/paseo/timeline";
+
+describe("catching up", () => {
+  const row = (seqStart: number, item: object, seqEnd = seqStart, ranges = [{ startSeq: seqStart, endSeq: seqEnd }]) => ({ item, turnId: "t1", seqStart, seqEnd, sourceSeqRanges: ranges }) as FetchedEntry;
+  const page = (seq: number, ...entries: FetchedEntry[]) => ({ epoch: "E", entries, endCursor: { epoch: "E", seq }, startCursor: { epoch: "E", seq: entries[0]?.seqStart ?? seq } });
+  const said = (text: string) => ({ type: "assistant_message", text });
+  const call = (status: string) => ({ type: "tool_call", callId: "c", name: "Bash", status, error: null, detail: { type: "shell", command: "ls" } });
+  const show = (s: { entries: { item: any }[] }) => s.entries.map(({ item }) => item.text ?? item.status);
+  const base = () => hydrateTimeline(emptyTimeline(), page(3, row(1, { type: "user_message", text: "hi", messageId: "m" }), row(2, call("running")), row(3, said("Hel"))));
+
+  test("reads on from the end, but takes text that was still growing again as a whole", () => {
+    expect(resumeCursor(base())).toEqual({ epoch: "E", seq: 2 });
+    expect(resumeCursor(applyStreamEvent(base(), tl(call("completed"), 4)))).toEqual({ epoch: "E", seq: 2 });
+    expect(resumeCursor(applyStreamEvent(base(), tl({ type: "error", message: "x" }, 4)))).toEqual({ epoch: "E", seq: 4 });
+    expect(resumeCursor(emptyTimeline())).toBeNull();
+    expect(resumeCursor(applyStreamEvent(base(), { event: { type: "timeline", item: said("no position"), turnId: "t2" } }))).toBeNull();
+  });
+
+  test("what grew or finished meanwhile takes its old place, under its old key", () => {
+    const before = base();
+    const s = mergeNewer(before, page(6, row(2, call("completed"), 5, [{ startSeq: 2, endSeq: 2 }, { startSeq: 5, endSeq: 5 }]), row(3, said("Hello"), 4), row(6, said("Bye"))));
+    expect(show(s)).toEqual(["hi", "completed", "Hello", "Bye"]);
+    expect(s.entries.slice(0, 3).map((e) => e.key)).toEqual(before.entries.map((e) => e.key));
+    expect(s.lastSeq).toBe(6);
+    expect(mergeNewer(before, page(3)).entries).toEqual(before.entries); // nothing new
+  });
+
+  test("what comes in while a page is on its way is kept until it is there", () => {
+    let s = applyStreamEvent({ ...base(), stale: true }, tl(said("lo"), 5));
+    s = applyStreamEvent(s, tl(said("!"), 6));
+    expect(show(s)).toEqual(["hi", "running", "Hel"]);
+    s = mergeNewer(s, page(5, row(3, said("Hello"), 5))); // the page had one of the two
+    expect(show(s)).toEqual(["hi", "running", "Hello!"]);
+    expect([s.held.length, s.stale, s.lastSeq]).toEqual([0, false, 6]);
+    // The first page of a conversation, the same.
+    const first = hydrateTimeline(applyStreamEvent(emptyTimeline(), tl(said("lo"), 2)), page(1, row(1, said("Hel"))));
+    expect(show(first)).toEqual(["Hello"]);
+  });
+
+  test("messages taken back, a reset or too much to catch up on mean reading it all again", () => {
+    for (const type of ["rewind", "replacement"]) expect(resumeCursor(applyStreamEvent(base(), { event: { type } }))).toBeNull();
+    const p = page(4, row(4, said("x")));
+    expect([p, { ...p, reset: true }, { ...p, hasNewer: true }, { ...p, retirements: [{ seq: 4 }] }].map(continues)).toEqual([true, false, false, false]);
+  });
+
+  test("when the page cannot be had, new messages still show, and the next page starts afresh", () => {
+    let s = loadFailed(applyStreamEvent({ ...base(), stale: true }, tl(said("lo"), 4)), "timed out");
+    s = applyStreamEvent(s, tl(said("!"), 5));
+    expect(show(s).at(-1)).toBe("Hello!");
+    expect(s.lastError).toBe("timed out");
+    expect(resumeCursor(s)).toBeNull();
+    expect(hydrateTimeline(s, page(5, row(3, said("Hello!"), 5))).lastError).toBeNull();
+  });
+});

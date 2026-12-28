@@ -83,6 +83,7 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
         id: "provider",
         label: "Default provider",
         value: provider?.label ?? s.agentDefaults.provider ?? "same as current agent",
+        hint: "until a workspace has an agent",
         change: (d) => {
           const ids = ["", ...providers.map((p) => p.provider)];
           const next = cycleIn(ids, live().agentDefaults.provider ?? "", d);

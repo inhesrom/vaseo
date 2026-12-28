@@ -15,11 +15,13 @@ import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toP
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
 import { withAccountNumbers, type UsageReport } from "./usage";
 import { usualProtocol, type Plan } from "../ui/new-workspace/model";
-import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type StreamEnvelope } from "./timeline";
+import { applyStreamEvent, continues, hydrateTimeline, loadFailed, mergeNewer, prependOlder, resumeCursor, type FetchedPage, type StreamEnvelope } from "./timeline";
 
 /** The oldest daemon this has been written against. Features beyond it are checked one by one. */
 export const OLDEST_DAEMON = "0.16";
 const TIMELINE_PAGE = 200;
+/** Read first when a conversation is opened, so there is something to see; the rest of the page follows. */
+const TIMELINE_FIRST = 30;
 const POLL_MS = 250;
 /** A poll this late means the machine slept, the process was stopped, or the browser froze the tab. */
 const WAKE_GAP_MS = 5000;
@@ -70,6 +72,8 @@ interface OpenTimeline {
   refs: number;
   unsubscribe: Unsub | null;
   refetching: boolean;
+  /** The history changed while it was being read. */
+  again: boolean;
   /** The connection (by its server info) the history was last read on. */
   loadedOn: unknown;
 }
@@ -396,33 +400,47 @@ export class HostRuntime {
 
   private listen(agentId: string, refs: number) {
     const key = timelineKey(this.id, agentId);
-    const entry: OpenTimeline = { refs, unsubscribe: null, refetching: false, loadedOn: null };
+    const entry: OpenTimeline = { refs, unsubscribe: null, refetching: false, again: false, loadedOn: null };
     this.timelines.set(agentId, entry);
     entry.unsubscribe = this.api.agents.ref(agentId).timeline.subscribe((ev) => {
       if (this.timelines.get(agentId) !== entry) return;
       this.store.actions.updateTimeline(key, (t) => applyStreamEvent(t, ev as StreamEnvelope));
+      if (entry.refetching && ["replacement", "rewind"].includes(ev.event.type)) entry.again = true;
       if (this.store.getState().timelines[key]?.stale) void this.refetchTimeline(agentId);
     });
   }
 
+  /** Brings a conversation up to date: only what is new where that is possible, else its latest page. */
   async refetchTimeline(agentId: string) {
     const entry = this.timelines.get(agentId);
     if (!entry || entry.refetching) return;
     entry.refetching = true;
     const key = timelineKey(this.id, agentId);
+    const known = this.store.getState().timelines[key];
+    const cursor = known && resumeCursor(known);
+    const first = !known?.entries.length;
+    // Holds what comes in until the page is there.
+    this.store.actions.updateTimeline(key, (t) => ({ ...t, stale: true }));
     try {
-      const page = await this.api.agents
-        .ref(agentId)
-        .timeline.refetch({ direction: "tail", limit: TIMELINE_PAGE, wholeTurns: true });
+      const { timeline } = this.api.agents.ref(agentId);
+      const newer = cursor ? ((await timeline.refetch({ direction: "after", cursor, limit: TIMELINE_PAGE })) as FetchedPage) : null;
+      const adds = !!newer && continues(newer);
+      const page = adds || newer?.reset ? newer! : ((await timeline.refetch({ direction: "tail", limit: first ? TIMELINE_FIRST : TIMELINE_PAGE })) as FetchedPage);
       if (this.timelines.get(agentId) !== entry) return;
       entry.loadedOn = this.connection();
-      this.store.actions.updateTimeline(key, (t) => hydrateTimeline(t, page as FetchedPage));
+      this.store.actions.updateTimeline(key, (t) => (adds ? mergeNewer(t, page) : hydrateTimeline(t, page)));
+      if (first) void this.loadOlder(agentId, TIMELINE_PAGE - TIMELINE_FIRST);
     } catch (err) {
       // The connection went, not the conversation: it is read again once there is one.
       if (this.timelines.get(agentId) !== entry || this.api.getConnectionState().status !== "connected") return;
-      this.store.actions.updateTimeline(key, (t) => ({ ...t, loading: false, lastError: errorText(err) }));
+      this.store.actions.updateTimeline(key, (t) => loadFailed(t, errorText(err)));
     } finally {
       entry.refetching = false;
+      if (entry.again && this.timelines.get(agentId) === entry) {
+        entry.again = false;
+        this.store.actions.updateTimeline(key, (t) => ({ ...t, epoch: null, stale: true }));
+        void this.refetchTimeline(agentId);
+      }
     }
   }
 
@@ -1031,7 +1049,7 @@ export class HostRuntime {
   }
 
   /** Pages backwards from the oldest loaded entry. */
-  async loadOlder(agentId: string) {
+  async loadOlder(agentId: string, limit = TIMELINE_PAGE) {
     const key = timelineKey(this.id, agentId);
     const t = this.store.getState().timelines[key];
     if (!t || !t.hasOlder || t.loadingOlder || !t.startCursor) return;
@@ -1039,11 +1057,13 @@ export class HostRuntime {
     try {
       const page = await this.api.agents
         .ref(agentId)
-        .timeline.refetch({ direction: "before", cursor: t.startCursor as never, limit: TIMELINE_PAGE, wholeTurns: true });
-      this.store.actions.updateTimeline(key, (s) => prependOlder(s, page as FetchedPage));
+        .timeline.refetch({ direction: "before", cursor: t.startCursor as never, limit });
+      // Read again in full meanwhile: this page no longer joins on to it.
+      this.store.actions.updateTimeline(key, (s) => (s.startCursor?.seq === t.startCursor!.seq ? prependOlder(s, page as FetchedPage) : { ...s, loadingOlder: false }));
       if (this.store.getState().timelines[key]?.stale) void this.refetchTimeline(agentId);
     } catch (err) {
-      this.store.actions.updateTimeline(key, (s) => ({ ...s, loadingOlder: false, lastError: errorText(err) }));
+      const gone = this.client?.getConnectionState().status !== "connected";
+      this.store.actions.updateTimeline(key, (s) => ({ ...s, loadingOlder: false, ...(gone ? {} : { lastError: errorText(err) }) }));
     }
   }
 

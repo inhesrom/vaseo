@@ -4,6 +4,7 @@ import { nextKeys } from "./dispatch";
 import { isTextKeySpec, keyLabel } from "./keys";
 import { layoutOf, panelShown, viewKey } from "../stores/ui";
 import { isHtmlPath } from "../ui/explorer/html";
+import { isMarkdownPath, opener } from "../ui/explorer/rendered";
 import { isUnread } from "../ui/sidebar/model";
 import { focusedLeaf, parseTab } from "../ui/workspace/layout-model";
 
@@ -74,11 +75,13 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
 
   const tab = tabs.active ? parseTab(tabs.active) : null;
   const pr = key ? ctx.store.getState().changes[key]?.pr : null;
+  const changed = tab?.kind === "diff" && key ? ctx.store.getState().changes[key]?.files.find((f) => f.path === tab.ref) : undefined;
+  const opens = opener(changed);
   const own: Record<string, Hint[]> = {
     agent: [...cmd("composer.focus", "write"), hint("j/k", "move"), hint("e", "expand activity")],
     terminal: cmd("terminal.focus", "type here"),
-    diff: [hint("j/k", "move"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
-    file: tab && isHtmlPath(tab.ref) ? [hint("r", "page or source"), hint("o", "open in browser"), hint("j/k", "move"), hint("v", "select")] : [hint("hjkl", "move"), hint("v", "select"), hint("yy", "copy the line")],
+    diff: [...(opens ? [...(isHtmlPath(changed!.path) ? [hint("r", "page")] : []), hint("o", opens.title)] : []), hint("j/k", "move"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
+    file: tab && isHtmlPath(tab.ref) ? [hint("r", "page or source"), hint("o", "open in browser"), hint("j/k", "move"), hint("v", "select")] : [...(tab && isMarkdownPath(tab.ref) ? [hint("r", "preview or source")] : []), hint("hjkl", "move"), hint("v", "select"), hint("yy", "copy the line")],
     pr: [hint("j/k", "move"), ...(pr ? [hint("o", "open in browser")] : []), hint("r", "refresh")],
   };
   return {

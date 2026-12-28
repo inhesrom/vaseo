@@ -5,7 +5,7 @@ import { AppContext } from "../src/stores/context";
 import { createSessionStore } from "../src/stores/session";
 import { createSettingsStore } from "../src/stores/settings";
 import { createUiStore } from "../src/stores/ui";
-import { stepThinking, thinkingLevel } from "../src/ui/modals/thinking";
+import { lastChoice, stepThinking, thinkingLevel } from "../src/ui/modals/thinking";
 import { NewAgentModal } from "../src/ui/modals/NewAgentModal";
 
 export function harness(over: { modes?: unknown[]; models?: unknown[]; agents?: unknown[] } = {}) {
@@ -112,7 +112,7 @@ const OPUS = { id: "opus", label: "Opus", thinkingOptions: LEVELS, defaultThinki
 
 describe("the thinking level of a new agent", () => {
   const agent = (id: string, more: object) => ({ [id]: { id, provider: "claude", model: "opus", updatedAt: "2026-01-01", ...more } }) as never;
-  const level = (agents: object, picked: string | null = null, current?: string) => thinkingLevel(OPUS, "claude", picked, agents as never, current);
+  const level = (agents: object, picked: string | null = null, here?: { provider: string; thinking?: string }) => thinkingLevel(OPUS, "claude", picked, agents as never, here);
 
   test("what you picked, else what your last agent like it really ran with, else the model's default", () => {
     expect(level({})).toEqual({ id: "medium", label: "Medium", note: "model default" });
@@ -123,7 +123,8 @@ describe("the thinking level of a new agent", () => {
     expect(level(ran, "gone")?.id).toBe("high");
     const newer = { thinkingOptionId: "low", updatedAt: "2026-02-01" };
     expect(level({ ...(ran as object), ...(agent("b", newer) as object) })?.id).toBe("low");
-    expect(level({ ...(ran as object), ...(agent("b", newer) as object) }, null, "a")?.id).toBe("high"); // the one you are looking at
+    expect(level(ran, null, { provider: "claude", thinking: "low" })).toEqual({ id: "low", label: "Low", note: "last used in this workspace" });
+    expect(level(ran, null, { provider: "codex", thinking: "low" })?.id).toBe("high"); // another provider's
     expect(level({ ...(ran as object), ...(agent("b", { ...newer, model: "haiku" }) as object) })?.id).toBe("high"); // same model first
     for (const other of [{ ...newer, provider: "codex" }, { thinkingOptionId: "default" }, { thinkingOptionId: "ultra" }]) expect(level(agent("b", other))?.id).toBe("medium");
   });
@@ -182,6 +183,77 @@ describe("the thinking level of a new agent", () => {
       c.t.mockInput.pressEnter();
       await Bun.sleep(35);
       expect(c.created[0]!.config).toEqual({ provider: "claude/opus", thinkingOptionId: "medium" });
+    } finally {
+      c.t.renderer.destroy();
+      console.error = origError;
+    }
+  });
+});
+
+describe("a new agent tab continues with what the workspace last used", () => {
+  const MODELS = [{ id: "haiku", label: "Haiku" }, OPUS, { ...OPUS, id: "sonnet", label: "Sonnet" }];
+  const agent = (id: string, more: object) => ({ id, workspaceId: "w1", provider: "claude", model: "opus", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", ...more });
+  const choice = (list: { id: string }[], remembered?: { provider: string }) => lastChoice(Object.fromEntries(list.map((a) => [a.id, a])) as never, "w1", remembered);
+
+  test("the agent you last wrote to or started counts, and only in that workspace", () => {
+    const old = agent("a", { model: "sonnet", thinkingOptionId: "high", lastUserMessageAt: "2026-03-01T00:00:00Z" });
+    const started = agent("b", { model: "opus", thinkingOptionId: "low", createdAt: "2026-02-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+    expect(choice([started, old])).toEqual({ provider: "claude", model: "sonnet", thinking: "high" });
+    expect(choice([started, { ...old, lastUserMessageAt: null } as never])).toEqual({ provider: "claude", model: "opus", thinking: "low" });
+    const elsewhere = agent("c", { workspaceId: "w2", createdAt: "2026-08-01T00:00:00Z" });
+    const helper = agent("d", { createdAt: "2026-08-01T00:00:00Z", labels: { "paseo.parent-agent-id": "a" } });
+    expect(choice([old, elsewhere, helper])?.model).toBe("sonnet");
+    expect(choice([elsewhere], { provider: "codex" })).toEqual({ provider: "codex" });
+    expect(choice([agent("e", { thinkingOptionId: "default", effectiveThinkingOptionId: "high" })])?.thinking).toBe("high");
+  });
+
+  const form = async (agents: unknown[], prepare: (h: ReturnType<typeof harness>) => void = () => {}) => {
+    const h = harness({ modes: [], models: MODELS, agents });
+    prepare(h);
+    const c = await open(h);
+    const row = (name: string) => c.t.captureCharFrame().split("\n").find((l) => new RegExp(`${name}\\s+‹`).test(l)) ?? "";
+    return { ...c, rows: () => ["Provider", "Model", "Thinking"].map((n) => /‹ (.*?) ›/.exec(row(n))?.[1]), row };
+  };
+
+  test("the form starts there, before the settings, and remembers it once the agent is gone", async () => {
+    const origError = console.error;
+    console.error = () => {};
+    const used = [agent("a", { model: "sonnet", thinkingOptionId: "high" }), agent("b", { workspaceId: "w2", model: "opus", thinkingOptionId: "low", createdAt: "2026-05-01T00:00:00Z" })];
+    const settings = (h: ReturnType<typeof harness>) => h.settings.actions.update({ agentDefaults: { provider: "opencode" } });
+    const c = await form(used, settings);
+    let again: Awaited<ReturnType<typeof form>> | null = null;
+    try {
+      expect(c.rows()).toEqual(["Claude", "Sonnet", "High"]);
+      expect(c.row("Thinking")).toContain("last used in this workspace");
+      c.t.mockInput.pressArrow("down");
+      await Bun.sleep(35);
+      c.t.mockInput.pressArrow("down");
+      await Bun.sleep(35);
+      c.t.mockInput.pressArrow("left"); // Medium
+      await Bun.sleep(35);
+      c.t.mockInput.pressEnter();
+      await Bun.sleep(35);
+      expect(c.created[0]!.config).toEqual({ provider: "claude/sonnet", thinkingOptionId: "medium" });
+      const { workspaceMemory } = c.ui.getState();
+      expect(workspaceMemory.agent).toEqual({ "h:w1": { provider: "claude", model: "sonnet", thinking: "medium" } });
+      again = await form([], (h) => (settings(h), h.ui.setState({ workspaceMemory })));
+      expect(again.rows()).toEqual(["Claude", "Sonnet", "Medium"]);
+      again.t.renderer.destroy();
+      again = await form([], settings); // a workspace without any: the settings
+      expect(again.rows()[0]).toBe("OpenCode");
+    } finally {
+      c.t.renderer.destroy();
+      again?.t.renderer.destroy();
+      console.error = origError;
+    }
+  });
+
+  test("a model that is no longer offered gives way", async () => {
+    const origError = console.error;
+    console.error = () => {};
+    const c = await form([agent("a", { model: "retired", thinkingOptionId: "high" })]);
+    try {
+      expect(c.rows().slice(0, 2)).toEqual(["Claude", "Haiku"]);
     } finally {
       c.t.renderer.destroy();
       console.error = origError;

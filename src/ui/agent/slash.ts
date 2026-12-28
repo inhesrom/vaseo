@@ -124,6 +124,12 @@ export function withAgentCommands(own: SlashCommand[], agent: readonly { name: s
   ];
 }
 
+/** What can be named in the middle of a prompt: skills. A command only works as the whole message. */
+export function inlineSkills(agent: readonly { name: string; description: string; argumentHint: string; kind?: string }[]): SlashItem[] {
+  // Older daemons do not say which is which.
+  return withAgentCommands([], agent.some((c) => c.kind) ? agent.filter((c) => c.kind === "skill") : agent);
+}
+
 const starts = (c: { name: string }, q: string) => c.name.toLowerCase().startsWith(q);
 /** "review" also finds "my-plugin:review". */
 const startsPart = (c: { name: string }, q: string) => !!q && c.name.toLowerCase().split(":").slice(1).some((part) => part.startsWith(q));
