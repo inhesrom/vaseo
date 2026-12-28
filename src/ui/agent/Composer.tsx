@@ -15,9 +15,9 @@ import { truncate } from "../text";
 import type { AgentCommand } from "../../paseo/host-runtime";
 import { usageLine, type UsagePart } from "../../paseo/usage";
 import { usageColor } from "../modals/UsageModal";
-import { parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, withAgentCommands, type SlashItem } from "./slash";
+import { inlineSkills, parseSlash, slashCompletion, slashMatches, slashQuery, visibleSlash, withAgentCommands, type SlashItem } from "./slash";
 import { composerHeight, composerLineCount } from "./composer-size";
-import { applyMention, filterMentions, mentionAt, type MentionQuery } from "./mentions";
+import { applyMention, filterMentions, mentionAt, replaceToken, skillAt, type MentionQuery } from "./mentions";
 import { browseHistory, promptsOf, shouldBrowse, type Browse } from "./history";
 
 const compactTokens = new Intl.NumberFormat("en-US", { notation: "compact" });
@@ -72,6 +72,11 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   // "@" completion: the token under the cursor, the workspace's files, and the highlighted row.
   const [mention, setMention] = useState<MentionQuery | null>(null);
   const [files, setFiles] = useState<string[] | null>(null);
+  // "/skill" completion in the middle of a prompt. Keys can arrive before a render, so handlers read the ref.
+  const skill = useRef<MentionQuery | null>(null);
+  const [skillQuery, setSkillQuery] = useState<string | null>(null);
+  /** What the "/" menu completes: the whole line, or the word under the cursor. */
+  const slashEntry = (text: string) => (skill.current ? { text: `/${skill.current.query}`, list: inlineSkills(agentCommands ?? []) } : { text, list: slashList });
   const [pick, setPick] = useState(0);
   // The key handler is registered once, so it reads the index from a ref, not from the render.
   const pickRef = useRef(0);
@@ -83,7 +88,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const matches = useMemo(() => (mention && files ? filterMentions(files, mention.query) : []), [mention, files]);
   const mentionOpen = focused && !!mention && matches.length > 0;
 
-  const slashOpen = focused && slashQuery(draftText) !== null;
+  const slashOpen = focused && (slashQuery(draftText) !== null || skillQuery !== null);
   useEffect(() => {
     if (!slashOpen) return;
     if (!agentCommands) setCommandsNote("Reading this agent's commands and skills…");
@@ -108,6 +113,8 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     const next = mentionAt(text, ref.current?.cursorOffset ?? 0);
     setMention((prev) => (prev?.start === next?.start && prev?.query === next?.query ? prev : next));
     choose(0);
+    skill.current = next ? null : skillAt(text, ref.current?.cursorOffset ?? 0);
+    setSkillQuery(skill.current?.query ?? null);
     const ws = agent?.workspaceId;
     if (next && ws && files === null && loadingFor.current !== ws) {
       loadingFor.current = ws;
@@ -233,6 +240,16 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
     sync();
   };
 
+  /** Puts a completed command in place of the line, or a skill in place of the word under the cursor. */
+  const fillSlash = (value: string) => {
+    const field = ref.current;
+    if (!field) return;
+    const next = skill.current ? replaceToken(field.plainText, skill.current, field.cursorOffset, value) : { text: value, cursor: value.length };
+    field.setText(next.text);
+    field.cursorOffset = next.cursor;
+    sync();
+  };
+
   /** Replaces the "@" token with the picked path. */
   const completeMention = (path: string | undefined) => {
     const field = ref.current;
@@ -276,8 +293,8 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
       return ui.actions.setFocus("main");
     }
     if (!k.defaultPrevented && !k.shift && !k.ctrl && !k.meta && !k.super && (k.name === "up" || k.name === "down")) {
-      const text = ref.current?.plainText ?? "";
-      const matches = slashMatches(text, slashList);
+      const entry = slashEntry(ref.current?.plainText ?? "");
+      const matches = slashMatches(entry.text, entry.list);
       if (matches.length > 0) {
         k.preventDefault();
         const dir = k.name === "up" ? -1 : 1;
@@ -288,29 +305,30 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
       }
     }
     if ((k.name === "up" || k.name === "down") && !k.ctrl && !k.meta && !k.shift) return recall(k, k.name === "up" ? "older" : "newer");
+    // A skill the arrows picked goes into the text; without a pick, Enter sends as always.
+    if (skill.current && slashPick.current && !k.shift && !k.meta && (k.name === "return" || k.name === "enter")) {
+      k.preventDefault();
+      return fillSlash(`/${slashPick.current} `);
+    }
     // Tab belongs to the text you are writing: it completes a / command, or indents.
     // ⇧Tab cycles modes instead (a global command), and a key some command already
     // claimed (defaultPrevented) never seeds the draft — so only a bare Tab indents.
     if (k.name !== "tab" || k.shift || k.defaultPrevented) return;
     k.preventDefault();
-    const text = ref.current?.plainText ?? "";
-    if (slashQuery(text) !== null) {
-      const field = ref.current;
-      const matches = slashMatches(text, slashList);
-      if (!field || !matches.length) return; // no match: leave the line alone
+    const { text, list } = slashEntry(ref.current?.plainText ?? "");
+    const named = slashMatches(text, list);
+    // No match: a command line is left alone, but in a prompt it is a path or the like.
+    if (slashQuery(text) !== null && (named.length || !skill.current)) {
+      if (!named.length) return;
       const typed = text.trim();
-      const fill = (value: string) => {
-        field.setText(value);
-        field.cursorOffset = value.length;
-        sync();
-      };
-      const picked = matches.find((c) => c.name === slashPick.current);
+      const fill = fillSlash;
+      const picked = named.find((c) => c.name === slashPick.current);
       if (picked) return fill(`/${picked.name} `);
-      const value = slashCompletion(text, slashList)?.value ?? typed;
-      const done = matches.length === 1 || (value === typed && matches.some((c) => `/${c.name}` === typed));
+      const value = slashCompletion(text, list)?.value ?? typed;
+      const done = named.length === 1 || (value === typed && named.some((c) => `/${c.name}` === typed));
       if (done) return fill(`${value} `); // ready for its arguments
       if (value !== typed) return fill(value);
-      return pickSlash(matches[0]!.name); // nothing more in common: start choosing
+      return pickSlash(named[0]!.name); // nothing more in common: start choosing
     }
     ref.current?.insertText("  ");
     sync();
@@ -319,14 +337,15 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
   const running = agent?.status === "running";
   const mode = agent?.availableModes?.find((m) => m.id === agent.currentModeId)?.label ?? agent?.currentModeId ?? "";
   const model = agent?.model ?? agent?.provider ?? "";
-  const slashMatchesNow = focused ? slashMatches(draftText, slashList) : [];
+  const slashShown = slashEntry(draftText);
+  const slashMatchesNow = focused ? slashMatches(slashShown.text, slashShown.list) : [];
   const requestedThinking = agent?.thinkingOptionId;
   const effectiveThinking = agent?.effectiveThinkingOptionId;
   const thinking = requestedThinking && requestedThinking !== "default"
     ? requestedThinking
     : effectiveThinking && effectiveThinking !== "default" ? `${effectiveThinking} (default)` : "default";
   const hints = focused
-    ? slashMatchesNow.length ? "↑↓ pick · ⏎ run · tab complete · esc" : `⏎ send · ⌥⏎ newline · ↑ history · ${running ? "^X stop · " : ""}esc`
+    ? slashMatchesNow.length ? (skillQuery !== null ? "tab complete · ↑↓ pick · ⏎ send" : "↑↓ pick · ⏎ run · tab complete · esc") : `⏎ send · ⌥⏎ newline · ↑ history · ${running ? "^X stop · " : ""}esc`
     : running
       ? "i write · ^X stop"
       : "i to write";

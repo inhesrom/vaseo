@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { AppRoot, createAppState } from "../src/app-root";
 import type { HostRuntime } from "../src/paseo/host-runtime";
-import { parseSlash, SLASH_COMMANDS, slashMatches, withAgentCommands } from "../src/ui/agent/slash";
+import { skillAt } from "../src/ui/agent/mentions";
+import { inlineSkills, parseSlash, SLASH_COMMANDS, slashMatches, withAgentCommands } from "../src/ui/agent/slash";
 
 const at = new Date().toISOString();
 const command = (name: string, description = `About ${name}`, argumentHint = "") => ({ name, description, argumentHint });
@@ -135,4 +136,57 @@ test("vaseo keeps its own names, and a plugin's command is found without the plu
   expect(slashMatches("/dep", list).map((c) => c.name)).toEqual(["tools:deploy"]);
   expect(slashMatches("/de", list).map((c) => c.name)).toEqual(["delete", "tools:deploy"]);
   expect(parseSlash("/deploy now", list)).toMatchObject({ command: { name: "tools:deploy" }, args: "now" });
+});
+
+const SKILLS = [
+  { ...command("clear", "Start over"), kind: "command" },
+  ...["skill:code-review", "skill:codebase-design", "skill:tdd"].map((name) => ({ ...command(name), kind: "skill" })),
+];
+
+test("in the middle of a prompt / lists the skills, and Tab completes one there", async () => {
+  const c = await mount(async () => SKILLS);
+  try {
+    await c.type("Fix the bug, then /");
+    for (const name of ["/skill:code-review", "/skill:codebase-design", "/skill:tdd"]) expect(c.frame()).toContain(name);
+    expect(c.frame()).toContain("tab complete");
+    for (const not of ["/clear", "/agents", "/fork"]) expect(c.frame()).not.toContain(not); // only work as a whole message
+    await c.type("td");
+    await c.tab();
+    expect(c.draft()).toBe("Fix the bug, then /skill:tdd ");
+    // Several: what they share, then a pick with the arrows, which Enter takes without sending.
+    await c.type("and /code");
+    await c.tab();
+    await c.down();
+    await c.enter();
+    expect(c.draft()).toMatch(/^Fix the bug, then \/skill:tdd and \/skill:code(-review|base-design) $/);
+    expect(c.sent).toEqual([]);
+    await c.enter();
+    expect(c.sent).toHaveLength(1);
+  } finally {
+    c.t.renderer.destroy();
+  }
+});
+
+test("a path in a prompt is left alone, and Enter sends it even while skills are listed", async () => {
+  const c = await mount(async () => SKILLS);
+  try {
+    await c.type("look in /tmp");
+    await c.tab();
+    expect(c.draft()).toBe("look in /tmp  "); // indents, as in any text
+    await c.enter();
+    await c.type("why /td");
+    expect(c.frame()).toContain("/skill:tdd");
+    await c.enter();
+    expect(c.sent).toEqual(["look in /tmp", "why /td"]);
+  } finally {
+    c.t.renderer.destroy();
+  }
+});
+
+test("which word is a skill, and which entries are skills", () => {
+  const at = (text: string, cursor = text.length) => skillAt(text, cursor)?.query;
+  expect([at("use /re"), at("use /"), at("line\n/re"), at("(see /re"), at("use /re now", 7)]).toEqual(["re", "", "re", "re", "re"]);
+  expect([at("/re"), at("  /re"), at("and/or"), at("src/a"), at("/usr/bin"), at("in /usr/bin"), at("use /re now")]).toEqual(Array(7).fill(undefined));
+  expect(inlineSkills(SKILLS).map((c) => c.name)).toEqual(["skill:code-review", "skill:codebase-design", "skill:tdd"]);
+  expect(inlineSkills(THEIRS)).toHaveLength(THEIRS.length); // a daemon that does not say which is which
 });
