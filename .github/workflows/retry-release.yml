@@ -27,7 +27,7 @@ jobs:
         run: |
           jobs=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100")
           unfinished='[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]'
-          jq -r "$unfinished[] | \"\(.name): \(.conclusion), \(.steps | length) steps\"" <<< "$jobs"
+          jq -r "${unfinished}[] | \"\(.name): \(.conclusion), \(.steps | length) steps\"" <<< "$jobs"
           if jq -e "$unfinished | length > 0 and all((.steps | length) == 0 and (.runner_id // 0) == 0)" <<< "$jobs" > /dev/null; then
             echo "No runner was free on attempt $ATTEMPT; starting again."
             gh run rerun "$RUN" --failed
