@@ -2,7 +2,7 @@ import { TextAttributes, type TextareaRenderable } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { selection } from "../../keyboard/commands";
-import { useApp, useSettings } from "../../stores/context";
+import { useApp, useSession, useSettings } from "../../stores/context";
 import { tabsKey, type AgentTarget } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
 import { BAR } from "../soft";
@@ -11,11 +11,11 @@ import { Skeleton, WorkingLine } from "../motion/Motion";
 import { truncate } from "../text";
 import { Overlay, overlayInner } from "./Overlay";
 import { SelectList } from "./SelectList";
+import { stepThinking, thinkingLevel } from "./thinking";
 import { modelLabel, normalizeModels, usableProviders, type ProviderInfo } from "./simple";
 
-type Field = "provider" | "model" | "mode" | "prompt";
+type Field = "provider" | "model" | "thinking" | "mode" | "prompt";
 type Picker = "provider" | "model";
-const FIELDS: Field[] = ["provider", "model", "mode", "prompt"];
 
 /** Where the agent goes: an explicit target (from "new agent in this folder") or the selection. */
 export function agentTarget(
@@ -43,9 +43,10 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
   const [catalog, setCatalog] = useState<{ provider: string; models: ReturnType<typeof normalizeModels> } | null>(null);
   const [mi, setMi] = useState(0);
   const [modeIdx, setModeIdx] = useState(0);
+  const [pickedThinking, setPickedThinking] = useState<string | null>(null);
   // The rows hold the focus: the prompt traps the arrows in its text (typing a first
   // message is one Tab away, and Enter still starts the agent from it).
-  const [field, setField] = useState<Field>("provider");
+  const [chosenField, setField] = useState<Field>("provider");
   const [picker, setPicker] = useState<Picker | null>(null);
   const [pickerQuery, setPickerQuery] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,6 +90,11 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
     return () => { active = false; };
   }, [provider?.provider]);
 
+  const agents = useSession((s) => (where ? s.hosts[where.hostId]?.agents : undefined));
+  const thinking = provider && thinkingLevel(models?.[mi], provider.provider, pickedThinking, agents, sel.agentId);
+  // A row that has nothing to choose from is left out, rather than one the arrows do nothing on.
+  const fields: Field[] = ["provider", "model", ...(thinking ? ["thinking" as const] : []), ...(provider?.modes.length ? ["mode" as const] : []), "prompt"];
+
   const submit = async () => {
     if (!runtime || !provider || !where || busy) return;
     const prompt = promptRef.current?.plainText.trim() ?? "";
@@ -100,7 +106,7 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
       const handle = await runtime.createAgent({
         workspaceId: where.workspaceId,
         cwd: where.cwd,
-        config: { provider: model ? `${provider.provider}/${model}` : provider.provider, ...(mode ? { modeId: mode } : {}) },
+        config: { provider: model ? `${provider.provider}/${model}` : provider.provider, ...(mode ? { modeId: mode } : {}), ...(thinking?.id ? { thinkingOptionId: thinking.id } : {}) },
         ...(prompt ? { prompt } : {}),
       });
       const key = tabsKey(where.hostId, where.workspaceId);
@@ -119,9 +125,11 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
     const field = fieldRef.current;
     if (field === "provider" && providers?.length) setPi((i) => (i + d + providers.length) % providers.length);
     if (field === "model" && models?.length) setMi((i) => (i + d + models.length) % models.length);
+    if (field === "thinking") setPickedThinking((now) => stepThinking(models?.[mi], provider && thinkingLevel(models?.[mi], provider.provider, now, agents, sel.agentId), d));
     if (field === "mode" && provider?.modes.length) setModeIdx((i) => (i + d + provider.modes.length) % provider.modes.length);
   };
 
+  const field = fields.includes(chosenField) ? chosenField : "model";
   const fieldRef = useRef(field);
   fieldRef.current = field;
   const go = (f: Field) => {
@@ -139,16 +147,16 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
     if (busy || picker) return;
     if (k.name === "escape") return ui.actions.closeModal();
     const field = fieldRef.current;
-    const fi = FIELDS.indexOf(field);
-    if (k.name === "tab") return go(FIELDS[(fi + (k.shift ? FIELDS.length - 1 : 1)) % FIELDS.length]!);
+    const fi = fields.indexOf(field);
+    if (k.name === "tab") return go(fields[(fi + (k.shift ? fields.length - 1 : 1)) % fields.length]!);
     if (field !== "prompt") {
-      if (k.name === "up") return go(FIELDS[Math.max(0, fi - 1)]!);
-      if (k.name === "down") return go(FIELDS[fi + 1]!);
+      if (k.name === "up") return go(fields[Math.max(0, fi - 1)]!);
+      if (k.name === "down") return go(fields[fi + 1]!);
       if (k.name === "left" || k.name === "h") return cycle(-1);
       if (k.name === "return" || k.name === "space") {
         if (field === "provider" && providers?.length) return openPicker("provider");
         if (field === "model" && models?.length) return openPicker("model");
-        if (k.name === "return" && field === "mode") return void submit();
+        if (k.name === "return" && (field === "mode" || field === "thinking")) return void submit();
       }
       if (k.name === "right" || k.name === "l" || k.name === "space") return cycle(1);
     }
@@ -170,7 +178,8 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
   const fieldHint: Record<Field, string> = {
     provider: providers?.length ? "⏎ browse providers" : "",
     model: models?.length ? "⏎ browse models" : "",
-    mode: "⏎ starts the agent",
+    thinking: "←→ change · ⏎ starts the agent",
+    mode: "←→ change · ⏎ starts the agent",
     prompt: "⏎ starts the agent · ⇧⏎ new line",
   };
   const pickRow = (f: Field, label: string, value: string | null, extra?: string, browsable = false) => {
@@ -230,7 +239,8 @@ export function NewAgentModal({ target }: { target?: AgentTarget }) {
           <>
             {pickRow("provider", "Provider", provider?.label ?? "none available", providers ? `${pi + 1}/${providers.length}` : undefined, true)}
             {pickRow("model", "Model", models === null ? null : models[mi] ? modelLabel(models[mi]!) : "default", models?.length ? `${mi + 1}/${models.length}` : undefined, true)}
-            {pickRow("mode", "Mode", provider?.modes[modeIdx]?.label ?? "default")}
+            {thinking ? pickRow("thinking", "Thinking", thinking.label, thinking.note) : null}
+            {provider?.modes.length ? pickRow("mode", "Mode", provider.modes[modeIdx]?.label ?? "default") : null}
             <box height={1} />
             <text fg={field === "prompt" ? t.accent : t.muted} attributes={field === "prompt" ? TextAttributes.BOLD : TextAttributes.NONE}>{"First message (optional)"}</text>
             <box border={["left"]} customBorderChars={BAR} borderColor={field === "prompt" ? t.accent : t.border} backgroundColor={t.element} flexGrow={1} paddingLeft={1} paddingRight={1}>

@@ -87,17 +87,17 @@ export class RuntimeManager {
   }
 
   /** Remembers a host's password on this device and connects with it. */
-  async setPassword(hostId: string, password: string) {
+  setPassword(hostId: string, password: string) {
     // The old refusal is over; leaving it up would ask again before the new password is even tried.
     this.store.actions.setConnection(hostId, { status: "connecting", attempt: 1 });
     this.updateHost(hostId, { password });
-    await this.reconnectHost(hostId);
+    this.reconnectHost(hostId);
   }
 
   /** "Forget this device": drops the stored password and the connection that used it. */
   async forgetPassword(hostId: string) {
     this.updateHost(hostId, { password: undefined });
-    await this.reconnectHost(hostId);
+    this.reconnectHost(hostId);
   }
 
   private updateHost(hostId: string, change: Partial<HostConfig>) {
@@ -109,14 +109,10 @@ export class RuntimeManager {
     this.store.actions.setHostConfig(hostId, next);
   }
 
-  /** Drops the connection and dials again (the SDK also retries on its own). */
-  async reconnectHost(hostId: string) {
+  /** Drops the connection and dials again (the SDK also retries on its own). Open conversations stay open. */
+  reconnectHost(hostId: string) {
     const config = this.file.hosts.find((h) => h.id === hostId);
-    if (!config) return;
-    const old = this.runtimes.get(hostId);
-    this.runtimes.delete(hostId);
-    await old?.dispose();
-    this.ensure(config);
+    if (config) this.runtimes.get(hostId)?.reconnect(config);
   }
 
   async removeHost(hostId: string) {

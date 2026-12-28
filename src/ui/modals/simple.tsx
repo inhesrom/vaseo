@@ -192,6 +192,7 @@ export type ModelList = {
   /** The provider the model runs on (codex, opencode…): set when lists from several are merged. */
   agentProvider?: string;
   thinkingOptions?: { id: string; label: string }[];
+  defaultThinkingOptionId?: string;
 }[];
 
 /** Picks the row label: the upstream provider in front when the daemon lists one
@@ -479,6 +480,7 @@ export function normalizeModels(r: unknown, agentProvider?: string): ModelList {
         thinkingOptions: Array.isArray(m.thinkingOptions)
           ? (m.thinkingOptions as Record<string, unknown>[]).filter((o) => typeof o?.id === "string").map((o) => ({ id: String(o.id), label: String(o.label ?? o.id) }))
           : undefined,
+        ...(typeof m.defaultThinkingOptionId === "string" ? { defaultThinkingOptionId: m.defaultThinkingOptionId } : {}),
       };
     })
     .filter((m) => m.id);

@@ -21,6 +21,10 @@ import { applyStreamEvent, hydrateTimeline, prependOlder, type FetchedPage, type
 export const OLDEST_DAEMON = "0.16";
 const TIMELINE_PAGE = 200;
 const POLL_MS = 250;
+/** A poll this late means the machine slept, the process was stopped, or the browser froze the tab. */
+const WAKE_GAP_MS = 5000;
+/** How long the daemon has to answer after that before the connection counts as dead. */
+const WAKE_PING_MS = 1500;
 /** The daemon answers from its own cache, so this does not ask the vendor each time. */
 const USAGE_MS = 60_000;
 
@@ -66,6 +70,8 @@ interface OpenTimeline {
   refs: number;
   unsubscribe: Unsub | null;
   refetching: boolean;
+  /** The connection (by its server info) the history was last read on. */
+  loadedOn: unknown;
 }
 
 /** "@" completion: enough of a tree to find a file, without crawling a monorepo. */
@@ -97,8 +103,8 @@ export class HostRuntime {
   private disposed = false;
   private wired = false;
   private lastStatus: string = "idle";
-  private everConnected = false;
   private poll: ReturnType<typeof setInterval> | null = null;
+  private polledAt = 0;
   private lastSig = "";
   private cleanups: Unsub[] = [];
   private usageTimer: ReturnType<typeof setInterval> | null = null;
@@ -112,7 +118,7 @@ export class HostRuntime {
   private mentionCache = new Map<string, { at: number; files: string[] }>();
 
   constructor(
-    readonly config: HostConfig,
+    private config: HostConfig,
     private readonly store: SessionStore,
   ) {
     this.id = config.id;
@@ -125,6 +131,18 @@ export class HostRuntime {
 
   start() {
     if (this.client || this.disposed) return;
+    this.openClient();
+    this.polledAt = Date.now();
+    this.poll = setInterval(() => {
+      const late = Date.now() - this.polledAt > WAKE_GAP_MS;
+      this.polledAt = Date.now();
+      if (late) void this.checkAfterWake();
+      this.observeConnection();
+    }, POLL_MS);
+    this.usageTimer = setInterval(() => this.refreshUsage(), USAGE_MS);
+  }
+
+  private openClient() {
     this.client = createClient({
       url: this.config.url,
       password: this.config.password,
@@ -133,20 +151,69 @@ export class HostRuntime {
       connectTimeoutMs: 5000,
       reconnect: { enabled: true, baseDelayMs: 500, maxDelayMs: 10_000 },
     });
-    this.poll = setInterval(() => this.observeConnection(), POLL_MS);
-    this.usageTimer = setInterval(() => this.refreshUsage(), USAGE_MS);
     void this.connect();
   }
 
+  /**
+   * A connection rarely survives sleep, but nothing says so: the SDK needs two missed heartbeats,
+   * about 45 seconds, to notice. So ask right away.
+   */
+  private async checkAfterWake() {
+    const client = this.client;
+    if (client?.getConnectionState().status === "connected") {
+      try {
+        await client.daemon.measureLatency({ timeoutMs: WAKE_PING_MS });
+        return;
+      } catch {
+        log.debug({ host: this.id }, "no answer after waking; reconnecting");
+      }
+    }
+    if (client === this.client) this.redial();
+  }
+
+  /** Connects again now. What is open stays open: the SDK restores its subscriptions. */
+  private redial() {
+    if (!this.client || this.disposed) return;
+    const { daemon } = this.client;
+    if (daemon.getConnectionState().status !== "connected") return daemon.ensureConnected({ verify: true });
+    // What the SDK does when its own check fails; it has no public way to skip that check.
+    const sdk = daemon as unknown as { disposeTransport(code: number, reason: string): void; scheduleReconnect(o: { reason: string; immediate: boolean }): void };
+    sdk.disposeTransport(1001, "Reconnecting");
+    sdk.scheduleReconnect({ reason: "Reconnecting", immediate: true });
+    // It can be back before the next poll, which would then see no change.
+    this.lastStatus = "connecting";
+    this.lastSig = "";
+  }
+
+  /** Connects again, with another password or address if `config` has one. */
+  reconnect(config: HostConfig) {
+    const same = config.url === this.config.url && config.password === this.config.password;
+    this.config = config;
+    if (this.disposed) return;
+    if (same && this.client) return this.redial();
+    const old = this.client;
+    for (const c of this.cleanups.splice(0)) c();
+    for (const t of this.timelines.values()) t.unsubscribe?.();
+    // Not awaited: over a dead connection, closing waits for answers that never come.
+    void old?.close().catch(() => {});
+    this.wired = false;
+    this.lastStatus = "idle";
+    this.lastSig = "";
+    this.openClient();
+    for (const [agentId, { refs }] of [...this.timelines]) this.listen(agentId, refs);
+  }
+
   private async connect() {
-    if (this.disposed || !this.client) return;
+    const client = this.client;
+    if (this.disposed || !client) return;
     this.store.actions.setConnection(this.id, { status: "connecting", attempt: 1 });
     try {
       // While the daemon is unreachable the SDK retries internally and this stays pending;
       // progress is mirrored from getConnectionState() by observeConnection().
-      await this.client.connect();
+      await client.connect();
       this.observeConnection();
     } catch (err) {
+      if (client !== this.client) return;
       log.warn({ host: this.id, err: String(err) }, "connect rejected");
       this.store.actions.setConnection(this.id, { status: "disconnected", error: errorText(err) });
     }
@@ -171,8 +238,7 @@ export class HostRuntime {
       case "connected":
         if (prev === "connected") break;
         this.store.actions.setConnection(this.id, { status: "connected" });
-        void this.onConnected(this.everConnected);
-        this.everConnected = true;
+        void this.onConnected();
         break;
       case "disconnected":
         this.store.actions.setConnection(this.id, {
@@ -184,21 +250,34 @@ export class HostRuntime {
     }
   }
 
-  private async onConnected(isReconnect: boolean) {
+  private async onConnected() {
     this.readServerInfo();
+    // Before anything is waited for. Most are being read already, because their subscription was restored.
+    for (const [agentId, t] of this.timelines) if (t.loadedOn !== this.connection()) void this.refetchTimeline(agentId);
+    const client = this.client;
+    const wiring = !this.wired;
     try {
-      if (!this.wired) {
+      if (wiring) {
         this.wired = true;
         await this.wireSubscriptions();
-      } else if (isReconnect) {
-        // Owned agent/workspace subscriptions restore themselves; projects and timelines don't.
+      } else {
+        // Owned agent/workspace subscriptions restore themselves; projects don't.
         await this.refreshProjects();
-        for (const agentId of this.timelines.keys()) void this.refetchTimeline(agentId);
         this.refreshUsage();
       }
     } catch (err) {
       log.error({ host: this.id, err: String(err) }, "wiring subscriptions failed");
+      // Cut off halfway: the next connection starts over.
+      if (wiring && client && client === this.client && client.getConnectionState().status !== "connected") {
+        for (const c of this.cleanups.splice(0)) c();
+        this.wired = false;
+      }
     }
+  }
+
+  /** Differs for every connection made. */
+  private connection(): unknown {
+    return this.api.daemon.getLastServerInfoMessage();
   }
 
   /** From the connection itself: /api/status refuses requests without a password header. */
@@ -274,7 +353,7 @@ export class HostRuntime {
           },
         }),
       );
-      this.cleanups.push(() => void usage.release());
+      this.cleanups.push(() => void usage.release().catch(() => {}));
     }
 
     await this.refreshProjects();
@@ -289,25 +368,18 @@ export class HostRuntime {
         },
       }),
     );
-    this.cleanups.push(() => void agents.subscription.release());
-    this.cleanups.push(() => void workspaces.subscription.release());
-    this.cleanups.push(() => void events.release());
+    this.cleanups.push(() => void agents.subscription.release().catch(() => {}));
+    this.cleanups.push(() => void workspaces.subscription.release().catch(() => {}));
+    this.cleanups.push(() => void events.release().catch(() => {}));
   }
 
   /** Ref-counted live timeline for an agent. Returns a release function. */
   openTimeline(agentId: string): Unsub {
-    let entry = this.timelines.get(agentId);
+    const entry = this.timelines.get(agentId);
     if (entry) {
       entry.refs++;
     } else {
-      entry = { refs: 1, unsubscribe: null, refetching: false };
-      this.timelines.set(agentId, entry);
-      const key = timelineKey(this.id, agentId);
-      const sub = this.api.agents.ref(agentId).timeline.subscribe((ev) => {
-        this.store.actions.updateTimeline(key, (t) => applyStreamEvent(t, ev as StreamEnvelope));
-        if (this.store.getState().timelines[key]?.stale) void this.refetchTimeline(agentId);
-      });
-      entry.unsubscribe = sub;
+      this.listen(agentId, 1);
       void this.refetchTimeline(agentId);
       void this.loadUsage(agentId);
     }
@@ -322,6 +394,17 @@ export class HostRuntime {
     };
   }
 
+  private listen(agentId: string, refs: number) {
+    const key = timelineKey(this.id, agentId);
+    const entry: OpenTimeline = { refs, unsubscribe: null, refetching: false, loadedOn: null };
+    this.timelines.set(agentId, entry);
+    entry.unsubscribe = this.api.agents.ref(agentId).timeline.subscribe((ev) => {
+      if (this.timelines.get(agentId) !== entry) return;
+      this.store.actions.updateTimeline(key, (t) => applyStreamEvent(t, ev as StreamEnvelope));
+      if (this.store.getState().timelines[key]?.stale) void this.refetchTimeline(agentId);
+    });
+  }
+
   async refetchTimeline(agentId: string) {
     const entry = this.timelines.get(agentId);
     if (!entry || entry.refetching) return;
@@ -331,8 +414,12 @@ export class HostRuntime {
       const page = await this.api.agents
         .ref(agentId)
         .timeline.refetch({ direction: "tail", limit: TIMELINE_PAGE, wholeTurns: true });
+      if (this.timelines.get(agentId) !== entry) return;
+      entry.loadedOn = this.connection();
       this.store.actions.updateTimeline(key, (t) => hydrateTimeline(t, page as FetchedPage));
     } catch (err) {
+      // The connection went, not the conversation: it is read again once there is one.
+      if (this.timelines.get(agentId) !== entry || this.api.getConnectionState().status !== "connected") return;
       this.store.actions.updateTimeline(key, (t) => ({ ...t, loading: false, lastError: errorText(err) }));
     } finally {
       entry.refetching = false;

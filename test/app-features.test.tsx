@@ -845,8 +845,8 @@ describe("a new agent in a folder that isn't in the sidebar", () => {
       const render = async () => { await Bun.sleep(20); await t.renderOnce(); };
       for (let i = 0; i < 4; i++) await render();
       expect(t.captureCharFrame()).toContain("brand-new");
-      // The rows hold the focus: Provider → Model → Mode → the message box.
-      for (let i = 0; i < 3; i++) t.mockInput.pressTab();
+      // The rows hold the focus: Provider → Model → the message box. Claude has no modes here, so no Mode row.
+      for (let i = 0; i < 2; i++) t.mockInput.pressTab();
       await render();
       for (const ch of "Review this folder") t.mockInput.pressKey(ch);
       t.mockInput.pressTab(); // back to Provider

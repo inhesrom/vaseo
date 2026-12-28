@@ -146,7 +146,7 @@ async function mount(opts: { runtime?: Record<string, unknown>; width?: number; 
       pullRequests: async () => [{ number: 12, title: "Fix login", head: "fix-login", forge: "github" }],
       worktrees: async () => [{ path: "/wt/one", branch: "dev" }],
       providers: async () => ({ entries: [{ provider: "claude", label: "Claude", modes: [{ id: "ask", label: "Always ask" }, { id: "auto", label: "Auto" }] }, { provider: "codex", label: "Codex", modes: [] }] }),
-      listModels: async (p: string) => ({ models: p === "claude" ? [{ id: "opus", label: "Opus", thinkingOptions: [{ id: "high", label: "High" }] }, { id: "haiku", label: "Haiku" }] : [{ id: "gpt", label: "GPT" }] }),
+      listModels: async (p: string) => ({ models: p === "claude" ? [{ id: "opus", label: "Opus", thinkingOptions: [{ id: "high", label: "High" }], defaultThinkingOptionId: "high" }, { id: "haiku", label: "Haiku" }] : [{ id: "gpt", label: "GPT" }] }),
       searchRepositories: async (q: string) => ({ repos: [{ repo: `me/${q}-kit`, address: `git@github.com:me/${q}-kit.git`, description: "A kit", isPrivate: true }] }),
       cloneRepository: log("clone", { projectId: "new", path: "/cloned" }), openFolder: log("openFolder", { id: "w-folder" }), createWorkspace: log("createWorkspace", "w-new"),
       createAgent: log("createAgent", { id: "a-new" }), createTerminal: log("createTerminal", "t-new"),
@@ -204,7 +204,7 @@ test("N opens the form for the project under the cursor, and Create starts an ag
   c.ui.actions.setCursor("mac:ws:m1");
   await c.press("N");
   expect([c.row("project"), c.row("host"), c.row("workIn"), c.row("start"), c.row("agent"), c.row("model"), c.row("mode"), c.row("thinking")]).toEqual([
-    "Project app", "Host Mac Mini", "Work in new worktree", "From main", "Agent Claude", "Model Opus", "Agent mode Always ask", "Thinking model default"]);
+    "Project app", "Host Mac Mini", "Work in new worktree", "From main", "Agent Claude", "Model Opus", "Agent mode Always ask", "Thinking High model default"]);
   await c.to("name");
   await c.press("my thing");
   await c.to("mode");
@@ -213,7 +213,7 @@ test("N opens the form for the project under the cursor, and Create starts an ag
   await c.press("Do the work", "Enter");
   expect(c.made()).toEqual([
     ["mac", "createWorkspace", expect.objectContaining({ place: { projectId: "app", path: "/Users/me/repo/app" }, workIn: "worktree", name: "my-thing", message: "Do the work" })],
-    ["mac", "createAgent", { workspaceId: "w-new", config: { provider: "claude/opus", modeId: "auto" }, prompt: "Do the work" }],
+    ["mac", "createAgent", { workspaceId: "w-new", config: { provider: "claude/opus", modeId: "auto", thinkingOptionId: "high" }, prompt: "Do the work" }],
   ]);
   const u = c.ui.getState();
   expect([u.modal, u.newWorkspace, u.selectedWorkspace.mac, u.tabs["mac:w-new"]?.active, u.focus]).toEqual([null, null, "w-new", "a-new", "main"]);
@@ -302,7 +302,7 @@ test("A adds a folder with one Enter, asks before making one, and ^O offers the 
   await c.press("^o");
   expect([c.row("project"), c.row("workIn"), c.row("open")]).toEqual(["Project /tmp/missing new folder", null, "Open with agent"]);
   await c.press("^s");
-  expect(c.made().map(([, n, ...a]) => [n, ...a.slice(0, 2)])).toEqual([["openFolder", "/tmp/missing", true], ["createAgent", { workspaceId: "w-folder", config: { provider: "claude/opus", modeId: "ask" } }]]);
+  expect(c.made().map(([, n, ...a]) => [n, ...a.slice(0, 2)])).toEqual([["openFolder", "/tmp/missing", true], ["createAgent", { workspaceId: "w-folder", config: { provider: "claude/opus", modeId: "ask", thinkingOptionId: "high" } }]]);
 });
 
 test("a repository is cloned from a search, or from any git address", async () => {
