@@ -15,7 +15,7 @@ import { scrollKeys } from "../workspace/scroll-keys";
 import { cursorLine, lastLine, moveCursorTo } from "../../keyboard/cursor";
 import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 import { GUTTER, TimelineItem } from "./TimelineItem";
-import { buildBlocks, summarize, type Block } from "./blocks";
+import { buildBlocks, sinceClear, summarize, type Block } from "./blocks";
 import type { TimelineEntry } from "../../paseo/timeline";
 
 /** Subscribes to an agent's timeline while mounted (ref-counted in the runtime). */
@@ -68,6 +68,7 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
   /** `e`: open every activity group. Per-group clicks are stored in groupToggles. */
   const expandDefault = useSettings((x) => x.settings.expandActivity);
   const thoughtsDefault = useSettings((x) => x.settings.showThoughts);
+  const clearScreen = useSettings((x) => x.settings.clearScreen);
   const [expandAll, setExpandAll] = useState(expandDefault);
   const [groupToggles, setGroupToggles] = useState<Record<string, boolean>>({});
   const [showThoughts, setShowThoughts] = useState(thoughtsDefault);
@@ -79,6 +80,8 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     setGroupToggles({});
   }, [agentId]);
 
+  /** /clear is hiding what came before it, so there is nothing older to show. */
+  const cleared = useRef(false);
   const mine = useLeafIsFocused();
   const isActive = () => {
     const u = ui.getState();
@@ -91,7 +94,7 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     const sb = scrollRef.current;
     if (!sb) return;
     // At the top already: page in older history.
-    if (k.name === "home" && sb.scrollTop <= 0) void runtimes.get(hostId)?.loadOlder(agentId);
+    if (k.name === "home" && sb.scrollTop <= 0 && !cleared.current) void runtimes.get(hostId)?.loadOlder(agentId);
     if (scrollKeys(k, focusedMotions(ui.getState()), height)) return;
     if (k.name === "e") {
       setGroupToggles({});
@@ -161,7 +164,9 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
   const running = agent ? (agent.activeTurn !== undefined ? !!agent.activeTurn : agent.status === "running" || timeline.turn === "running") : timeline.turn === "running";
   const turnStartedAt = agent?.activeTurn?.startedAt ? Date.parse(agent.activeTurn.startedAt) : undefined;
   const error = timeline.lastError ?? agent?.lastError ?? null;
-  const blocks = buildBlocks(timeline.entries, { running, expandAll, toggled: groupToggles });
+  const entries = clearScreen ? sinceClear(timeline.entries) : timeline.entries;
+  cleared.current = entries !== timeline.entries;
+  const blocks = buildBlocks(entries, { running, expandAll, toggled: groupToggles });
   drawn.current = blocks;
   // Activity sits one level deeper than the answer: GUTTER + "│ " guide.
   const activityWidth = Math.max(10, innerWidth - GUTTER - 2);
@@ -198,14 +203,14 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
       scrollY
       contentOptions={{ flexDirection: "column", paddingRight: 1 }}
     >
-      {timeline.hasOlder ? (
+      {timeline.hasOlder && !cleared.current ? (
         <box flexShrink={0} paddingLeft={GUTTER} marginBottom={1}>
           <text fg={t.subtle}>{timeline.loadingOlder ? "Loading earlier messages…" : "Earlier messages · g at the top to load"}</text>
         </box>
       ) : null}
       {blocks.length === 0 ? (
         <box flexShrink={0} paddingLeft={GUTTER}>
-          <text fg={t.subtle}>{"No messages yet"}</text>
+          <text fg={t.subtle}>{cleared.current ? "Conversation cleared" : "No messages yet"}</text>
         </box>
       ) : null}
       {blocks.map((b, i) => (
@@ -247,7 +252,7 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
       ))}
       {running ? (
         <box flexShrink={0} paddingLeft={GUTTER} marginTop={1}>
-          <WorkingLine label={workingLabel(timeline.entries)} since={turnStartedAt} />
+          <WorkingLine label={workingLabel(entries)} since={turnStartedAt} />
         </box>
       ) : null}
       {error && !running ? (

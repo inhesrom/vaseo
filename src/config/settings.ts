@@ -24,6 +24,8 @@ export interface Settings {
   showThoughts: boolean;
   /** Open finished activity groups by default. */
   expandActivity: boolean;
+  /** /clear also empties the conversation on screen; the daemon keeps the messages. */
+  clearScreen: boolean;
   sidebar: SidebarSize;
   /** What the sidebar groups workspaces by. */
   groupBy: GroupBy;
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keyHints: true,
   showThoughts: false,
   expandActivity: false,
+  clearScreen: true,
   sidebar: "normal",
   groupBy: "project",
   panelSide: "right",
@@ -77,6 +80,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     keyHints: bool("keyHints"),
     showThoughts: bool("showThoughts"),
     expandActivity: bool("expandActivity"),
+    clearScreen: bool("clearScreen"),
     sidebar: r.sidebar === "narrow" || r.sidebar === "wide" ? r.sidebar : "normal",
     groupBy: GROUP_BY.find((g) => g === r.groupBy) ?? DEFAULT_SETTINGS.groupBy,
     panelSide: r.panelSide === "left" ? "left" : "right",

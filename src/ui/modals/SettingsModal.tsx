@@ -73,6 +73,7 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
       ...(TOUCH ? [] : [{ id: "keyHints", label: "Key hints", value: onOff(s.keyHints), hint: "what the keys do, above the status bar", change: () => set({ keyHints: !live().keyHints }) }]),
       { id: "thoughts", label: "Show thoughts in full", value: onOff(s.showThoughts), change: () => set({ showThoughts: !live().showThoughts }) },
       { id: "activity", label: "Expand finished activity", value: onOff(s.expandActivity), change: () => set({ expandActivity: !live().expandActivity }) },
+      { id: "clearScreen", label: "Clear screen on /clear", value: onOff(s.clearScreen), hint: "off keeps earlier messages in view", change: () => set({ clearScreen: !live().clearScreen }) },
       { id: "panelSide", label: "Files & changes panel", value: s.panelSide === "left" ? "left" : "right", hint: "which side it opens on (C)", change: () => set({ panelSide: live().panelSide === "left" ? "right" : "left" }) },
       { id: "sidebar", label: "Sidebar width", value: s.sidebar, change: (d) => set({ sidebar: cycleIn(["narrow", "normal", "wide"] as const, live().sidebar, d) }) },
       { id: "groupBy", label: "Group workspaces by", value: GROUP_LABELS[s.groupBy].toLowerCase(), hint: "in the sidebar", change: (d) => set({ groupBy: cycleIn(GROUP_BY, live().groupBy, d) }) },
