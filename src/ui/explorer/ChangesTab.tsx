@@ -15,6 +15,7 @@ import { useTheme } from "../../theme/theme";
 import { fileGlyph, fileLabel, summarize } from "../changes/model";
 import { Skeleton, SpinnerSpan } from "../motion/Motion";
 import { padEnd, truncate } from "../text";
+import { opener } from "./rendered";
 import { keepVisible } from "./window";
 
 const EMPTY_CHANGES = emptyChanges();
@@ -28,7 +29,7 @@ export function modeLabel(mode: ChangesMode, baseRef: string | null | undefined)
 export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: string; workspaceId: string; width: number; height: number }) {
   const dims = useTerminalDimensions();
   const t = useTheme();
-  const { ui, runtimes } = useApp();
+  const { ui, store, runtimes } = useApp();
   const key = changesKey(hostId, workspaceId);
   const state = useSession((s) => s.changes[key] ?? EMPTY_CHANGES);
   const focused = useUi((s) => s.focus === "panel" && s.panelTab === "changes");
@@ -76,6 +77,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
     if (to !== null) return setCursor(to);
     switch (k.name) {
       case "return": case "enter": case "l": case "right": return open();
+      case "o": return opener(files[cursor])?.open({ ui, store, runtimes }, hostId, workspaceId);
       case "m": return cycleMode();
       case "r": return void rt?.loadChanges(workspaceId, { pr: true });
     }
@@ -83,6 +85,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
 
   const inner = Math.max(10, width);
   const counts = summarize(files);
+  const opens = opener(files[cur]);
   const shown = files.slice(first, first + view);
   return (
     <box flexDirection="column" height={height} flexShrink={0}>
@@ -130,7 +133,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
         </text>
       </box>
       <box height={1} flexShrink={0}>
-        <text fg={t.subtle} wrapMode="none">{TOUCH ? "" : truncate(focused ? "⏎ diff · m compare · r refresh" : "tab/C to focus", inner)}</text>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "" : truncate(focused ? `⏎ diff · ${opens ? `o ${opens.title} · ` : ""}m compare · r refresh` : "tab/C to focus", inner)}</text>
       </box>
     </box>
   );

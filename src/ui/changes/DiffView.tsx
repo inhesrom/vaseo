@@ -19,6 +19,7 @@ import { cursorLine, moveCursorTo } from "../../keyboard/cursor";
 import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 import { mixHex } from "../../theme/color";
 import { fileGlyph, hunkHeader, numberedLines, prBadge } from "./model";
+import { isRendered, opener, preview } from "../explorer/rendered";
 import { cleanCode, clipTokens, syntaxRole, tokenColor } from "./syntax";
 
 /** Stable fallback: a fresh object per render would loop useSyncExternalStore. */
@@ -29,7 +30,7 @@ const HIGHLIGHT_LINE_LIMIT = 3000;
 
 export function DiffView({ hostId, workspaceId, path, width, height }: { hostId: string; workspaceId: string; path: string; width: number; height: number }) {
   const t = useTheme();
-  const { ui } = useApp();
+  const { ui, store, runtimes } = useApp();
   const state = useSession((s) => s.changes[changesKey(hostId, workspaceId)] ?? emptyChanges());
   const mine = useLeafIsFocused();
   const scrollRef = useRef<ScrollBoxRenderable>(null);
@@ -37,6 +38,8 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   const index = Math.max(0, files.findIndex((f) => f.path === path));
   const file = files[index];
   const badge = prBadge(state);
+  const drawable = !!file && file.path === path && !file.isDeleted && isRendered(path);
+  const action = drawable ? opener(file) : null;
 
   const step = (delta: number) => {
     const next = files[(index + delta + files.length) % files.length];
@@ -47,6 +50,10 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
     if (viewShouldIgnore(k)) return;
     if (ui.getState().focus !== "main" || !mine()) return;
     if (scrollKeys(k, focusedMotions(ui.getState()), height)) return;
+    if (!k.ctrl && !k.meta && !k.option && !k.shift) {
+      if (k.name === "o" && action) return action.open({ ui, store, runtimes }, hostId, workspaceId);
+      if (k.name === "r" && drawable) return preview({ ui }, path);
+    }
     if (k.name === "escape") {
       ui.actions.setDiffPath(null);
       return ui.actions.setFocus(panelShown(ui.getState()) ? "panel" : "main");
@@ -122,7 +129,8 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   const counts = file ? `+${file.additions}  −${file.deletions}` : "";
   const position = `  ${index + 1}/${files.length}`;
   const badgeText = inner >= 72 ? `  ${truncate(badge.text, 26)}` : "";
-  const rightLen = counts.length + position.length + badgeText.length;
+  const openText = action ? `  o ${action.title === "preview" ? "preview" : "open ↗"}` : "";
+  const rightLen = counts.length + position.length + badgeText.length + openText.length;
   const renamed = file && file.oldPath && file.oldPath !== file.path ? `  ← ${truncate(file.oldPath, 18)}` : "";
   const pathW = Math.max(8, inner - rightLen - 4 - renamed.length);
 
@@ -134,13 +142,16 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
           <span fg={t.text}>{truncate(path, pathW)}</span>
           {renamed ? <span fg={t.subtle}>{renamed}</span> : null}
         </text>
-        <text wrapMode="none">
-          {file ? <span fg={t.success}>{`+${file.additions}`}</span> : null}
-          {file ? <span fg={t.subtle}>{"  "}</span> : null}
-          {file ? <span fg={t.error}>{`−${file.deletions}`}</span> : null}
-          <span fg={t.subtle}>{position}</span>
-          {badgeText ? <span fg={badge.tone === "err" ? t.error : t.subtle}>{badgeText}</span> : null}
-        </text>
+        <box flexDirection="row" flexShrink={0}>
+          <text wrapMode="none">
+            {file ? <span fg={t.success}>{`+${file.additions}`}</span> : null}
+            {file ? <span fg={t.subtle}>{"  "}</span> : null}
+            {file ? <span fg={t.error}>{`−${file.deletions}`}</span> : null}
+            <span fg={t.subtle}>{position}</span>
+            {badgeText ? <span fg={badge.tone === "err" ? t.error : t.subtle}>{badgeText}</span> : null}
+          </text>
+          {action ? <box id="open-changed" onMouseDown={(e) => { if (e.button === 0) action.open({ ui, store, runtimes }, hostId, workspaceId); }}><text fg={t.accent} wrapMode="none" selectable={false}>{openText}</text></box> : null}
+        </box>
       </box>
       <box height={1} flexShrink={0} />
       <scrollbox ref={scrollRef} flexGrow={1} scrollY viewportCulling contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
@@ -159,7 +170,7 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
         )}
       </scrollbox>
       <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.openPanel(ui.getState().panelTab); } }}>
-        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : "]c [c change · ]f [f file · / search · v copy · esc close"}</text>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : `${action ? `${action.title === "preview" ? "" : "r page · "}o ${action.title} · ` : ""}]c [c change · ]f [f file · / search · v copy · esc close`}</text>
       </box>
     </box>
   );

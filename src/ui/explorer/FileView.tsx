@@ -1,6 +1,6 @@
 /**
  * One file's contents, as a tab. Plain text with a
- * line-number gutter, or an HTML file as the document it describes; large files are cut at a size cap, binary files say so.
+ * line-number gutter, or Markdown and HTML as the document they describe; large files are cut at a size cap, binary files say so.
  */
 import { TOUCH } from "../../util/touch";
 import type { ScrollBoxRenderable, TextRenderable } from "@opentui/core";
@@ -14,17 +14,18 @@ import { useSyntaxStyle } from "../../theme/syntax";
 import { Markdown } from "../agent/Markdown";
 import { isImagePath } from "../images";
 import { Links } from "../links";
-import { besidePage, htmlToMarkdown, isHtmlPath, openPage } from "./html";
+import { besidePage, htmlToMarkdown, isHtmlPath } from "./html";
+import { drawnBlocks, isMarkdownPath, openInBrowser } from "./rendered";
 import { colAtCell, truncate } from "../text";
 import { useLeafIsFocused } from "../workspace/leaf-context";
 import { scrollKeys } from "../workspace/scroll-keys";
-import { findInText } from "../workspace/find-line";
-import { jumpToLine, moveTextCursor } from "../../keyboard/cursor";
+import { findInText, matchingLines } from "../workspace/find-line";
+import { jumpToLine, moveCursorTo, moveTextCursor } from "../../keyboard/cursor";
 import { focusedMotions, useMotions, type Motions } from "../../keyboard/motions";
 
 const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-const OPEN = "  open ↗";
+const OPEN = "  o open ↗";
 
 /** Gutter and code columns as two newline-joined strings, so each is one renderable. */
 export function fileColumns(text: string): { gutter: string; code: string; lines: number; text: string[] } {
@@ -49,17 +50,11 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
   const loadImage = useCallback((source: string) => runtimes.get(hostId)!.workspaceImage(workspaceId, source), [runtimes, hostId, workspaceId]);
   const [content, setContent] = useState<FileContent | null>(null);
   const html = isHtmlPath(path);
+  const markdown = isMarkdownPath(path);
   const [source, setSource] = useState(false);
-  const page = useMemo(() => (html && !source && content?.kind === "text" ? htmlToMarkdown(content.text) : null), [html, source, content]);
+  const page = useMemo(() => (source || content?.kind !== "text" ? null : markdown ? content.text : html ? htmlToMarkdown(content.text) : null), [markdown, html, source, content]);
   const pageImage = useCallback((src: string) => loadImage(besidePage(path, src)), [loadImage, path]);
-  const openInBrowser = async () => {
-    const host = store.getState().hosts[hostId];
-    const workspace = host?.workspaces[workspaceId];
-    const runtime = runtimes.get(hostId);
-    if (!workspace || !runtime) return;
-    const ok = await openPage(runtime, host!.config.url, workspace, path).catch(() => false);
-    if (!ok) ui.actions.toast(`Couldn't open ${path}`, "error", 6000);
-  };
+  const browse = () => void openInBrowser({ ui, store, runtimes }, hostId, workspaceId, path);
 
   useEffect(() => {
     let current = true; // a late answer for a file we've left must not overwrite the new one
@@ -76,15 +71,16 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
     if (viewShouldIgnore(k)) return;
     const u = ui.getState();
     if (u.focus !== "main" || !mine()) return;
-    if (html && !k.ctrl && !k.meta && !k.option && !k.shift) {
+    if ((html || markdown) && !k.ctrl && !k.meta && !k.option && !k.shift) {
       if (k.name === "r") return setSource((s) => !s);
-      if (k.name === "o") return void openInBrowser();
+      if (html && k.name === "o") return browse();
     }
     scrollKeys(k, focusedMotions(ui.getState()), height);
   });
 
   const cols = useMemo(() => (content?.kind === "text" && page === null ? fileColumns(content.text) : null), [content, page]);
   const codeRef = useRef<TextRenderable>(null);
+  const found = useRef(-1);
   const view: Motions = {
     box: () => scrollRef.current,
     doc: page === null ? path : `${path} (page)`,
@@ -98,6 +94,19 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
         },
       },
       find: (q, d) => findInText(view, q, d),
+    } : page ? {
+      find: (q, d) => {
+        const box = scrollRef.current;
+        const blocks = box ? drawnBlocks(box) : [];
+        const hits = matchingLines(blocks.map((b) => b.text), q);
+        if (!hits.length) return null;
+        let i = d > 0 ? hits.findIndex((h) => h > found.current) : hits.findLastIndex((h) => h < found.current);
+        if (i < 0) i = d > 0 ? 0 : hits.length - 1;
+        found.current = hits[i]!;
+        const { line } = blocks[hits[i]!]!;
+        moveCursorTo(view, line, line - 1);
+        return `${i + 1}/${hits.length}`;
+      },
     } : {}),
   };
   useMotions(view);
@@ -111,18 +120,21 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
     ui.actions.fileLineShown();
   }, [goTo, content, page]);
   const inner = Math.max(10, width - 1);
+  const drawn = markdown ? "preview" : "page";
+  const toggle = content?.kind === "text" && (html || markdown) ? `  r ${page !== null ? "source" : drawn}` : "";
   const meta =
-    content?.kind === "text" ? `${cols ? `${cols.lines} lines` : "page"} · ${formatSize(content.size)}${content.truncated ? " · truncated" : ""}`
+    content?.kind === "text" ? `${cols ? `${cols.lines} lines` : drawn} · ${formatSize(content.size)}${content.truncated ? " · truncated" : ""}`
     : content && content.kind !== "error" ? `${content.kind} · ${formatSize(content.size)}`
     : "";
 
   return (
     <box flexDirection="column" width="100%" height="100%">
       <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between">
-        <text fg={t.text} wrapMode="none">{truncate(path, Math.max(10, inner - meta.length - (html ? OPEN.length : 0) - 2))}</text>
+        <text fg={t.text} wrapMode="none">{truncate(path, Math.max(10, inner - meta.length - toggle.length - (html ? OPEN.length : 0) - 2))}</text>
         <box flexDirection="row" flexShrink={0}>
           <text fg={t.subtle} wrapMode="none">{meta}</text>
-          {html ? <box id="open-page" onMouseDown={(e) => { if (e.button === 0) void openInBrowser(); }}><text fg={t.accent} wrapMode="none" selectable={false}>{OPEN}</text></box> : null}
+          {toggle ? <box id="toggle-page" onMouseDown={(e) => { if (e.button === 0) setSource((s) => !s); }}><text fg={t.accent} wrapMode="none" selectable={false}>{toggle}</text></box> : null}
+          {html ? <box id="open-page" onMouseDown={(e) => { if (e.button === 0) browse(); }}><text fg={t.accent} wrapMode="none" selectable={false}>{OPEN}</text></box> : null}
         </box>
       </box>
       <box height={1} flexShrink={0} />
@@ -146,7 +158,7 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
               <Markdown content={page} syntaxStyle={syntaxStyle} fg={t.text} loadImage={pageImage} />
             </Links>
           ) : (
-            <box flexShrink={0}><text fg={t.muted} wrapMode="word">{"This page has no text of its own; scripts may draw it. Press o to open it in a browser, or r for its source."}</text></box>
+            <box flexShrink={0}><text fg={t.muted} wrapMode="word">{markdown ? "This file is empty." : "This page has no text of its own; scripts may draw it. Press o to open it in a browser, or r for its source."}</text></box>
           )
         ) : (
           <box flexDirection="row" flexShrink={0}>
@@ -156,7 +168,7 @@ export function FileView({ hostId, workspaceId, path, width, height }: { hostId:
         )}
       </scrollbox>
       <box height={TOUCH ? 2 : 1} flexShrink={0} onMouseDown={() => { if (TOUCH) { ui.actions.openPanel(ui.getState().panelTab); } }}>
-        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : page !== null ? "r source · o open in browser · v select · :q close" : `${html ? "r page · o open in browser · " : ""}read-only · hjkl w b e · / search · v V select · yy copy · :q close`}</text>
+        <text fg={t.subtle} wrapMode="none">{TOUCH ? "‹ Back to list" : page !== null ? `r source · ${html ? "o open in browser · " : ""}/ search · v select · :q close` : `${html ? "r page · o open in browser · " : markdown ? "r preview · " : ""}read-only · hjkl w b e · / search · v V select · yy copy · :q close`}</text>
       </box>
     </box>
   );
