@@ -8,6 +8,9 @@
  *  - todo is a full snapshot → replace the turn's previous todo
  *  - user_message may echo an optimistic message → dedupe by (client)messageId
  * Fetched pages are already merged by the daemon, so they hydrate directly.
+ *
+ * After a gap only what is new is fetched (`resumeCursor`, `mergeNewer`). Live events that arrive
+ * while a page is on its way are held, and applied on top of it.
  */
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 
@@ -16,19 +19,24 @@ export interface TimelineEntry {
   item: AgentTimelineItem;
   turnId?: string;
   timestamp?: string;
+  /** The daemon's position of its first part. Unknown for what did not come with one. */
+  seq?: number;
 }
 
 export type TurnState = "idle" | "running";
 
 export interface TimelineState {
+  /** Null when what is loaded cannot be continued and has to be read again in full. */
   epoch: string | null;
   /** Highest daemon seq folded in; live events at or below it are duplicates. */
   lastSeq: number;
   entries: TimelineEntry[];
   turn: TurnState;
   lastError: string | null;
-  /** Set when the daemon invalidated the epoch; the owner must refetch. */
+  /** Something may be missing; the owner must refetch. */
   stale: boolean;
+  /** Live events waiting for the page that is being fetched. */
+  held: StreamEnvelope[];
   hasOlder: boolean;
   loading: boolean;
   loadingOlder: boolean;
@@ -48,6 +56,7 @@ export const emptyTimeline = (): TimelineState => ({
   turn: "idle",
   lastError: null,
   stale: false,
+  held: [],
   hasOlder: false,
   loading: true,
   loadingOlder: false,
@@ -63,6 +72,7 @@ export interface FetchedEntry {
   timestamp?: string;
   seqStart?: number;
   seqEnd?: number;
+  sourceSeqRanges?: { startSeq: number; endSeq: number }[];
 }
 
 export interface FetchedPage {
@@ -71,24 +81,80 @@ export interface FetchedPage {
   hasOlder?: boolean;
   startCursor?: TimelineCursor | null;
   endCursor?: TimelineCursor | null;
+  hasNewer?: boolean;
+  /** The cursor asked from was no longer good, and this is the latest page instead. */
+  reset?: boolean;
+  /** Messages that were taken back within the page's span. */
+  retirements?: unknown[];
 }
 
-const toEntry = (e: FetchedEntry): TimelineEntry => ({ key: nextKey(), item: e.item, turnId: e.turnId, timestamp: e.timestamp });
+const toEntry = (e: FetchedEntry): TimelineEntry => ({ key: nextKey(), item: e.item, turnId: e.turnId, timestamp: e.timestamp, seq: e.seqStart });
+
+const endOf = (page: FetchedPage, from: number) => Math.max(from, page.endCursor?.seq ?? -1, ...page.entries.map((e) => e.seqEnd ?? -1));
+
+/** Applies what came in while the page was on its way, unless the page has it already. */
+function release(state: TimelineState): TimelineState {
+  return state.held.reduce<TimelineState>((s, env) => (env.epoch && s.epoch && env.epoch !== s.epoch ? s : applyStreamEvent(s, env)), { ...state, held: [], stale: false, loading: false });
+}
 
 export function hydrateTimeline(prev: TimelineState, page: FetchedPage): TimelineState {
-  let lastSeq = page.endCursor?.seq ?? -1;
-  for (const e of page.entries) if (typeof e.seqEnd === "number" && e.seqEnd > lastSeq) lastSeq = e.seqEnd;
-  return {
+  return release({
     ...prev,
     epoch: page.epoch ?? page.endCursor?.epoch ?? null,
-    lastSeq,
+    // An error from reading the history is over now that it is read.
+    lastError: prev.epoch ? prev.lastError : null,
+    lastSeq: endOf(page, -1),
     entries: page.entries.map(toEntry),
-    stale: false,
-    loading: false,
     hasOlder: page.hasOlder ?? false,
     startCursor: page.startCursor ?? null,
-  };
+  });
 }
+
+/** The page could not be had: carries on with what comes in, until everything can be read again. */
+export const loadFailed = (state: TimelineState, error: string): TimelineState => release({ ...state, epoch: null, lastError: error });
+
+/** Where to read on from, or null when everything has to be read again. */
+export function resumeCursor(state: TimelineState): TimelineCursor | null {
+  const last = state.entries.at(-1);
+  if (!state.epoch || !last || state.entries.some((e) => e.seq === undefined)) return null;
+  // Text may have gone on growing, and comes whole or not at all.
+  const open = last.item.type === "assistant_message" || last.item.type === "reasoning";
+  return { epoch: state.epoch, seq: open ? last.seq! - 1 : state.lastSeq };
+}
+
+/** Whether a page read from `resumeCursor` can be added to what is there. */
+export const continues = (page: FetchedPage) => !page.reset && !page.hasNewer && !page.retirements?.length && page.entries.every((e) => e.seqStart !== undefined);
+
+/**
+ * Adds a page read from `resumeCursor`. Its entries are whole: one that began earlier (a tool call
+ * that finished meanwhile) takes the place of what is there of it.
+ */
+export function mergeNewer(prev: TimelineState, page: FetchedPage): TimelineState {
+  const covers = (row: FetchedEntry, e: TimelineEntry) =>
+    (row.sourceSeqRanges ?? [{ startSeq: row.seqStart!, endSeq: row.seqEnd ?? row.seqStart! }]).some((r) => e.seq! >= r.startSeq && e.seq! <= r.endSeq) || sameItem(row, e);
+  const replaced = new Set<TimelineEntry>();
+  const rows = page.entries.map((row) => {
+    const old = prev.entries.filter((e) => covers(row, e));
+    for (const e of old) replaced.add(e);
+    return { ...toEntry(row), ...(old[0] ? { key: old[0].key } : {}) };
+  });
+  return release({
+    ...prev,
+    lastSeq: endOf(page, prev.lastSeq),
+    entries: [...prev.entries.filter((e) => !replaced.has(e)), ...rows].sort((a, b) => a.seq! - b.seq!),
+  });
+}
+
+/** The same thing by its own id; a live entry can carry the position of another part of it. */
+function sameItem(row: FetchedEntry, e: TimelineEntry): boolean {
+  const [a, b] = [row.item, e.item];
+  if (a.type === "tool_call" && b.type === "tool_call") return a.callId === b.callId;
+  if (a.type === "todo" && b.type === "todo") return !!row.turnId && row.turnId === e.turnId;
+  return a.type === "user_message" && b.type === "user_message" && sameMessage(a, b);
+}
+
+type UserMessage = Extract<AgentTimelineItem, { type: "user_message" }>;
+const sameMessage = (a: UserMessage, b: UserMessage) => (!!a.messageId && a.messageId === b.messageId) || (!!a.clientMessageId && a.clientMessageId === b.clientMessageId);
 
 /** Prepends an older page fetched with direction "before". A different epoch means the history was replaced. */
 export function prependOlder(prev: TimelineState, page: FetchedPage): TimelineState {
@@ -115,7 +181,9 @@ export function applyStreamEvent(state: TimelineState, env: StreamEnvelope): Tim
   const ev = env.event;
   switch (ev.type) {
     case "replacement":
-      return { ...state, stale: true };
+    case "rewind":
+      // Messages were changed or taken back: what is loaded is no longer what the daemon has.
+      return { ...state, epoch: null, stale: true };
     case "subscription_restored":
       // History may have been missed while disconnected.
       return { ...state, stale: true };
@@ -134,17 +202,17 @@ export function applyStreamEvent(state: TimelineState, env: StreamEnvelope): Tim
       return state;
   }
 
+  if (state.stale || state.loading) return { ...state, held: [...state.held, env] };
   if (typeof env.seq === "number") {
-    if (env.epoch && state.epoch && env.epoch !== state.epoch) return { ...state, stale: true };
+    if (env.epoch && state.epoch && env.epoch !== state.epoch) return { ...state, epoch: null, stale: true, held: [env] };
     if (env.seq <= state.lastSeq) return state;
   }
 
   const item = ev.item as AgentTimelineItem;
-  const entries = foldItem(state.entries, item, ev.turnId as string | undefined, env.timestamp);
+  const entries = foldItem(state.entries, item, ev.turnId as string | undefined, env.timestamp, env.seq);
   return {
     ...state,
     entries,
-    epoch: state.epoch ?? env.epoch ?? null,
     lastSeq: typeof env.seq === "number" ? env.seq : state.lastSeq,
   };
 }
@@ -154,9 +222,10 @@ function foldItem(
   item: AgentTimelineItem,
   turnId: string | undefined,
   timestamp: string | undefined,
+  seq: number | undefined,
 ): TimelineEntry[] {
   const last = entries[entries.length - 1];
-  const push = () => [...entries, { key: nextKey(), item, turnId, timestamp }];
+  const push = () => [...entries, { key: nextKey(), item, turnId, timestamp, seq }];
   const replaceAt = (i: number, next: AgentTimelineItem) => {
     const copy = entries.slice();
     copy[i] = { ...copy[i]!, item: next };
@@ -193,10 +262,7 @@ function foldItem(
     case "user_message": {
       const i = findLastIndex(
         entries,
-        (e) =>
-          e.item.type === "user_message" &&
-          ((!!item.messageId && e.item.messageId === item.messageId) ||
-            (!!item.clientMessageId && e.item.clientMessageId === item.clientMessageId)),
+        (e) => e.item.type === "user_message" && sameMessage(item, e.item),
       );
       if (i >= 0) return replaceAt(i, item);
       return push();
