@@ -293,8 +293,8 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const { [key]: _, ...rest } = s.btwDrafts;
         return { btwDrafts: text ? { ...rest, [key]: text } : rest };
       }),
-    /** Tab order follows the screen: sidebar, then the panel and the main pane in layout order. */
-    cycleFocus: (panelSide: "left" | "right" = "right") =>
+    /** Tab order follows the screen: sidebar, then the panel and the main pane in layout order. A step of -1 goes back. */
+    cycleFocus: (panelSide: "left" | "right" = "right", step: 1 | -1 = 1) =>
       set((s) => {
         if (s.focus === "composer") return { focus: "main" };
         const rest: FocusArea[] = !panelShown(s) ? ["main"] : panelSide === "left" ? ["panel", "main"] : ["main", "panel"];
@@ -304,7 +304,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
           ...rest,
         ];
         const i = Math.max(0, order.indexOf(s.focus));
-        return { focus: order[(i + 1) % order.length] ?? "main" };
+        return { focus: order[(i + step + order.length) % order.length] ?? "main" };
       }),
     /** Opens or closes the panel; opening focuses it, closing drops any diff/file view. */
     togglePanel: () =>
