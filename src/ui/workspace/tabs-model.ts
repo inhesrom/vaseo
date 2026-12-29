@@ -62,14 +62,13 @@ export function previousTab(s: WorkspaceTabs): WorkspaceTabs {
   return prev ? activateTab(s, prev) : s;
 }
 
-export function moveTab(s: WorkspaceTabs, delta: number): WorkspaceTabs {
-  if (!s.active) return s;
-  const i = s.tabs.indexOf(s.active);
-  const j = Math.max(0, Math.min(s.tabs.length - 1, i + delta));
-  if (i === j) return s;
-  const tabs = s.tabs.slice();
-  tabs.splice(i, 1);
-  tabs.splice(j, 0, s.active);
+/** Puts a tab at another place in the row. What is open stays open. */
+export function moveTab(s: WorkspaceTabs, id: string, to: number): WorkspaceTabs {
+  const from = s.tabs.indexOf(id);
+  const at = Math.max(0, Math.min(s.tabs.length - 1, to));
+  if (from < 0 || from === at) return s;
+  const tabs = s.tabs.filter((x) => x !== id);
+  tabs.splice(at, 0, id);
   return { ...s, tabs };
 }
 
