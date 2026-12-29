@@ -4,6 +4,8 @@ import { AppRoot, createAppState } from "../src/app-root";
 import type { Settings } from "../src/config/settings";
 import { fitHints } from "../src/keyboard/hints";
 import type { HostRuntime } from "../src/paseo/host-runtime";
+import { emptyTimeline, hydrateTimeline } from "../src/paseo/timeline";
+import { timelineKey } from "../src/stores/session";
 
 const at = new Date().toISOString();
 const agent = (id: string) => ({ id, workspaceId: "w", title: `Agent ${id}`, status: "idle", provider: "claude", createdAt: at, updatedAt: at });
@@ -192,6 +194,34 @@ test("Tab and Shift+Tab go round the panes; while writing, Shift+Tab changes the
     await settle();
     expect(await tab(true)).toBe("composer");
     expect(set).toEqual(["plan"]);
+  } finally {
+    t.renderer.destroy();
+  }
+});
+
+test("a running agent can be stopped by key or click, and the screen says so", async () => {
+  const { state, ui, t, settle, frame, clickOn, bar } = await mount([{ ...agent("a"), activeTurn: { startedAt: at } } as never, agent("b")]);
+  const stopped: string[] = [];
+  const runtime = state.runtimes.get("h")!;
+  state.runtimes.get = () => Object.assign(runtime, { cancel: async (id: string) => void stopped.push(id) });
+  try {
+    ui.actions.updateTabs("h:w", (s) => ({ ...s, tabs: ["a"], active: "a" }));
+    state.store.actions.updateTimeline(timelineKey("h", "a"), () => hydrateTimeline(emptyTimeline(), { epoch: "E", endCursor: { epoch: "E", seq: 1 }, entries: [] }));
+    for (const focus of ["main", "composer"] as const) {
+      ui.actions.setFocus(focus);
+      await settle();
+      expect([focus, bar().includes("^X stop the agent")]).toEqual([focus, true]);
+      t.mockInput.pressKey("x", { ctrl: true });
+      await settle();
+    }
+    expect(stopped).toEqual(["a", "a"]);
+    expect(frame()).toContain("■ stop ^X");
+    await clickOn("■ stop");
+    expect(stopped).toEqual(["a", "a", "a"]);
+    state.store.actions.setAgents("h", [{ ...agent("a"), activeTurn: null }] as never);
+    await settle();
+    expect(frame()).not.toContain("■ stop");
+    expect(bar()).not.toContain("stop the agent");
   } finally {
     t.renderer.destroy();
   }

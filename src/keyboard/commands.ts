@@ -20,6 +20,7 @@ import type { SettingsStore } from "../stores/settings";
 import { panelShown, layoutOf, tabsKey, type UiStore } from "../stores/ui";
 import { openAddFolder, openNewWorkspace } from "../ui/new-workspace/open";
 import { isUnread, workspaceLabel } from "../ui/sidebar/model";
+import { canStop } from "../ui/status";
 import { hideWorkspace, setFavourite, setRead, unhideWorkspace } from "../ui/sidebar/workspace-actions";
 
 const { canRename, parseTab, tabId } = L;
@@ -519,7 +520,7 @@ export const COMMANDS: Command[] = [
     when: (c) => !!selection(c).workspaceId,
     run: (c) => c.ui.actions.openModal({ kind: "agents" }) },
   { id: "agent.cancel", title: "Stop the running turn", short: "stop", group: "Agent", keys: ["ctrl+x", "space a x"], inComposer: true,
-    when: (c) => selection(c).agent?.status === "running",
+    when: (c) => canStop(selection(c).agent),
     run: (c) => attempt(c, () => runtimeOf(c)!.cancel(selection(c).agentId!), "Stopped") },
   { id: "agent.subagents", title: "Subagents…", group: "Agent", keys: [], when: hasAgent,
     run: (c) => c.ui.actions.openModal({ kind: "subagents" }) },

@@ -1,6 +1,7 @@
 import type { ScrollBoxRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
-import { commandContext, viewShouldIgnore } from "../../keyboard/dispatch";
+import { activeCommands, commandContext, viewShouldIgnore } from "../../keyboard/dispatch";
+import { commandKey } from "../../keyboard/hints";
 import { TOUCH } from "../../util/touch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useSession, useSettings } from "../../stores/context";
@@ -190,6 +191,18 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
     );
   };
 
+  const cancelCommand = activeCommands().find((c) => c.id === "agent.cancel");
+  const stopKey = cancelCommand && !TOUCH ? commandKey(cancelCommand, true) : "";
+  /** Stops this pane's agent, whichever pane has the focus. */
+  const stop = async () => {
+    try {
+      await runtimes.get(hostId)!.cancel(agentId);
+      ui.actions.toast("Stopped");
+    } catch (err) {
+      ui.actions.toast(`Not stopped: ${err instanceof Error ? err.message : String(err)}`, "error", 6000);
+    }
+  };
+
   const toggleGroup = (b: Extract<Block, { kind: "activity" }>) =>
     setGroupToggles((g) => ({ ...g, [b.key]: !(g[b.key] ?? (b.collapsed || b.hidden > 0 ? false : true)) }));
 
@@ -251,8 +264,13 @@ export function AgentView({ hostId, workspaceId, agentId, width, height }: {
         </box>
       ))}
       {running ? (
-        <box flexShrink={0} paddingLeft={GUTTER} marginTop={1}>
+        <box flexShrink={0} paddingLeft={GUTTER} marginTop={1} flexDirection="row">
           <WorkingLine label={workingLabel(entries)} since={turnStartedAt} />
+          <box id="agent-stop" height={1} flexShrink={0} marginLeft={2} onMouseDown={(e) => {
+            if (e.button === 0) void stop();
+          }}>
+            <text fg={t.error} wrapMode="none" selectable={false}>{`■ stop${stopKey ? ` ${stopKey}` : ""}`}</text>
+          </box>
         </box>
       ) : null}
       {error && !running ? (

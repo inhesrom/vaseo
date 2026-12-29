@@ -7,6 +7,7 @@ import { tabsKey, type UiStore } from "../../stores/ui";
 import type { SessionStore } from "../../stores/session";
 import { confirmDeleteAgent, selection } from "../../keyboard/commands";
 import { sendSideChat, sideChatKey } from "../btw/side-chat";
+import { canStop } from "../status";
 import * as T from "../workspace/tabs-model";
 import { longestCommonPrefix } from "../../util/text";
 
@@ -46,7 +47,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   {
     name: "stop",
     title: "Stop the running turn",
-    when: (c) => active(c).agent?.status === "running",
+    when: (c) => canStop(active(c).agent),
     run: async (c) => {
       const { hostId, agentId } = active(c);
       if (!hostId || !agentId) return;
