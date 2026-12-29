@@ -266,7 +266,7 @@ function ModalLayer() {
     case "addHost":
       return <AddHostModal />;
     case "editHost":
-      return <EditHostModal hostId={modal.id} label={modal.label} />;
+      return <EditHostModal hostId={modal.id} />;
     case "archiveWorkspace":
       return <ArchiveWorkspaceModal />;
     case "removeProject":

@@ -195,6 +195,15 @@ await d.shot("chat"); { const at = await d.find("‹", 0.5); await d.page.mouse.
 await htmlPage("desktop", d, (x, y) => d.page.mouse.click(x, y));
 await links("desktop", d, (x, y) => d.page.mouse.click(x, y));
 await images("desktop", d, (x, y) => d.page.mouse.click(x, y));
+// ghostty-web by itself reads the screen once per row, and draws a frame after it is written to.
+expect("desktop: what is written is on the canvas at once, from one read of the screen", await d.ev(() => {
+  const { term } = vaseo, screen = term.wasmTerm, read = screen.getViewport; let reads = 0; screen.getViewport = function () { reads++; return read.call(this); };
+  const pixel = () => [...document.querySelector("#term canvas").getContext("2d").getImageData(3, 3, 1, 1).data].slice(0, 3);
+  term.write("\x1b7\x1b[1;1H\x1b[48;2;12;200;99m \x1b8"); delete screen.getViewport; return [reads, pixel()];
+}), [1, [12, 200, 99]]);
+await d.ev(() => vaseo.state.settings.actions.update({ theme: "github-light" })); await d.wait(300); await d.shot("light");
+expect("desktop: a black cell is black, in a light theme too", await d.ev(() => { vaseo.term.write("\x1b7\x1b[1;1H\x1b[48;2;0;0;0m \x1b8"); return [...document.querySelector("#term canvas").getContext("2d").getImageData(3, 3, 1, 1).data].slice(0, 3); }), [0, 0, 0]);
+await d.ev(() => vaseo.state.settings.actions.update({ theme: "catppuccin-mocha" })); await d.wait(300);
 expect("desktop: no touch controls", await d.ev(() => document.body.classList.contains("touch")), false); expect("desktop: no page errors", d.errors, []);
 async function t0(x) { return x.text(); }
 await d.page.keyboard.press("Escape"); await d.wait(200); await d.ev(() => vaseo.state.ui.actions.setFocus("main")); await d.page.keyboard.press("?"); await d.wait(200); await d.page.keyboard.type("splt side"); await d.wait(300); expect("desktop: typing filters the shortcuts", [(await d.text()).includes("Split side by side"), (await d.text()).includes("Command palette")], [true, false]); await d.shot("shortcuts"); await d.page.keyboard.press("Escape"); await d.wait(200);

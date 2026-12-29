@@ -8,6 +8,9 @@ export function mixHex(a: string, b: string, amount: number): string | undefined
   return `#${channel(0)}${channel(1)}${channel(2)}`;
 }
 
+/** `#rgb`, `#rrggbb` or `#rrggbbaa` as plain `#rrggbb`. Undefined if it isn't hex. */
+export const solidHex = (hex: string) => mixHex(hex.replace(/^(#[0-9a-f]{6})[0-9a-f]{2}$/i, "$1"), "#000", 1);
+
 function parseHex(hex: string): [number, number, number] | null {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return null;

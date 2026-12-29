@@ -111,6 +111,10 @@ export function createSessionStore() {
     setHostConfig(hostId: string, config: HostConfig) {
       patchHost(hostId, () => ({ config }));
     },
+    /** Drops what is known of the daemon: the host has another address now, maybe of another machine. */
+    resetHost(hostId: string) {
+      patchHost(hostId, (h) => newHost(h.config));
+    },
     setTerminals(hostId: string, terminals: HostTerminal[]) {
       patchHost(hostId, (h) => ({ terminals: byId(terminals, (x) => x.id), loaded: { ...h.loaded, terminals: true } }));
     },

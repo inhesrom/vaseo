@@ -27,7 +27,7 @@ export class RuntimeManager {
   }
 
   private hostListeners = new Set<() => void>();
-  /** Called after hosts are added, renamed or removed. */
+  /** Called after hosts are added, changed or removed. */
   onHostsChanged(fn: () => void): () => void {
     this.hostListeners.add(fn);
     return () => this.hostListeners.delete(fn);
@@ -84,6 +84,21 @@ export class RuntimeManager {
     this.file = { ...this.file, hosts: this.file.hosts.map((h) => (h.id === hostId ? next : h)) };
     this.saved();
     this.store.actions.setHostConfig(hostId, next);
+  }
+
+  /** Changes a host in place, so what is open on it stays open; connects again when the address or password is new. */
+  editHost(hostId: string, change: Pick<HostConfig, "label" | "url" | "password">) {
+    const host = this.file.hosts.find((h) => h.id === hostId);
+    if (!host) return;
+    const moved = change.url !== host.url;
+    const redial = moved || change.password !== host.password;
+    if (!redial && change.label === host.label) return;
+    this.updateHost(hostId, change);
+    if (!redial) return;
+    if (moved) this.store.actions.resetHost(hostId);
+    // As in setPassword: an old refusal must not ask for the password again.
+    this.store.actions.setConnection(hostId, { status: "connecting", attempt: 1 });
+    this.reconnectHost(hostId);
   }
 
   /** Remembers a host's password on this device and connects with it. */

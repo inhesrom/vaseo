@@ -131,7 +131,7 @@ export function LeafPane(props: {
                   runCommand(id);
                 }} />
             ) : tab?.kind === "terminal" ? (
-              <TerminalPane key={active} hostId={hostId} terminalId={tab.ref} width={inner} height={content} />
+              <TerminalPane key={active} hostId={hostId} terminalId={tab.ref} width={inner} height={content} background={bg} />
             ) : tab?.kind === "diff" ? (
               <DiffView hostId={hostId} workspaceId={workspaceId} path={tab.ref} width={inner} height={content} />
             ) : tab?.kind === "file" ? (

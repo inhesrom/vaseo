@@ -43,7 +43,7 @@ export type Modal =
   | { kind: "hosts" }
   | { kind: "groupBy" }
   | { kind: "addHost" }
-  | { kind: "editHost"; id: string; label: string }
+  | { kind: "editHost"; id: string }
   | { kind: "archiveWorkspace" }
   | { kind: "removeProject" }
   | { kind: "settings"; section?: string; row?: string }
