@@ -1,7 +1,9 @@
-import { TextAttributes, type TextareaRenderable } from "@opentui/core";
+import { TextAttributes, type ScrollBoxRenderable, type TextareaRenderable } from "@opentui/core";
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { selection } from "../../keyboard/commands";
+import { viewShouldIgnore } from "../../keyboard/dispatch";
+import { listMove } from "../../keyboard/motions";
 import type { TimelineEntry } from "../../paseo/timeline";
 import { timelineKey } from "../../stores/session";
 import { useApp, useSession, useUi } from "../../stores/context";
@@ -18,10 +20,13 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
   const mainKey = sel.hostId && sel.agentId ? `${sel.hostId}:${sel.agentId}` : null;
   const session = useUi((s) => (mainKey ? s.btwSessions[mainKey] : undefined));
   const focused = useUi((s) => s.focus === "btw" && !s.modal);
+  /** Selected without typing: x closes it (see btw.close), i types again. */
+  const normal = useUi((s) => s.focus === "btwNormal");
   const timeline = useSession((s) => (session ? s.timelines[timelineKey(session.hostId, session.agentId)] : undefined));
   // A restored draft fills the box when the pane reopens.
   const initial = useRef(mainKey ? ui.getState().btwDrafts[mainKey] ?? "" : "").current;
   const ref = useRef<TextareaRenderable>(null);
+  const scrollRef = useRef<ScrollBoxRenderable>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,12 +54,19 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
   };
 
   useKeyboard((k) => {
-    if (!focused) return;
-    if (k.name === "escape") {
+    if (viewShouldIgnore(k)) return;
+    // Live state: keys can arrive faster than React re-renders.
+    const { focus } = ui.getState();
+    if (focus === "btw" && k.name === "escape") {
       k.preventDefault();
       ref.current?.blur();
-      ui.actions.setFocus("main");
+      return ui.actions.setFocus("btwNormal");
     }
+    const sb = scrollRef.current;
+    if (focus !== "btwNormal" || !sb) return;
+    const page = sb.viewport.height;
+    const to = listMove(k, sb.scrollTop, Math.max(0, sb.scrollHeight - page), page);
+    if (to !== null) sb.scrollTo(to);
   });
 
   const entries = timeline?.entries ?? [];
@@ -77,10 +89,10 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
       onMouseDown={() => ui.actions.setFocus("btw")}
     >
       <box height={2} flexShrink={0} flexDirection="row" justifyContent="space-between">
-        <text fg={focused ? t.accent : t.muted} attributes={TextAttributes.BOLD} wrapMode="none">{truncate(`Side chat · ${sel.agent?.title || "agent"}`, inner - 10)}</text>
-        <text fg={t.subtle} wrapMode="none">{asking ? "asking…" : "esc"}</text>
+        <text fg={focused || normal ? t.accent : t.muted} attributes={TextAttributes.BOLD} wrapMode="none">{truncate(`Side chat · ${sel.agent?.title || "agent"}`, inner - 10)}</text>
+        <text fg={t.subtle} wrapMode="none">{asking ? "asking…" : focused ? "esc" : normal ? "x close" : ""}</text>
       </box>
-      <scrollbox flexGrow={1} stickyScroll stickyStart="bottom" viewportCulling scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
+      <scrollbox ref={scrollRef} flexGrow={1} stickyScroll stickyStart="bottom" viewportCulling scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
         {messages.length === 0 ? (
           <text fg={t.subtle} wrapMode="word">
             {"A copy of this conversation answers here. Nothing you ask lands in it, and the agent keeps working."}
@@ -115,7 +127,7 @@ export function BtwPane({ width, height }: { width: number; height: number }) {
       <box
         border={["left"]}
         customBorderChars={BAR}
-        borderColor={focused ? t.success : t.border}
+        borderColor={focused ? t.success : normal ? t.accent : t.border}
         backgroundColor={t.element}
         height={3}
         paddingTop={1}

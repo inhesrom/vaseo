@@ -84,7 +84,7 @@ export function LeafPane(props: {
   const show = (id: string) => {
     focusHere();
     ui.actions.showTab(layoutKey, id);
-    if (["sidebar", "panel", "btw", "composer", "terminal"].includes(ui.getState().focus)) ui.actions.setFocus("main");
+    if (["sidebar", "panel", "btw", "btwNormal", "composer", "terminal"].includes(ui.getState().focus)) ui.actions.setFocus("main");
   };
 
   return (
@@ -94,7 +94,7 @@ export function LeafPane(props: {
           // Children (composer, terminal) have already taken the focus if the click was theirs.
           const other = !focused && ui.getState().layouts[layoutKey]?.focus !== leaf.id;
           focusHere();
-          if (other || ["sidebar", "panel", "btw"].includes(ui.getState().focus)) ui.actions.setFocus("main");
+          if (other || ["sidebar", "panel", "btw", "btwNormal"].includes(ui.getState().focus)) ui.actions.setFocus("main");
         }}>
         <TabBar
           tabs={props.strip ?? tabs}
@@ -105,7 +105,7 @@ export function LeafPane(props: {
           width={width}
           height={tabRows}
           background={bg}
-          focused={focused && area !== "sidebar" && area !== "panel" && area !== "btw"}
+          focused={focused && !["sidebar", "panel", "btw", "btwNormal"].includes(area)}
           pickerOpen={picking}
           onSelect={show}
           onClose={(id) => closeTab(app, hostId, workspaceId, id, leaf.id)}
