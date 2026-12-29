@@ -1,5 +1,6 @@
 import { useKeyboard } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { sideChatClosed } from "../../keyboard/commands";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";
 import { listMove } from "../../keyboard/motions";
 import { useApp, useUi } from "../../stores/context";
@@ -19,6 +20,8 @@ import { useSelectedWorkspace } from "./use-workspace";
 const NONE: string[] = [];
 /** Keys closer together than this come from one that is held down. */
 const HELD_MS = 100;
+/** A held key waits longer than that before it first repeats. */
+const HOLD_MS = 600;
 const START = [{ id: "workspace.new", title: "New workspace" }, { id: "workspace.open", title: "Add a folder" }, { id: "agent.import", title: "Import session" }, { id: "jump.open", title: "Jump to anything" }, { id: "hosts.open", title: "Edit hosts" }];
 
 /** The selected workspace's splits, and the keys that act on tabs. */
@@ -87,7 +90,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
     }
     if (k.name === "x") {
       // Held down it would go on to archive the next agent, and the next. Not every terminal marks a repeat.
-      const held = k.repeated || Date.now() - lastClose.current < HELD_MS;
+      const held = k.repeated || Date.now() - lastClose.current < HELD_MS || Date.now() - sideChatClosed.at < HOLD_MS;
       lastClose.current = Date.now();
       return held ? undefined : closeTab(app, hostId, wsId);
     }

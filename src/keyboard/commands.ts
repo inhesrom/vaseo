@@ -19,7 +19,7 @@ import { usageLine } from "../paseo/usage";
 import type { PaseoAgent } from "@getpaseo/client";
 import type { SessionStore } from "../stores/session";
 import type { SettingsStore } from "../stores/settings";
-import { panelShown, layoutOf, tabsKey, type UiStore } from "../stores/ui";
+import { panesShown, layoutOf, tabsKey, type UiStore } from "../stores/ui";
 import { openAddFolder, openNewWorkspace } from "../ui/new-workspace/open";
 import { isUnread, workspaceLabel } from "../ui/sidebar/model";
 import { canStop } from "../ui/status";
@@ -173,11 +173,12 @@ export function confirmRemoveProject(c: Pick<CommandCtx, "ui" | "store">, hostId
 }
 
 /**
- * Focuses the composer on the next tick: the key that triggered the focus (`i`, Enter)
- * is still being dispatched to the text field, which would insert it as text.
+ * Focuses the composer, or in the side chat its own box. On the next tick: the key that triggered
+ * the focus (`i`, Enter) is still being dispatched to the text field, which would insert it as text.
  */
 const focusComposer = (c: CommandCtx) => {
-  setTimeout(() => c.ui.actions.setFocus("composer"), 0);
+  const to = c.ui.getState().focus === "btwNormal" ? "btw" : "composer";
+  setTimeout(() => c.ui.actions.setFocus(to), 0);
 };
 const runtimeOf = (c: CommandCtx) => {
   const { hostId } = selection(c);
@@ -193,6 +194,10 @@ async function attempt(ctx: CommandCtx, work: () => Promise<unknown>, ok?: strin
   }
 }
 
+/** The side chat is selected, not typed in. */
+const inSideChat = (c: CommandCtx) => c.ui.getState().focus === "btwNormal";
+/** When x last closed the side chat: held down, it must not go on to close the tab beside it. */
+export const sideChatClosed = { at: 0 };
 const inMain = (c: CommandCtx) => c.ui.getState().focus === "main" && !!selection(c).workspace;
 /** The focused split shows the "new tab" page instead of a tab. */
 export const pickerVisible = (c: Pick<CommandCtx, "ui" | "store">) => {
@@ -204,7 +209,7 @@ const inPicker = (c: CommandCtx) => inMain(c) && pickerVisible(c);
 const searching = (c: CommandCtx) => inMain(c) && !!c.ui.getState().search && !pickerVisible(c);
 const layout = (c: CommandCtx, fn: (l: L.Layout) => L.Layout) => {
   c.ui.actions.updateLayout(fn);
-  if (["sidebar", "panel"].includes(c.ui.getState().focus)) c.ui.actions.setFocus("main");
+  if (["sidebar", "panel", "btwNormal"].includes(c.ui.getState().focus)) c.ui.actions.setFocus("main");
 };
 /** What a new split shows: the same tab, unless it is a terminal, which has only one size. */
 const split = (c: CommandCtx, dir: "row" | "column") => {
@@ -218,18 +223,16 @@ const tabsOf = (c: CommandCtx) => {
   return hostId && workspaceId ? c.ui.getState().tabs[tabsKey(hostId, workspaceId)] : undefined;
 };
 
-/** Moves the focus one pane over, across splits, the sidebar and the files panel. */
+/** Moves the focus one pane over, across splits, the sidebar, the side chat and the files panel. */
 function focusToward(c: CommandCtx, dir: "left" | "right" | "up" | "down") {
   const { ui } = c;
   for (let i = count(); i > 0; i--) {
     const u = ui.getState();
-    const panelLeft = c.settings.getState().settings.panelSide === "left";
-    const leftOf = panelShown(u) && panelLeft && u.focus !== "panel" ? "panel" : u.sidebarVisible ? "sidebar" : null;
-    if (u.focus === "sidebar") {
-      if (dir === "right") ui.actions.setFocus(panelShown(u) && panelLeft ? "panel" : "main");
-    } else if (u.focus === "panel") {
-      if (dir === (panelLeft ? "right" : "left")) ui.actions.setFocus("main");
-      else if (dir === "left" && u.sidebarVisible) ui.actions.setFocus("sidebar");
+    const panes = panesShown(u, c.settings.getState().settings.panelSide);
+    const here = panes.includes(u.focus) ? u.focus : "main";
+    const beside = dir === "left" || dir === "right" ? panes[panes.indexOf(here) + (dir === "left" ? -1 : 1)] : undefined;
+    if (here !== "main") {
+      if (beside) ui.actions.setFocus(beside);
     } else {
       let moved = false;
       ui.actions.updateLayout((l) => {
@@ -239,8 +242,7 @@ function focusToward(c: CommandCtx, dir: "left" | "right" | "up" | "down") {
         return next ? L.focusLeaf(l, next) : l;
       });
       if (moved) continue;
-      if (dir === "left" && leftOf) ui.actions.setFocus(leftOf);
-      if (dir === "right" && panelShown(u) && !panelLeft) ui.actions.setFocus("panel");
+      if (beside) ui.actions.setFocus(beside);
     }
   }
 }
@@ -387,13 +389,25 @@ export const COMMANDS: Command[] = [
       c.ui.actions.setFocus("composer");
       setTimeout(() => composerHandle.hasText() && composerHandle.insert("\n"), 0);
     }, 0) },
-  { id: "composer.focusEnter", title: "Write a message", group: "Agent", keys: ["return"], hidden: true, when: (c) => hasAgent(c) && c.ui.getState().focus === "main", run: focusComposer },
+  { id: "composer.focusEnter", title: "Write a message", group: "Agent", keys: ["return"], hidden: true, when: (c) => hasAgent(c) && ["main", "btwNormal"].includes(c.ui.getState().focus), run: focusComposer },
 
   { id: "workspace.open", title: "Add folder…", short: "add folder", group: "Workspace", keys: ["A", "space g f"], run: (c) => openAddFolder(c) },
   { id: "workspace.new", title: "New workspace…", short: "new workspace", group: "Workspace", keys: ["N", "space n"], run: (c) => openNewWorkspace(c) },
   { id: "btw.toggle", title: "Side chat (btw)", short: "side chat", group: "Agent", keys: ["B", "space a b"], inComposer: true,
-    when: hasAgent,
-    run: (c) => c.ui.actions.toggleBtw() },
+    // One left open beside a file or terminal can still be closed.
+    when: (c) => hasAgent(c) || c.ui.getState().btwOpen,
+    run: (c) => {
+      if (c.ui.getState().btwFits) c.ui.actions.toggleBtw();
+      else c.ui.actions.toast("The side chat needs a wider window", "info", 2500);
+    } },
+  // Commands rather than keys of the pane: both move the focus to the main pane, whose own x and Esc
+  // must not see the same press.
+  { id: "btw.close", title: "Close the side chat", short: "close side chat", group: "Agent", keys: ["x"], hidden: true, when: inSideChat,
+    run: (c) => {
+      sideChatClosed.at = Date.now();
+      c.ui.actions.toggleBtw();
+    } },
+  { id: "btw.leave", title: "Back to the conversation", group: "Agent", keys: ["escape"], hidden: true, when: inSideChat, run: (c) => c.ui.actions.setFocus("main") },
   { id: "btw.end", title: "End the side chat", group: "Agent", keys: [],
     when: (c) => {
       const { hostId, agentId } = selection(c);
@@ -564,9 +578,9 @@ export const COMMANDS: Command[] = [
     detail: (c) => `after ${daysText(c.settings.getState().settings.archiveDays)}`,
     run: (c) => attempt(c, () => askToCleanArchive(c, selection(c).hostId!)) },
   // In the sidebar X archives the workspace under the cursor (see Sidebar), so it must not
-  // also mean "delete this agent" there.
+  // also mean "delete this agent" there. In the side chat it is too close to x, which closes that.
   { id: "agent.delete", title: "Delete agent…", group: "Agent", keys: ["X"],
-    when: (c) => hasAgent(c) && c.ui.getState().focus !== "sidebar", run: confirmDeleteAgent },
+    when: (c) => hasAgent(c) && !["sidebar", "btwNormal"].includes(c.ui.getState().focus), run: confirmDeleteAgent },
 
   { id: "hosts.open", title: "Edit hosts…", group: "Hosts", keys: ["H", "space h h"], run: (c) => c.ui.actions.openModal({ kind: "hosts" }) },
   { id: "hosts.add", title: "Add host…", group: "Hosts", keys: ["space h a"], run: (c) => c.ui.actions.openModal({ kind: "addHost" }) },
@@ -644,6 +658,9 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Composer", keys: "↑ ↓", title: "Earlier / later prompt (↑ in an empty box)" },
   { group: "Composer", keys: "@", title: "Reference a file: ↑↓ pick, tab / ⏎ complete" },
   { group: "Side chat", keys: "B", title: "Show / hide; ask follow-ups there" },
+  { group: "Side chat", keys: "Esc", title: "Stop typing · again: back to the conversation" },
+  { group: "Side chat", keys: "x", title: "Close it, when not typing" },
+  { group: "Side chat", keys: "i / ⏎", title: "Type in it" },
   { group: "Composer", keys: "Esc", title: "Leave the composer" },
 ];
 

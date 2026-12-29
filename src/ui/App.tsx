@@ -152,7 +152,11 @@ export function App() {
     return { narrowSidebar, showSidebar, showPanel, leftBudget, sidebarCols, panelCols, mainCols };
   };
   // The side chat sits left of the conversation, like the panel but on the chat's own side.
-  const btwCols = btwOpen && hostId && btwAgentId && width >= 90
+  const btwFits = !TOUCH && !!hostId && !!btwAgentId && width >= 90;
+  useEffect(() => {
+    ui.actions.setBtwFits(btwFits);
+  }, [btwFits]);
+  const btwCols = btwOpen && btwFits
     ? clampWidth(Math.floor(width * 0.36), 32, 56)
     : 0;
   const beside = width - railCols - (btwCols ? btwCols + 1 : 0);

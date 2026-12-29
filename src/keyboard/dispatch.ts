@@ -1,7 +1,7 @@
 /**
  * Central key routing. App installs the context; every view calls viewShouldIgnore()
  * first, so a key is handled by exactly one owner:
- *   dialog open → the dialog · composer or terminal → that field (+ modifier commands) ·
+ *   dialog open → the dialog · composer, side chat or terminal → that field (+ modifier commands) ·
  *   Visual mode → the selection · otherwise → a key sequence, a command, or the focused view.
  */
 import { isSequence, isTextKeySpec, keysOf, matchKey, specOf, type KeyLike } from "./keys";
@@ -163,7 +163,7 @@ function route(k: KeyLike): boolean {
   }
   if (leaveTerminal(k)) return true;
   if (u.visual) return visualKey(ctx, k);
-  const normal = u.focus === "main" || u.focus === "sidebar" || u.focus === "panel";
+  const normal = u.focus === "main" || u.focus === "sidebar" || u.focus === "panel" || u.focus === "btwNormal";
   if (normal && !pressed.length && textKey(ctx, k)) return true;
   if (normal && sequenceKey(k)) return true;
   if (!normal && pressed.length) reset();

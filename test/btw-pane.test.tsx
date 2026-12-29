@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
+import { AppRoot, createAppState } from "../src/app-root";
 import { DEFAULT_SETTINGS } from "../src/config/settings";
 import { dispatchGlobal, installDispatcher } from "../src/keyboard/dispatch";
 import { AppContext } from "../src/stores/context";
@@ -107,7 +108,7 @@ describe("the btw pane", () => {
     expect(s.ui.getState().focus).toBe("main");
   });
 
-  test("Esc in the pane hands the focus back to the conversation, without closing it", async () => {
+  test("Esc in the pane stops typing, without closing it", async () => {
     const origError = console.error;
     console.error = () => {};
     try {
@@ -119,11 +120,121 @@ describe("the btw pane", () => {
       await t.renderOnce();
       t.mockInput.pressEscape();
       await Bun.sleep(20);
-      expect(s.ui.getState().focus).toBe("main");
+      expect(s.ui.getState().focus).toBe("btwNormal");
       expect(s.ui.getState().btwOpen).toBe(true);
       t.renderer.destroy();
     } finally {
       console.error = origError;
     }
+  });
+});
+
+describe("the btw pane beside the conversation", () => {
+  let close = () => {};
+  afterEach(() => close());
+
+  async function mount(width = 140) {
+    const state = createAppState({ settings: {} });
+    const { store, ui } = state;
+    store.actions.addHost({ id: "h", label: "h", url: "ws://x/ws" });
+    store.actions.setWorkspaces("h", [ws("w1")]);
+    store.actions.setAgents("h", ["a", "b"].map((id) => ({ id, status: "idle", cwd: "/r", workspaceId: "w1", updatedAt: new Date().toISOString(), provider: "claude", title: `Agent ${id}` })) as never);
+    ui.actions.selectWorkspace("h", "w1");
+    ui.actions.updateTabs("h:w1", (s) => ({ ...s, tabs: ["a", "b"], active: "a" }));
+    messages(store, "h:fork-1", { answer: Array.from({ length: 40 }, (_, i) => `answer ${i}.`) });
+    ui.actions.setBtwSession("h:a", { hostId: "h", agentId: "fork-1" });
+    ui.actions.setFocus("main");
+    const closed: string[] = [];
+    state.runtimes.get = () => ({
+      openTimeline: () => () => {}, loadChanges: async () => {}, listDir: async () => {}, loadOlder: async () => {},
+      archiveAgent: async (id: string) => void closed.push(id),
+    }) as never;
+    const t = await testRender(<AppRoot state={state} />, { width, height: 30 });
+    close = () => t.renderer.destroy();
+    const settle = async () => {
+      await Bun.sleep(20);
+      await t.renderOnce();
+    };
+    const keys = async (...list: string[]) => {
+      for (const k of list) {
+        if (k === "Esc") {
+          t.mockInput.pressEscape();
+          await Bun.sleep(60); // a lone Esc waits to see whether more follows
+        } else if (k === "Enter") t.mockInput.pressEnter();
+        else if (k === "Tab") t.mockInput.pressTab();
+        else if (k.startsWith("^")) t.mockInput.pressKey(k.slice(1), { ctrl: true });
+        else t.mockInput.pressKey(k);
+      }
+      await settle();
+    };
+    await settle();
+    await settle();
+    const tabs = () => ui.getState().tabs["h:w1"]!.tabs;
+    return { ui, t, keys, settle, tabs, closed, frame: () => t.captureCharFrame() };
+  }
+
+  test("Esc stops typing, then x closes it and leaves the agent's tab alone", async () => {
+    const { ui, keys, tabs, closed, frame } = await mount();
+    await keys("B");
+    expect(ui.getState().focus).toBe("btw");
+    expect(frame()).toContain("INSERT");
+    await keys("x"); // typed, not a command
+    expect(ui.getState().btwDrafts["h:a"]).toBe("x");
+    await keys("Esc");
+    expect(ui.getState()).toMatchObject({ focus: "btwNormal", btwOpen: true });
+    expect(frame()).toContain("NORMAL");
+    expect(frame()).toContain("x close");
+    await keys("x", "x", "x"); // held down
+    expect(ui.getState()).toMatchObject({ focus: "main", btwOpen: false, modal: null });
+    expect(tabs()).toEqual(["a", "b"]);
+    expect(closed).toEqual([]);
+  });
+
+  test("i and Enter type again without leaving a letter behind; a second Esc goes back to the agent", async () => {
+    const { ui, keys } = await mount();
+    await keys("B", "Esc", "i");
+    expect(ui.getState().focus).toBe("btw");
+    await keys("h", "i");
+    expect(ui.getState().btwDrafts["h:a"]).toBe("hi");
+    await keys("Esc", "Enter");
+    expect(ui.getState().focus).toBe("btw");
+    await keys("Esc", "Esc");
+    expect(ui.getState()).toMatchObject({ focus: "main", btwOpen: true });
+  });
+
+  test("X does not offer to delete the agent from the side chat", async () => {
+    const { ui, keys } = await mount();
+    await keys("B", "Esc", "X");
+    expect(ui.getState().modal).toBeNull();
+  });
+
+  test("it scrolls, and is reached with Tab and the window keys", async () => {
+    const { ui, keys, frame } = await mount();
+    await keys("B", "Esc");
+    expect(frame()).toContain("answer 39.");
+    await keys("g", "g");
+    expect(frame()).toContain("answer 0.");
+    await keys("G");
+    expect(frame()).toContain("answer 39.");
+    await keys("^w", "l");
+    expect(ui.getState().focus).toBe("main");
+    await keys("^w", "h");
+    expect(ui.getState().focus).toBe("btwNormal");
+    await keys("^w", "h");
+    expect(ui.getState().focus).toBe("sidebar");
+    await keys("Tab");
+    expect(ui.getState().focus).toBe("btwNormal");
+  });
+
+  test("a window too narrow for it never keeps the keys", async () => {
+    const { ui, t, keys, settle } = await mount();
+    await keys("B");
+    t.resize(80, 30);
+    await settle();
+    await settle();
+    expect(ui.getState().focus).toBe("main");
+    await keys("B");
+    expect(ui.getState().focus).toBe("main");
+    expect(ui.getState().toasts.map((x) => x.text).join()).toContain("wider window");
   });
 });

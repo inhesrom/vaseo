@@ -2,7 +2,7 @@
 import { pickerVisible, selection, type Command, type CommandCtx } from "./commands";
 import { nextKeys } from "./dispatch";
 import { isTextKeySpec, keyLabel } from "./keys";
-import { layoutOf, panelShown, viewKey } from "../stores/ui";
+import { btwShown, layoutOf, panelShown, viewKey } from "../stores/ui";
 import { isHtmlPath } from "../ui/explorer/html";
 import { isMarkdownPath, opener } from "../ui/explorer/rendered";
 import { isUnread } from "../ui/sidebar/model";
@@ -35,13 +35,14 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
     const key = c && (c.when?.(ctx) ?? true) ? commandKey(c, typing) : "";
     return key ? [hint(key, title)] : [];
   };
-  const others = u.sidebarVisible || panelShown(u) || u.btwOpen;
+  const others = u.sidebarVisible || panelShown(u) || btwShown(u);
   const [forward, back] = [cmd("focus.cycle", "switch pane")[0], cmd("focus.cycleBack", "previous pane")[0]];
   const panes = forward && back ? [hint(`${forward.key}/${back.key}`, "panes")] : [forward, back].filter((h) => h !== undefined);
   const always = [...(others ? panes : []), hint("Space", "menu"), ...cmd("help.open", "all keys")];
 
   if (u.focus === "terminal") return { here: [...cmd("terminal.toggle", "leave the terminal"), hint("^\\ ^N", "stop typing")], always: [] };
-  if (u.focus === "btw") return { here: [hint("⏎", "send"), hint("⌥⏎", "new line"), hint("Esc", "back")], always: [] };
+  if (u.focus === "btw") return { here: [hint("⏎", "send"), hint("⌥⏎", "new line"), hint("Esc", "stop writing")], always: [] };
+  if (u.focus === "btwNormal") return { here: [...cmd("btw.close", "close side chat"), ...cmd("composer.focus", "write"), hint("j/k", "scroll"), hint("Esc", "back")], always };
   if (u.focus === "composer") return { here: [...cmd("agent.cancel", "stop the agent"), hint("@", "mention a file"), hint("/", "commands"), ...cmd("agent.cycleMode", "next agent mode"), ...cmd("palette.open", "command palette")], always: [hint("Esc", "stop writing")] };
   if (u.focus === "panel") return { here: [hint("j/k", "move"), hint("[ ]", "files · changes · PR"), ...cmd("panel.toggle", "close panel"), hint("Esc", "back")], always };
   if (u.focus === "sidebar") {

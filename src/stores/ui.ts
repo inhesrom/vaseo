@@ -15,7 +15,8 @@ export interface AgentTarget {
   label: string;
 }
 
-export type FocusArea = "sidebar" | "panel" | "main" | "composer" | "terminal" | "btw";
+/** "btw" is typing in the side chat; "btwNormal" is having it selected, as "main" is to "composer". */
+export type FocusArea = "sidebar" | "panel" | "main" | "composer" | "terminal" | "btw" | "btwNormal";
 
 /** The throwaway agent holding one side conversation (keyed by the agent it was forked from). */
 export interface BtwSession {
@@ -111,6 +112,8 @@ export interface UiState {
   panelFits: boolean;
   /** The side conversation ("/btw") shows on the left of the chat. */
   btwOpen: boolean;
+  /** There is an agent and room to show the side chat beside it. */
+  btwFits: boolean;
   /** Side conversations, keyed by the main agent's `${hostId}:${agentId}`. */
   btwSessions: Record<string, BtwSession>;
   /** Unsent side-chat text per main agent key. */
@@ -189,6 +192,19 @@ function commit(s: UiState, key: string, layout: L.Layout): Partial<UiState> {
 }
 
 export const panelShown = (s: Pick<UiState, "panelOpen" | "panelFits">) => s.panelOpen && s.panelFits;
+export const btwShown = (s: Pick<UiState, "btwOpen" | "btwFits">) => s.btwOpen && s.btwFits;
+/** The panes on screen, from left to right. */
+export function panesShown(s: UiState, panelSide: "left" | "right"): FocusArea[] {
+  const panel: FocusArea[] = panelShown(s) ? ["panel"] : [];
+  return [
+    ...(s.sidebarVisible ? (["sidebar"] as const) : []),
+    ...(panelSide === "left" ? panel : []),
+    ...(btwShown(s) ? (["btwNormal"] as const) : []),
+    "main",
+    ...(panelSide === "right" ? panel : []),
+  ];
+}
+const inBtw = (focus: FocusArea) => focus === "btw" || focus === "btwNormal";
 
 let toastSeq = 0;
 
@@ -216,6 +232,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     panelOpen: false,
     panelFits: true,
     btwOpen: false,
+    btwFits: true,
     btwSessions: {},
     btwDrafts: {},
     images: {},
@@ -259,14 +276,17 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
   const actions = {
     setFocus: (focus: FocusArea) => set({ focus }),
     /** Opens (or keeps open) the side chat and puts the cursor in it. */
-    openBtw: () => set({ btwOpen: true, focus: "btw" }),
+    openBtw: () => set((s) => ({ btwOpen: true, focus: s.btwFits ? "btw" : s.focus })),
     /** Opens the side chat and puts the cursor in it; closing gives the focus back to the chat. */
     toggleBtw: () =>
       set((s) =>
         s.btwOpen
-          ? { btwOpen: false, focus: s.focus === "btw" || s.focus === "composer" ? "main" : s.focus }
-          : { btwOpen: true, focus: "btw" },
+          ? { btwOpen: false, focus: inBtw(s.focus) || s.focus === "composer" ? "main" : s.focus }
+          : { btwOpen: true, focus: s.btwFits ? "btw" : s.focus },
       ),
+    /** Keys must not go to a side chat that is no longer on screen. */
+    setBtwFits: (btwFits: boolean) =>
+      set((s) => (s.btwFits === btwFits ? s : { btwFits, focus: !btwFits && inBtw(s.focus) ? "main" : s.focus })),
     setBtwSession: (key: string, session: BtwSession | null) =>
       set((s) => {
         if (!session) {
@@ -295,16 +315,11 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const { [key]: _, ...rest } = s.btwDrafts;
         return { btwDrafts: text ? { ...rest, [key]: text } : rest };
       }),
-    /** Tab order follows the screen: sidebar, then the panel and the main pane in layout order. A step of -1 goes back. */
+    /** Tab order follows the screen. A step of -1 goes back. */
     cycleFocus: (panelSide: "left" | "right" = "right", step: 1 | -1 = 1) =>
       set((s) => {
         if (s.focus === "composer") return { focus: "main" };
-        const rest: FocusArea[] = !panelShown(s) ? ["main"] : panelSide === "left" ? ["panel", "main"] : ["main", "panel"];
-        const order: FocusArea[] = [
-          ...(s.sidebarVisible ? (["sidebar"] as const) : []),
-          ...(s.btwOpen ? (["btw"] as const) : []),
-          ...rest,
-        ];
+        const order = panesShown(s, panelSide);
         const i = Math.max(0, order.indexOf(s.focus));
         return { focus: order[(i + step + order.length) % order.length] ?? "main" };
       }),
