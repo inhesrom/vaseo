@@ -7,6 +7,7 @@ import type { AppContextValue } from "../src/stores/context";
 import { emptyChanges, type ChangesState, type DiffFile, type DiffToken } from "../src/paseo/changes";
 import { emptyFiles, type DirEntry } from "../src/paseo/files";
 import { emptyTimeline, hydrateTimeline } from "../src/paseo/timeline";
+import type { RecentSession } from "../src/paseo/host-runtime";
 import type { UsageReport } from "../src/paseo/usage";
 import { changesKey, timelineKey } from "../src/stores/session";
 
@@ -270,12 +271,26 @@ export function seedPanel(s: AppContextValue, mode: "base" | "uncommitted" = "ba
 // ── state ────────────────────────────────────────────────────────────────────
 
 /** No daemon behind the UI: the views only make these calls, and the data is already in the stores. */
+/** Sessions the demo host has outside Paseo. */
+export const sessions = (): RecentSession[] => [
+  { providerId: "claude", providerLabel: "Claude", providerHandleId: "s1", cwd: "/work/acme-web", title: "Card brand icons", firstPromptPreview: "Show the card brand while typing", lastPromptPreview: "Now add Diners Club, and use the same icon set as the receipts page so that both stay in step when the design changes", lastActivityAt: iso(25) },
+  { providerId: "codex", providerLabel: "Codex", providerHandleId: "s2", cwd: "/work/acme-web/packages/ui", title: null, firstPromptPreview: "Why does the button flicker on hover?", lastPromptPreview: null, lastActivityAt: iso(190) },
+  { providerId: "claude", providerLabel: "Claude", providerHandleId: "s3", cwd: "/work/acme-api", title: "Token bucket or sliding window", firstPromptPreview: "Compare rate limiting approaches", lastPromptPreview: "Write that up as a short ADR", lastActivityAt: iso(2900) },
+];
+
 export function demoRuntimes() {
   const noop = async () => {};
   return {
     get: () => ({
       openTimeline: () => () => {}, loadOlder: noop, loadChanges: noop, listDir: noop, send: noop, cancel: noop,
       respondToPermission: noop, usageReports: async () => usage(),
+      providers: async () => ({ entries: [["claude", "Claude"], ["codex", "Codex"], ["opencode", "OpenCode"]].map(([provider, label]) => ({ provider, label, enabled: true, status: "ready", modes: [] })) }),
+      recentSessions: async ({ provider, cwd, query = "" }: { provider: string; cwd?: string; query?: string }) => ({
+        sessions: sessions().filter((s) => s.providerId === provider && (!cwd || s.cwd === cwd) && `${s.title} ${s.firstPromptPreview} ${s.lastPromptPreview}`.toLowerCase().includes(query.toLowerCase())),
+        imported: 0,
+        error: provider === "opencode" ? "OpenCode binary not found. Install OpenCode (https://github.com/opencode-ai/opencode) and ensure it is available in your shell PATH." : null,
+      }),
+      importSession: async () => { throw new Error("The demo has no host to import on"); },
       readFile: async () => ({ kind: "text", text: FILE_TEXT, size: FILE_TEXT.length, truncated: false }),
     }),
     hosts: () => [], start: () => {}, disposeAll: noop,

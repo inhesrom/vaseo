@@ -26,6 +26,7 @@ const NEW_TAB = [
   { id: "agent.new", title: "New agent" },
   { id: "newtab.terminal", title: "New terminal", when: always },
   { id: "newtab.file", title: "Find a file", when: always },
+  { id: "agent.import", title: "Import session" },
   { id: "search.grep", title: "Search inside files" },
   { id: "pr.open", title: "Pull request" },
   { id: "tabs.reopen", title: "Show closed tabs again" },

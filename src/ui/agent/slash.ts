@@ -62,6 +62,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     run: (c) => confirmDeleteAgent(c),
   },
   { name: "new", title: "Start a new agent", run: (c) => c.ui.actions.openModal({ kind: "newAgent" }) },
+  { name: "import", title: "Import a session started outside Paseo", hint: "from Claude Code, Codex and others on this host", run: (c) => c.ui.actions.openModal({ kind: "importSession" }) },
   { name: "agents", title: "List this workspace's agents", hint: "pick one to open as a tab", when: (c) => !!active(c).workspaceId, run: (c) => c.ui.actions.openModal({ kind: "agents" }) },
   { name: "subagents", title: "Open this agent's subagents", when: (c) => !!active(c).agent, run: (c) => c.ui.actions.openModal({ kind: "subagents" }) },
   {

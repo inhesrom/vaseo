@@ -48,6 +48,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | `Tab` / `Shift+Tab` | Next / previous pane. While writing a message, `Shift+Tab` changes the agent's mode instead |
 | `Space Space` | Jump to any workspace, agent, terminal or file |
 | `Space a a` / `Space a s` | New agent / open another agent |
+| `I` or `Space a i` | Import a session that was started outside Paseo |
 | `Space s f` / `Space s g` / `/` | Find a file / search inside files / search this tab |
 | `Space w v` / `Space w s` | Split side by side / one above the other |
 | `+`, then `n` / `t` / `f` | New tab: agent / terminal / file |
@@ -67,6 +68,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 
 - The sidebar lists the workspaces of every host together; a project that is on several hosts is shown once. Opening a workspace makes its host the active one, where new folders go.
 - New workspace (`N`, or `+` in the sidebar) takes a project, a folder or a repository to clone, on any host. It works in a new worktree from a branch or pull request, an existing worktree, or the project directory, and starts an agent, a terminal or nothing. A project that is not on the chosen host is cloned there first. Searching GitHub and pull requests needs a signed-in `gh` on that host; `owner/name` and git addresses can always be typed.
+- Import session lists the conversations that Claude Code, Codex and the other agents keep on the host and that are not in Paseo yet: those of this workspace's folder, or of every folder with `^A`. Type to search titles and prompts, `←` `→` to see one agent's, `^R` to look again. `Enter` makes the session an agent with its history, in the workspace of its folder; from New workspace (`^O`) it gets a new workspace. An agent whose list cannot be read says why, and `Enter` on it tries again.
 - A new agent tab starts with the model and thinking level last used in that workspace. `←` and `→` change them.
 - Images in a conversation are drawn with Kitty or Sixel graphics where the terminal has them, and with coloured blocks elsewhere. Click or tap one to see it larger. Remote images stay links, so an answer cannot make vaseo contact a server.
 - Next to an agent's model is how much of the subscription it runs on is used, such as `5h 34%  wk 78%`. The host has to have usage turned on in Paseo.

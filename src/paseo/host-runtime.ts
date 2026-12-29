@@ -3,7 +3,7 @@
  * only code that talks to @getpaseo/client, so protocol churn stays contained.
  */
 import { createPaseoApi, type PaseoAgent, type PaseoAgentCommandsResult, type PaseoAgentCreateOptions, type PaseoApi } from "@getpaseo/client";
-import { DaemonClient, type TerminalStreamEvent } from "@getpaseo/client/internal/daemon-client";
+import { DaemonClient, type FetchRecentProviderSessionEntry, type TerminalStreamEvent } from "@getpaseo/client/internal/daemon-client";
 import { parseLocalImagePath } from "@getpaseo/protocol/path-utils";
 import { CLIENT_CAPS } from "@getpaseo/protocol/client-capabilities";
 import type { AgentPermissionResponse } from "@getpaseo/protocol/agent-types";
@@ -97,6 +97,9 @@ export interface PullRequest {
   forge?: string;
   projectPath?: string;
 }
+
+/** A conversation a provider keeps on the host that is not an agent in Paseo. */
+export type RecentSession = FetchRecentProviderSessionEntry;
 
 /** One of an agent's own slash commands or skills. */
 export type AgentCommand = PaseoAgentCommandsResult["commands"][number];
@@ -723,6 +726,26 @@ export class HostRuntime {
     if (workspaceId) return this.api.workspaces.ref(workspaceId).agents.create(rest);
     if (!cwd) throw new Error("createAgent needs a workspace or a cwd");
     return this.api.agents.create({ ...rest, cwd });
+  }
+
+  /**
+   * Sessions of one provider that are not agents yet, latest first: in one folder, or on the whole host.
+   * One provider at a time, so a slow or missing one does not hold up the rest.
+   */
+  async recentSessions(ask: { provider: string; limit: number; cwd?: string; query?: string }): Promise<{ sessions: RecentSession[]; imported: number; error: string | null }> {
+    const { provider, ...rest } = ask;
+    const r = await this.api.daemon.fetchRecentProviderSessions({ providers: [provider], ...rest });
+    return { sessions: r.entries, imported: r.filteredAlreadyImportedCount ?? 0, error: r.providerErrors?.find((e) => e.provider === provider)?.message.trim() ?? null };
+  }
+
+  /** Makes an agent of a session, with its history. Without a target the daemon finds or makes a workspace for its folder. */
+  async importSession(session: RecentSession, target: { workspaceId?: string; newWorkspace?: true } = {}): Promise<PaseoAgent> {
+    const { providerId, providerHandleId, cwd } = session;
+    if (!cwd) throw new Error("This session does not say which folder it ran in");
+    const agent = await this.api.daemon.importAgent({ providerId, providerHandleId, cwd, ...target });
+    // Its tab would be taken for a dead one until the daemon's own update comes.
+    this.store.actions.upsertAgent(this.id, agent);
+    return agent;
   }
 
   /**

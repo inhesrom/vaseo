@@ -37,6 +37,8 @@ export type Modal =
   | { kind: "palette" }
   | { kind: "help" }
   | { kind: "newAgent"; target?: AgentTarget }
+  /** Lists the open workspace's sessions, or the whole host's when there is none or it is to be a new one. */
+  | { kind: "importSession"; hostId?: string; newWorkspace?: boolean }
   | { kind: "permissions" }
   | { kind: "hosts" }
   | { kind: "groupBy" }

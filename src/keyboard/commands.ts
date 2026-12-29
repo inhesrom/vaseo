@@ -507,6 +507,8 @@ export const COMMANDS: Command[] = [
     } },
   { id: "agent.new", title: "New agent…", short: "new", group: "Agent", keys: ["ctrl+o", "n", "space a a"], inComposer: true,
     run: (c) => (selection(c).workspace ? c.ui.actions.openModal({ kind: "newAgent" }) : openAddFolder(c, true)) },
+  { id: "agent.import", title: "Import session…", short: "import session", group: "Agent", keys: ["I", "space a i"], when: (c) => !!selection(c).hostId,
+    run: (c) => c.ui.actions.openModal({ kind: "importSession" }) },
   { id: "agent.list", title: "Open another agent…", short: "sessions", group: "Agent", keys: ["space a s"],
     detail: (c) => {
       const { host, workspaceId } = selection(c);

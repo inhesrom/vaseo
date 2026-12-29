@@ -13,6 +13,7 @@ import { ArchiveWorkspaceModal } from "./modals/ArchiveWorkspaceModal";
 import { GroupByModal } from "./modals/GroupByModal";
 import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
 import { NewAgentModal } from "./modals/NewAgentModal";
+import { ImportSessionModal } from "./import-session/ImportSessionModal";
 import { JumpModal } from "./modals/JumpModal";
 import { NewWorkspaceModal } from "./new-workspace/NewWorkspaceModal";
 import { IS_WEB } from "#platform";
@@ -252,6 +253,8 @@ function ModalLayer() {
       return <HelpModal />;
     case "newAgent":
       return <NewAgentModal target={modal.target} />;
+    case "importSession":
+      return <ImportSessionModal hostId={modal.hostId} newWorkspace={modal.newWorkspace} />;
     case "permissions":
       return <PermissionsModal />;
     case "hosts":

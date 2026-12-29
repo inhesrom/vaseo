@@ -263,6 +263,13 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     });
     void submit(app, plan, width < COMPACT_COLS);
   };
+  /** A session from outside Paseo gets a workspace of its own, in the folder it ran in. */
+  const importInstead = () => {
+    const host = ui.getState().newWorkspace?.form.hostId;
+    if (!live.current.hostList.find((h) => h.hostId === host)?.connected) return ui.actions.updateNewWorkspace({ error: "This host is not connected" });
+    ui.actions.setNewWorkspace(null);
+    ui.actions.openModal({ kind: "importSession", hostId: host!, newWorkspace: true });
+  };
   const leave = () => {
     const d = ui.getState().newWorkspace;
     if (d?.step) ui.actions.toast("Still working on it; you will be told when it is ready", "info", 5000);
@@ -276,6 +283,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     if (k.name === "escape") return leave();
     if (!v || ui.getState().newWorkspace?.step) return;
     if (k.ctrl && k.name === "s") return start();
+    if (k.ctrl && k.name === "o") return importInstead();
     const id = v.rows.includes(live.current.row) ? live.current.row : v.rows[0]!;
     const i = v.rows.indexOf(id);
     const to = (d: number) => {
@@ -355,8 +363,10 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
         ...choices.map((c) => ({ id: `=${c.key}`, label: c.label, hint: several ? c.places.map((p) => session.hosts[p.hostId]?.config.label).join(", ").slice(0, 36) : "", marker: dot(c.key === s.choice?.key) })),
         { id: "folder", label: "Add a folder…", marker: { glyph: "+", color: t.accent } },
         { id: "repo", label: "Clone a repository…", marker: { glyph: "+", color: t.accent } },
+        ...(connected ? [{ id: "import", label: "Import a session…", marker: { glyph: "+", color: t.accent } }] : []),
       ], (id) => {
         if (id === "folder" || id === "repo") return setPicker({ kind: id });
+        if (id === "import") return importInstead();
         chooseSource({ kind: "project", key: id.slice(1) });
         done("workIn");
       }, { selected: s.choice ? `=${s.choice.key}` : null })
@@ -496,7 +506,11 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
             <box id="row-create" backgroundColor={focus === "create" ? t.accent : t.element} paddingLeft={1} paddingRight={1} height={1} flexShrink={0} onMouseDown={(e) => { if (e.button === 0) start(); }}>
               <text fg={focus === "create" ? t.overlay : t.text} attributes={TextAttributes.BOLD}>{"Create"}</text>
             </box>
-            <text fg={t.subtle} wrapMode="none">{`  ${truncate(willBe, inner - 12)}`}</text>
+            {willBe ? <text fg={t.subtle} wrapMode="none">{`  ${truncate(willBe, inner - 12)}`}</text> : (
+              <box id="row-import" height={1} flexShrink={0} paddingLeft={2} onMouseDown={(e) => { if (e.button === 0) importInstead(); }}>
+                <text wrapMode="none"><span fg={t.muted}>{"Import a session…"}</span><span fg={t.subtle}>{TOUCH ? "" : " ^O"}</span></text>
+              </box>
+            )}
           </>
         )}
       </box>
