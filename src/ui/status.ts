@@ -1,5 +1,11 @@
+import type { PaseoAgent } from "@getpaseo/client";
 import type { Theme } from "../theme/theme";
 import type { WorkspaceStatus } from "./sidebar/model";
+
+/** Whether there is something to stop: an open turn, or work the agent still reports as running. */
+export function canStop(agent: Pick<PaseoAgent, "status" | "activeTurn"> | null | undefined): boolean {
+  return !!agent && (!!agent.activeTurn || agent.status === "running");
+}
 
 export function workspaceStatusGlyph(status: WorkspaceStatus | null, t: Theme): { glyph: string; color: string } {
   switch (status) {

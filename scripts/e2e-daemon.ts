@@ -4,6 +4,8 @@
  *   E2E_URL=ws://127.0.0.1:6799/ws E2E_PASSWORD=… bun scripts/e2e-daemon.ts
  *
  * It creates a git repository in a temporary folder, worktrees and terminals. No agent is started.
+ * With E2E_HOME=<the daemon's home folder, a throwaway too> it also archives and deletes agents, made of
+ * Claude sessions that it makes up; that needs the claude program there, and asks no model anything.
  * With E2E_CLONE=owner/name (a small public repository with open pull requests) it also clones that.
  */
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -117,6 +119,101 @@ await a.rt().loadChanges(ws, { mode: "uncommitted", pr: true });
 const changes = a.store.getState().changes[`h:${ws}`]!;
 check("changes show up with their counts", changes.files.map((f) => [f.path, f.additions, f.deletions]), [["cart.ts", 1, 1]]);
 git(repo, "checkout", "cart.ts");
+
+// ── A comparison over the daemon's 2 MB ──
+{
+  const big = join(repo, "..", "big");
+  mkdirSync(big);
+  const text = (name: string, n = 60) => Array.from({ length: n }, (_, i) => `const ${name}_${i} = ${i};\n`).join("");
+  const put = (name: string, content: string) => writeFileSync(join(big, name), content);
+  const commit = (message: string) => (git(big, "add", "-A"), git(big, "commit", "-m", message));
+  git(big, "init", "-b", "main");
+  for (const f of ["z-once.ts", "z-twice.ts", "z-gone.ts", "z-dirty.ts", "z-merged.ts"]) put(f, text("old"));
+  commit("first");
+  git(big, "checkout", "-b", "feature");
+  // Large ones until it is nearly full, then small ones until nothing fits.
+  for (let i = 0; i < 45; i++) put(`a-filler-${i}.ts`, text(`filler_${i}`, 2_000));
+  for (let i = 0; i < 250; i++) put(`b-filler-${i}.ts`, text(`small_${i}`, 12));
+  put("z-new.ts", text("fresh", 503));
+  put("z-once.ts", text("old").replace("old_30 = 30", "old_30 = 'once'"));
+  put("z-twice.ts", `// top\n${text("old")}`);
+  put("z-dirty.ts", text("old").replace("old_9 = 9", "old_9 = 'committed'"));
+  put("z-merged.ts", text("old").replace("old_55 = 55", "old_55 = 'feature'"));
+  git(big, "rm", "-q", "z-gone.ts");
+  commit("second");
+  put("z-twice.ts", `// top\n${text("old").replace("old_50 = 50", "old_50 = 'twice'")}// end\n`);
+  commit("third");
+  // Both sides changed this one: taking the merge back as if the branch had done it would be wrong.
+  git(big, "checkout", "-q", "main");
+  put("z-merged.ts", text("old").replace("old_2 = 2", "old_2 = 'main'"));
+  commit("on main");
+  git(big, "checkout", "-q", "feature");
+  git(big, "merge", "-q", "--no-edit", "main");
+  put("z-dirty.ts", `// not committed\n${text("old").replace("old_9 = 9", "old_9 = 'committed'")}`);
+  const id = (await a.rt().openFolder(big)).id;
+  await until("workspace", () => a.host().workspaces[id]);
+  for (const mode of ["base", "all"] as const) {
+    await a.rt().loadChanges(id, { mode });
+    const files = () => a.store.getState().changes[`h:${id}`]!.files;
+    const left = files().filter((f) => f.status === "too_large").map((f) => f.path).filter((f) => f.startsWith("z-"));
+    check(`${mode}: the daemon leaves out files that are small themselves`, left, ["z-dirty.ts", "z-gone.ts", "z-merged.ts", "z-new.ts", "z-once.ts", "z-twice.ts"]);
+    const began = performance.now();
+    await Promise.all(left.map((path) => a.rt().loadFileDiff(id, path)));
+    console.log(`     ${left.length} left out (${left.join(" ")}), worked out in ${Math.round(performance.now() - began)} ms`);
+    const against = mode === "base" ? ["main", "HEAD"] : ["main"];
+    for (const path of left) {
+      const wanted = git(big, "diff", ...against, "--", path).split("\n").filter((l) => /^[ +-]/.test(l) && !/^(---|\+\+\+) /.test(l));
+      const got = files().find((f) => f.path === path)!.hunks.flatMap((h) => h.lines.filter((l) => l.type !== "header").map((l) => `${l.type === "add" ? "+" : l.type === "remove" ? "-" : " "}${l.content}`));
+      if (path === "z-merged.ts" && !got.length) {
+        check(`${mode}: ${path} is left out rather than wrong`, files().find((f) => f.path === path)!.status, "too_large");
+        continue;
+      }
+      check(`${mode}: ${path} is what git says`, got.length > 0 && got.join("\n").trimEnd() === wanted.join("\n").trimEnd());
+    }
+  }
+}
+
+// ── Archiving, and deleting what was archived long ago ──
+if (process.env.E2E_HOME) {
+  const { archiveAgent } = await import("../src/ui/workspace/close-tab");
+  const { cleanArchive, startArchiveCleanup } = await import("../src/archive-cleanup");
+  const sessions = join(process.env.E2E_HOME, ".claude", "projects", repo.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(sessions, { recursive: true });
+  const agents: string[] = [];
+  for (const name of ["one", "two", "kept"]) {
+    const sessionId = crypto.randomUUID();
+    const at = new Date().toISOString();
+    const said = (type: "user" | "assistant", content: unknown, parentUuid: string | null, uuid: string) =>
+      JSON.stringify({ parentUuid, isSidechain: false, userType: "external", cwd: repo, sessionId, version: "2.0.0", type, message: { role: type, content }, uuid, timestamp: at });
+    const [q, r] = [crypto.randomUUID(), crypto.randomUUID()];
+    writeFileSync(join(sessions, `${sessionId}.jsonl`), `${said("user", `Question ${name}`, null, q)}\n${said("assistant", [{ type: "text", text: `Answer ${name}` }], q, r)}\n`);
+    agents.push((await a.rt().importSession({ providerId: "claude", providerHandleId: sessionId, cwd: repo } as never, { workspaceId: ws })).id);
+  }
+  const [one, two, kept] = agents as [string, string, string];
+  const listed = async () => (await a.rt().listAgentsForDeletion()).agents.filter((x) => agents.includes(x.id));
+  const open = (c: typeof a) => agents.filter((id) => c.host().agents[id] && !c.host().agents[id]!.archivedAt);
+  check("three agents, on both clients", await until("agents", () => open(b).length === 3));
+  await archiveAgent(a, "h", one);
+  await archiveAgent(a, "h", two);
+  check("closing a tab archives its agent, for the other client too", [open(a), await until("update", () => open(b).length === 1)], [[kept], true]);
+  check("the archive still has them", (await listed()).filter((x) => x.archivedAt).map((x) => x.id).sort(), [one, two].sort());
+  await cleanArchive(a, "h");
+  check("nothing that was just archived is deleted", (await listed()).length, 3);
+  const { now } = Date;
+  Date.now = () => now() + 8 * 86_400_000;
+  try {
+    const stop = startArchiveCleanup(b, { settle: 10, every: 100_000 });
+    await Bun.sleep(1500);
+    check("a client that was not told it may deletes nothing", (await listed()).length, 3);
+    stop();
+    const stopA = startArchiveCleanup(a, { settle: 10, every: 100_000 });
+    check("after 8 days the one that may deletes the archived ones, and only those", [await (async () => { for (let i = 0; i < 50; i++) { if ((await listed()).length === 1) return true; await Bun.sleep(100); } return false; })(), (await listed()).map((x) => x.id)], [true, [kept]]);
+    stopA();
+  } finally {
+    Date.now = now;
+  }
+  await a.rt().delete(kept);
+}
 
 // ── Worktrees ──
 const project = a.host().workspaces[ws]!.projectId!;

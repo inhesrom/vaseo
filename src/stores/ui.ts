@@ -414,7 +414,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
       }),
     /** Shows a tab where it already is, or opens it in the focused split. */
     showTab: (key: string, id: string) => change(key, (l) => L.revealTab(l, id) ?? L.updateLeaf(l, l.focus, (t) => T.openTab(t, id, { after: "active" })), { pickerOpen: false }),
-    /** Closes a tab here only: the agent or terminal keeps running. */
+    /** Closes a tab here only: the agent or terminal keeps running. See ui/workspace/close-tab for what closing means. */
     closeTab: (key: string, id?: string, leafId?: string) =>
       set((s) => {
         const prev = layoutOf(s, key);
@@ -429,6 +429,9 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
         const closed = [...(s.closedTabs[key] ?? []).filter((x) => x !== target), target].slice(-200);
         return { ...part, closedTabs: { ...s.closedTabs, [key]: closed } };
       }),
+    /** Takes one tab off the closed list; it shows again if its subject is still there. */
+    forgetClosed: (key: string, id: string) =>
+      set((s) => (s.closedTabs[key]?.includes(id) ? { closedTabs: { ...s.closedTabs, [key]: s.closedTabs[key].filter((x) => x !== id) } } : s)),
     reopenTabs: (key: string) =>
       set((s) => {
         const { [key]: _, ...closedTabs } = s.closedTabs;

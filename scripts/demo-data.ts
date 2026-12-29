@@ -282,7 +282,8 @@ export function demoRuntimes() {
   const noop = async () => {};
   return {
     get: () => ({
-      openTimeline: () => () => {}, loadOlder: noop, loadChanges: noop, listDir: noop, send: noop, cancel: noop,
+      openTimeline: () => () => {}, loadOlder: noop, loadChanges: noop, loadFileDiff: noop, listDir: noop, send: noop, cancel: noop,
+      archive: async () => ({ archivedAt: new Date().toISOString() }),
       respondToPermission: noop, usageReports: async () => usage(),
       providers: async () => ({ entries: [["claude", "Claude"], ["codex", "Codex"], ["opencode", "OpenCode"]].map(([provider, label]) => ({ provider, label, enabled: true, status: "ready", modes: [] })) }),
       recentSessions: async ({ provider, cwd, query = "" }: { provider: string; cwd?: string; query?: string }) => ({

@@ -72,7 +72,7 @@ writeFileSync(join(config, "hosts.json"), JSON.stringify({ defaultHostId: "t", h
 await page.keyboard.type(`cd ${process.cwd()} && VASEO_CONFIG_DIR=${config} ${process.env.BUN ?? "bun"} src/index.tsx`); await keys("Enter");
 { const ok = await sees(/Sign in to testhost/, 20000); check("the terminal client starts and asks for the password", ok); if (!ok) console.log(await screen()); }
 await page.keyboard.type(E2E_PASSWORD); await page.waitForTimeout(300); check("without showing it", /•{8}/.test(await screen()) && !(await screen()).includes(E2E_PASSWORD)); await keys("Enter");
-check("and connects", await sees(/● testhost/, 15000));
+check("and connects", await sees(/● tes(thost|…)/, 15000));
 await page.waitForTimeout(800); if (SHOTS) await page.screenshot({ path: `${SHOTS}/e2e-tui.png` });
 await page.keyboard.type(" "); check("Space opens its key popup", await sees(/waiting for a key/)); if (SHOTS) await page.screenshot({ path: `${SHOTS}/e2e-tui-space.png` });
 await page.keyboard.type("q"); check("and it quits cleanly, back to the shell", await sees(/[%$#❯]\s*$/m)); 

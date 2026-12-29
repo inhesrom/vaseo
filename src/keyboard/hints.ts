@@ -42,7 +42,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
 
   if (u.focus === "terminal") return { here: [...cmd("terminal.toggle", "leave the terminal"), hint("^\\ ^N", "stop typing")], always: [] };
   if (u.focus === "btw") return { here: [hint("⏎", "send"), hint("⌥⏎", "new line"), hint("Esc", "back")], always: [] };
-  if (u.focus === "composer") return { here: [hint("@", "mention a file"), hint("/", "commands"), ...cmd("agent.cycleMode", "next agent mode"), ...cmd("palette.open", "command palette")], always: [hint("Esc", "stop writing")] };
+  if (u.focus === "composer") return { here: [...cmd("agent.cancel", "stop the agent"), hint("@", "mention a file"), hint("/", "commands"), ...cmd("agent.cycleMode", "next agent mode"), ...cmd("palette.open", "command palette")], always: [hint("Esc", "stop writing")] };
   if (u.focus === "panel") return { here: [hint("j/k", "move"), hint("[ ]", "files · changes · PR"), ...cmd("panel.toggle", "close panel"), hint("Esc", "back")], always };
   if (u.focus === "sidebar") {
     const onWorkspace = !!u.cursor?.includes(":ws:");
@@ -78,7 +78,7 @@ export function hintsFor(ctx: CommandCtx, commands: Command[]): { here: Hint[]; 
   const changed = tab?.kind === "diff" && key ? ctx.store.getState().changes[key]?.files.find((f) => f.path === tab.ref) : undefined;
   const opens = opener(changed);
   const own: Record<string, Hint[]> = {
-    agent: [...cmd("composer.focus", "write"), hint("j/k", "move"), hint("e", "expand activity")],
+    agent: [...cmd("agent.cancel", "stop the agent"), ...cmd("composer.focus", "write"), hint("j/k", "move"), hint("e", "expand activity")],
     terminal: cmd("terminal.focus", "type here"),
     diff: [...(opens ? [...(isHtmlPath(changed!.path) ? [hint("r", "page")] : []), hint("o", opens.title)] : []), hint("j/k", "move"), hint("] c", "next change"), hint("] f", "next file"), hint("Esc", "close")],
     file: tab && isHtmlPath(tab.ref) ? [hint("r", "page or source"), hint("o", "open in browser"), hint("j/k", "move"), hint("v", "select")] : [...(tab && isMarkdownPath(tab.ref) ? [hint("r", "preview or source")] : []), hint("hjkl", "move"), hint("v", "select"), hint("yy", "copy the line")],

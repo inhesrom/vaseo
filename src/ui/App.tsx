@@ -1,5 +1,6 @@
 import { useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
+import { cleanArchive } from "../archive-cleanup";
 import { deleteAgentTree } from "../paseo/delete-agent-tree";
 import { useApp, useSession, useSettings, useUi } from "../stores/context";
 import { tabsKey, type Modal } from "../stores/ui";
@@ -32,6 +33,7 @@ import { HintBar, HINT_MIN_ROWS } from "./HintBar";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "./Toaster";
 import { useSelectedWorkspace } from "./workspace/use-workspace";
+import { archiveAgent } from "./workspace/close-tab";
 import { closeTab } from "./workspace/tabs-model";
 import { WorkspacePane } from "./workspace/WorkspacePane";
 import { BtwPane } from "./btw/BtwPane";
@@ -310,7 +312,7 @@ function ModalLayer() {
 
 /** What a confirmed action does. */
 function useConfirmAction() {
-  const { ui, store, runtimes } = useApp();
+  const { ui, store, runtimes, settings } = useApp();
   const forgetWorkspace = (hostId: string, workspaceId: string) => {
     if (store.getState().activeHostId === hostId && ui.getState().selectedWorkspace[hostId] === workspaceId) {
       ui.actions.setFocus(ui.getState().sidebarVisible ? "sidebar" : "main");
@@ -320,12 +322,10 @@ function useConfirmAction() {
   return async (modal: Extract<Modal, { kind: "confirm" }>) => {
     try {
       if (modal.action === "agent.archive") {
-        const agentId = modal.payload as string;
-        const hostId = store.getState().activeHostId!;
-        await runtimes.get(hostId)!.archive(agentId);
-        const ws = ui.getState().selectedWorkspace[hostId];
-        if (ws) ui.actions.updateTabs(tabsKey(hostId, ws), (s) => closeTab(s, agentId));
-        ui.actions.toast("Agent archived", "success");
+        const { hostId, agentId } = modal.payload as { hostId: string; agentId: string };
+        await archiveAgent({ ui, store, runtimes }, hostId, agentId);
+      } else if (modal.action === "archive.clean") {
+        await cleanArchive({ ui, store, runtimes, settings }, modal.payload as string);
       } else if (modal.action === "agent.delete") {
         const agentId = modal.payload as string;
         const hostId = store.getState().activeHostId;

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import pkg from "../../../package.json";
 import { CONFIG_DIR } from "../../config/paths";
 import { IS_WEB } from "#platform";
-import { clampTextSize, defaultTextSize, SETTINGS_FILE, type Settings } from "../../config/settings";
+import { clampArchiveDays, clampTextSize, defaultTextSize, SETTINGS_FILE, type Settings } from "../../config/settings";
+import { daysText } from "../../archive-cleanup";
 import { activeCommands } from "../../keyboard/dispatch";
 import { keyLabel } from "../../keyboard/keys";
 import { dialogCount, listMove, stepBy } from "../../keyboard/motions";
@@ -32,7 +33,7 @@ interface Row {
   /** The hint is a problem. */
   warn?: boolean;
   /** ←/→/⏎ change the value. */
-  change?: (dir: 1 | -1) => void;
+  change?: (dir: 1 | -1, count: number) => void;
 }
 
 const cycleIn = <T,>(list: readonly T[], cur: T, dir: number): T => list[(Math.max(0, list.indexOf(cur)) + dir + list.length) % list.length]!;
@@ -101,6 +102,13 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
           const next = cycleIn(ids, live().agentDefaults.modeId ?? "", d);
           set({ agentDefaults: { ...live().agentDefaults, modeId: next || undefined } });
         },
+      },
+      {
+        id: "archiveDays",
+        label: "Delete archived agents",
+        value: s.archiveDays ? `after ${daysText(s.archiveDays)}` : "never",
+        hint: TOUCH ? "for good" : "for good · 10→ adds ten",
+        change: (d, n) => set({ archiveDays: clampArchiveDays(live().archiveDays + d * n) }),
       },
     ],
     hosts: [
@@ -171,8 +179,8 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
     if (k.name === "tab" || (k.name === "left" && !list[cur]?.change)) return setNav({ col: "nav" });
     const r = list[cur];
     if (!r?.change) return;
-    if (k.name === "left" || k.name === "h") return r.change(-1);
-    if (k.name === "right" || k.name === "l" || k.name === "return" || k.name === "space") return r.change(1);
+    if (k.name === "left" || k.name === "h") return r.change(-1, n);
+    if (k.name === "right" || k.name === "l" || k.name === "return" || k.name === "space") return r.change(1, n);
   });
 
   // On a phone the sections sit above the rows, and each row gets lines enough to tap.
@@ -247,7 +255,7 @@ export function SettingsModal({ initialSection, initialRow }: { initialSection?:
           return (
             <box key={r.id} ref={(el) => void (boxes.current[r.id] = el)} height={lines} flexShrink={0} flexDirection="column" onMouseDown={(e) => {
               setNav({ col: "rows", row: start + i });
-              r.change?.(changer && onBack(r.id, e.x, e.y) ? -1 : 1);
+              r.change?.(changer && onBack(r.id, e.x, e.y) ? -1 : 1, 1);
             }} backgroundColor={on ? t.element : undefined}>
               <text wrapMode="none" selectable={false}>
                 <span fg={on ? t.accent : t.subtle}>{on ? "▌" : " "}</span>

@@ -19,7 +19,7 @@ export interface Entry {
 export type SyncDoc = Record<string, Entry>;
 
 /** Settings that make sense everywhere. The shell is a program on one machine, so it stays there. */
-const SHARED = ["theme", "transparent", "reduceMotion", "keyHints", "showThoughts", "expandActivity", "clearScreen", "sidebar", "groupBy", "panelSide", "agentDefaults", "keymap"] as const satisfies (keyof Settings)[];
+const SHARED = ["theme", "transparent", "reduceMotion", "keyHints", "showThoughts", "expandActivity", "clearScreen", "archiveDays", "archiveCleanup", "sidebar", "groupBy", "panelSide", "agentDefaults", "keymap"] as const satisfies (keyof Settings)[];
 const STATE_FILE = join(CONFIG_DIR, "sync-state.json");
 const EVERY_MS = 30_000;
 
@@ -93,11 +93,13 @@ export function startSync({ settings, runtimes, store }: AppContextValue): () =>
       log.warn({ err: String(err) }, "could not save sync state");
     }
   };
-  // A new device starts with defaults, which must not win over what you chose elsewhere.
-  if (firstRun) {
-    const now = current();
-    known = snapshot({}, now, 0);
-    for (const k of SHARED) if (!same(now[k], DEFAULT_SETTINGS[k])) known[k] = { v: now[k], at: Date.now() };
+  // A new device starts with defaults, and an updated one with those of new settings. Neither must win
+  // over what you chose elsewhere.
+  const start = current();
+  if (firstRun) known = snapshot({}, start, 0);
+  for (const k of SHARED) {
+    if (!firstRun && known[k]) continue;
+    known[k] = { v: start[k], at: same(start[k], DEFAULT_SETTINGS[k]) ? 0 : Date.now() };
   }
 
   const apply = (doc: SyncDoc) => {

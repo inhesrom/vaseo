@@ -11,7 +11,8 @@ import type { HostConfig } from "../config/hosts";
 import { log } from "../log";
 import type { SyncFile } from "../sync";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
-import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type PrComment } from "./changes";
+import { fileHunks, keepWorkedOut, linesOf, withWorkedOut } from "./file-diff";
+import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type DiffFile, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
 import { withAccountNumbers, type UsageReport } from "./usage";
 import { usualProtocol, type Plan } from "../ui/new-workspace/model";
@@ -29,6 +30,10 @@ const WAKE_GAP_MS = 5000;
 const WAKE_PING_MS = 1500;
 /** The daemon answers from its own cache, so this does not ask the vendor each time. */
 const USAGE_MS = 60_000;
+
+/** Larger files are not compared here. */
+const MAX_DIFF_BYTES = 8 * 1024 * 1024;
+const SOURCES_MS = 20_000;
 
 type Unsub = () => void;
 
@@ -793,8 +798,9 @@ export class HostRuntime {
     const readDiff = async (mode: ChangesMode) => toDiffFiles((await this.api.daemon.getCheckoutDiff(cwd, { mode })) as never);
     const current = () => this.store.getState().changes[key]!;
     try {
+      const mode = effectiveMode(current());
       const [diff, pr, info] = await Promise.all([
-        readDiff(effectiveMode(current())),
+        readDiff(mode),
         opts.pr ? this.api.daemon.checkoutPrStatus(cwd).then((p) => toPrState(p as never)).catch(() => null) : Promise.resolve(undefined),
         opts.pr ? this.api.daemon.getCheckoutStatus(cwd).then((p) => toCheckoutInfo(p as never)).catch(() => null) : Promise.resolve(undefined),
       ]);
@@ -802,7 +808,7 @@ export class HostRuntime {
         ...c,
         cwd,
         loading: false,
-        files: diff.files,
+        files: keepWorkedOut(c.files, diff.files, mode),
         error: diff.error,
         diffTooLarge: diff.diffTooLarge,
         fetchedAt: Date.now(),
@@ -816,6 +822,72 @@ export class HostRuntime {
     } catch (err) {
       a.updateChanges(key, (c) => ({ ...c, loading: false, prLoading: false, error: errorText(err) }));
     }
+  }
+
+  private workingOut = new Map<string, Promise<void>>();
+  /** What several files' diffs are worked out from. Kept for a while: a file is checked against the daemon's own counts. */
+  private sources = new Map<string, { mode: ChangesMode; at: number; commits: Promise<{ sha: string; isOnBase?: boolean; files: { path: string }[] }[]>; uncommitted: () => Promise<DiffFile[]> }>();
+
+  /**
+   * Fills in a diff the daemon left out of a large comparison. Does nothing for other files, or when
+   * it was done less than `maxAge` ms ago.
+   */
+  loadFileDiff(workspaceId: string, path: string, maxAge = Infinity): Promise<void> {
+    const key = changesKey(this.id, workspaceId);
+    const cwd = this.workspaceCwd(workspaceId);
+    const state = this.store.getState().changes[key];
+    const file = state?.files.find((f) => f.path === path);
+    if (!cwd || !state || !file || (file.status !== "too_large" && !file.workedOut)) return Promise.resolve();
+    if (file.workedOut && Date.now() - file.workedOut.at < maxAge) return Promise.resolve();
+    const mode = effectiveMode(state);
+    // With the counts: once the file has changed, the answer to the last question does not help.
+    const id = `${key}:${mode}:${file.additions}:${file.deletions}:${path}`;
+    const running = this.workingOut.get(id);
+    if (running) return running;
+    const work = this.workOutDiff(key, cwd, file, mode).finally(() => this.workingOut.delete(id));
+    this.workingOut.set(id, work);
+    return work;
+  }
+
+  private async workOutDiff(key: string, cwd: string, file: DiffFile, mode: ChangesMode) {
+    const { daemon } = this.api;
+    let shared = this.sources.get(key);
+    if (!shared || shared.mode !== mode || Date.now() - shared.at > SOURCES_MS) {
+      const commits = mode === "uncommitted" ? Promise.resolve([]) : daemon.listCheckoutCommits(cwd).then((r) => r.commits);
+      commits.catch(() => {}); // reported by the file that needs them
+      let read: Promise<DiffFile[]> | null = null;
+      shared = { mode, at: Date.now(), commits, uncommitted: () => (read ??= daemon.getCheckoutDiff(cwd, { mode: "uncommitted" }).then((r) => toDiffFiles(r as never).files)) };
+      this.sources.set(key, shared);
+    }
+    const { commits, uncommitted } = shared;
+    const hunks = await fileHunks(file, mode, {
+      read: async () => {
+        const f = await daemon.readFile(cwd, file.path, undefined, MAX_DIFF_BYTES);
+        if (f.kind !== "text" || f.size > f.bytes.length) throw new Error("Not a text that can be compared");
+        return linesOf(new TextDecoder().decode(f.bytes));
+      },
+      uncommitted: async () => {
+        const found = (await uncommitted()).find((f) => f.path === file.path);
+        return !found ? null : found.status ? undefined : found.hunks;
+      },
+      commits: async () => (await commits).filter((c) => !c.isOnBase && c.files.some((f) => f.path === file.path)).map((c) => c.sha),
+      commit: async (sha) => {
+        const { file: one } = await daemon.getCommitFileDiff(cwd, sha, file.path);
+        return one && !one.oldPath ? toDiffFiles({ files: [one as never] }).files[0]!.hunks : null;
+      },
+    }).catch((err) => {
+      log.warn({ path: file.path, err: errorText(err) }, "could not work out a diff");
+      return null;
+    });
+    if (!hunks) this.sources.delete(key); // it may have been out of date
+    this.store.actions.updateChanges(key, (c) => (effectiveMode(c) !== mode ? c : {
+      ...c,
+      files: c.files.map((f) => {
+        // It may have changed meanwhile; that is asked for on its own.
+        if (f.path !== file.path || f.additions !== file.additions || f.deletions !== file.deletions || (f.status !== "too_large" && !f.workedOut)) return f;
+        return withWorkedOut(f, mode, hunks, Date.now());
+      }),
+    }));
   }
 
   /** Reviews and comments of the workspace's pull request. */

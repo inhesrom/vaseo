@@ -17,7 +17,7 @@ test("keys are read the way people write them, and nonsense is explained", () =>
 test("the defaults do not conflict; a remap that hides something does", () => {
   for (const c of COMMANDS) expect([c.id, conflictsOf(c.id, c.keys, COMMANDS, COMMANDS)]).toEqual([c.id, []]);
   const at = (keys: string[]) => conflictsOf("agent.new", keys, COMMANDS, COMMANDS).map((c) => c.with);
-  expect(at(["space x"])).toEqual(["Close tab (it keeps running)"]);
+  expect(at(["space x"])).toEqual(["Close tab (archives its agent)"]);
   expect(at(["space w"]).length).toBeGreaterThan(5); // swallows every window key
   expect(at(["j"])).toEqual(["Move down"]);
   expect(at(["space 9"])).toEqual([]);
