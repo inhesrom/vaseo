@@ -188,6 +188,10 @@ await d.shot("chat"); { const at = await d.find("‹", 0.5); await d.page.mouse.
   const copy = await d.find("⧉ copy"); if (copy) await d.page.mouse.click(...copy); await d.wait(200); expect("desktop: a code block can be copied", [!!copy, (await d.text()).includes("✓ copied")], [true, true]); await d.shot("copied");
   expect("desktop: the files panel starts open", await d.ui("panelOpen")); const close = await d.ev(() => { const { term } = vaseo, r = document.querySelector("#term canvas").getBoundingClientRect(); for (let y = 3; y < term.rows; y++) { const x = term.buffer.active.getLine(y).translateToString().indexOf("›"); if (x >= 0) return [r.left + ((x + 0.5) * r.width) / term.cols, r.top + ((y + 0.5) * r.height) / term.rows]; } }); if (close) await d.page.mouse.click(...close); await d.wait(300); expect("desktop: its arrow closes it", await d.ui("panelOpen"), false); await d.shot("panel-closed");
   const cols = await d.ev(() => vaseo.term.cols); const box = await d.ev(() => { const r = document.querySelector("#term canvas").getBoundingClientRect(); return [r.right, r.top + r.height / 2]; }); await d.page.mouse.click(box[0] - 3, box[1]); await d.wait(300); expect("desktop: and the arrow at the edge opens it", [cols > 0, await d.ui("panelOpen")], [true, true]); }
+{ const order = () => d.ev(() => vaseo.state.ui.getState().tabs["demo:w-checkout"].tabs), before = await order(); const from = await d.find("Validate the card"), to = await d.find("Add Amex", 14);
+  const drag = async (a, b) => { await d.page.mouse.move(...a); await d.page.mouse.down(); await d.page.mouse.move(...b, { steps: 12 }); await d.wait(200); await d.shot("tab-drag"); await d.page.mouse.up(); await d.wait(200); };
+  await drag(from, to); expect("desktop: a tab can be dragged past the next one", await order(), [before[1], before[0], ...before.slice(2)]);
+  await drag(await d.find("Validate the card"), from); expect("desktop: and back", await order(), before); }
 await htmlPage("desktop", d, (x, y) => d.page.mouse.click(x, y));
 await links("desktop", d, (x, y) => d.page.mouse.click(x, y));
 await images("desktop", d, (x, y) => d.page.mouse.click(x, y));

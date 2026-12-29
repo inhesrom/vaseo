@@ -609,6 +609,7 @@ export const LOCAL_KEYS: { group: string; keys: string; title: string }[] = [
   { group: "Sidebar", keys: "h l", title: "Fold / unfold" },
   { group: "Sidebar", keys: "s", title: "Group by project, status or nothing" },
   { group: "Tabs", keys: "`", title: "Last used tab" },
+  { group: "Tabs", keys: "drag", title: "Move a tab to another place" },
   { group: "Tabs", keys: "right-click", title: "Rename an agent or terminal…" },
   { group: "Tabs", keys: "x", title: "Close tab (it keeps running)" },
   { group: "Terminal", keys: "i / ⏎", title: "Type in the terminal" },

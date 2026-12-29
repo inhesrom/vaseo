@@ -48,9 +48,12 @@ describe("tabs model", () => {
     expect(previousTab(s).active).toBe("c");
   });
 
-  test("moveTab reorders the active tab", () => {
-    expect(moveTab(three(), -1).tabs).toEqual(["a", "c", "b"]);
-    expect(moveTab(three(), 1).tabs).toEqual(["a", "b", "c"]);
+  test("moveTab puts a tab at an index and keeps what is open", () => {
+    expect(moveTab(three(), "a", 1)).toEqual({ ...three(), tabs: ["b", "a", "c"] });
+    expect(moveTab(three(), "c", 0).tabs).toEqual(["c", "a", "b"]);
+    expect(moveTab(three(), "a", 9).tabs).toEqual(["b", "c", "a"]);
+    const s = three();
+    expect([moveTab(s, "b", 1), moveTab(s, "zz", 0)]).toEqual([s, s]);
   });
 
   test("prune removes dead agents and keeps identity when nothing changes", () => {
@@ -62,7 +65,7 @@ describe("tabs model", () => {
   });
 });
 
-import { fitTabs } from "../src/ui/workspace/TabBar";
+import { dropSlot, fitTabs } from "../src/ui/workspace/TabBar";
 
 describe("fitTabs", () => {
   const specs = Array.from({ length: 6 }, (_, i) => ({ id: String(i), label: "x", width: 10 }));
@@ -73,4 +76,16 @@ describe("fitTabs", () => {
     expect(r.start).toBe(3);
   });
   test("grows right from the active tab first", () => expect(fitTabs(specs, 1, 34)).toEqual({ start: 1, end: 4 }));
+  test("stays where it was while the active tab is on screen, and moves no further than it must", () => {
+    expect(fitTabs(specs, 3, 34, 1)).toEqual({ start: 1, end: 4 });
+    expect(fitTabs(specs, 4, 34, 1)).toEqual({ start: 2, end: 5 });
+    expect(fitTabs(specs, 0, 34, 1)).toEqual({ start: 0, end: 3 });
+    expect(fitTabs(specs, 5, 34, 99)).toEqual({ start: 3, end: 6 });
+  });
+});
+
+test("a dragged tab changes place once it is half past a neighbour, whatever their widths", () => {
+  const others = [10, 30, 6];
+  expect([-5, 0, 4, 5, 10, 24, 25, 40, 42, 43, 99].map((x) => dropSlot(others, x))).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3]);
+  expect(dropSlot([], 7)).toBe(0);
 });

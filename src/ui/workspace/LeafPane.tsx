@@ -14,10 +14,11 @@ import { FileView } from "../explorer/FileView";
 import { runCommand } from "../../keyboard/dispatch";
 import { useActions } from "../use-actions";
 import { AgentPicker } from "./AgentPicker";
-import { parseTab, type Leaf } from "./layout-model";
+import { parseTab, updateLeaf, type Leaf } from "./layout-model";
 import { LeafContext } from "./leaf-context";
 import { PrView } from "./PrView";
 import { TabBar } from "./TabBar";
+import { moveTab } from "./tabs-model";
 import { TerminalPane } from "./TerminalPane";
 
 const always = () => true;
@@ -107,6 +108,8 @@ export function LeafPane(props: {
           onSelect={show}
           onClose={(id) => ui.actions.closeTab(layoutKey, id, leaf.id)}
           onRename={(tab) => ui.actions.openModal({ kind: "renameTab", hostId, tab })}
+          // One strip for several splits has no order of its own to change.
+          onMove={props.strip ? undefined : (id, to) => ui.actions.updateLayout((l) => updateLeaf(l, leaf.id, (s) => moveTab(s, id, to)), layoutKey)}
           onNew={() => {
             focusHere();
             ui.actions.setFocus("main");

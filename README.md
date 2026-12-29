@@ -78,6 +78,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 - Code blocks have a copy button in their top right corner. It copies the code as written, not as wrapped on screen.
 - The files panel starts open. Close and open it with its arrow or `C`; each device remembers.
 - After `/clear` the conversation starts on an empty screen, here and after a restart. The daemon keeps the earlier messages: Settings, Appearance, Clear screen on /clear shows them again.
+- Drag a tab along the bar to put it somewhere else; hold it at `‹` or `›` to go past the tabs that do not fit. Each device keeps its own order.
 - Closing a tab only hides it on this device; the agent or terminal keeps running. `Space a x` stops an agent's turn.
 - Change any key under Settings, Keyboard. It warns when a key is already taken.
 - Archiving a worktree never uses force, and asks again when there is uncommitted work.
