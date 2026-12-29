@@ -3,6 +3,7 @@ import { createRoot } from "@opentui/react";
 import { parseArgs } from "node:util";
 import { normalizeHostInput } from "./config/hosts";
 import { claimHerdrRightClicks, startHerdrReporter } from "./integrations/herdr";
+import { startArchiveCleanup } from "./archive-cleanup";
 import { startSync } from "./sync";
 import { persistUiState } from "./stores/persist";
 import { AppRoot, createAppState } from "./app-root";
@@ -74,6 +75,7 @@ const state = createAppState({
 state.runtimes.start(extraHost?.id);
 const stopPersist = persistUiState(state.ui);
 const stopSync = startSync(state);
+const stopCleanup = startArchiveCleanup(state);
 const stopHerdr = startHerdrReporter(state.store);
 claimHerdrRightClicks();
 
@@ -82,6 +84,7 @@ renderer.on("destroy", () => {
   stopPersist();
   stopHerdr?.();
   stopSync();
+  stopCleanup();
   state.settings.actions.flush();
   void state.runtimes.disposeAll().finally(() => process.exit(0));
 });

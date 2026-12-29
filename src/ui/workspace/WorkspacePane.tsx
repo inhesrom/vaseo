@@ -10,6 +10,7 @@ import { ActionList } from "../ActionList";
 import { useActions } from "../use-actions";
 import { pickerChoices } from "./AgentPicker";
 import { LeafPane } from "./LeafPane";
+import { closeTab } from "./close-tab";
 import * as L from "./layout-model";
 import { defaultTabs, tabAlive } from "./open-tabs";
 import * as T from "./tabs-model";
@@ -21,7 +22,8 @@ const START = [{ id: "workspace.new", title: "New workspace" }, { id: "workspace
 /** The selected workspace's splits, and the keys that act on tabs. */
 export function WorkspacePane({ width, height }: { width: number; height: number }) {
   const t = useTheme();
-  const { ui, store } = useApp();
+  const app = useApp();
+  const { ui, store } = app;
   const { host, workspace, key, tabs, agents } = useSelectedWorkspace();
   const start = useActions(START);
   const agentsLoaded = !!host?.loaded.agents;
@@ -80,7 +82,7 @@ export function WorkspacePane({ width, height }: { width: number; height: number
       }
       return;
     }
-    if (k.name === "x") return ui.actions.closeTab(key);
+    if (k.name === "x") return closeTab(app, hostId, wsId);
   });
 
   if (!workspace || !host || !key || !layout) {

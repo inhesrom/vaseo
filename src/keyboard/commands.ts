@@ -9,6 +9,8 @@ import { clampTextSize, defaultTextSize } from "../config/settings";
 import * as L from "../ui/workspace/layout-model";
 import { count, focusedMotions, hasCount, holdCount } from "./motions";
 import { startVisual } from "./visual";
+import { askToCleanArchive, daysText } from "../archive-cleanup";
+import { closeTab } from "../ui/workspace/close-tab";
 import { activateTab, closeTab as closeTabModel, cycleTab, openTab, selectTabIndex } from "../ui/workspace/tabs-model";
 import { composerHandle } from "../ui/agent/composer-handle";
 import { isDelegatedAgent } from "@getpaseo/protocol/agent-labels";
@@ -344,10 +346,10 @@ export const COMMANDS: Command[] = [
     run: (c) => c.ui.actions.updateLayout((l) => L.updateLeaf(l, l.focus, (t) => (hasCount() ? selectTabIndex(t, count() - 1) : cycleTab(t, 1)))) },
   { id: "tab.previous", title: "Previous tab", short: "previous", group: "Tabs", keys: ["g T", "space b p"], hidden: true, when: (c) => !!tabsOf(c),
     run: (c) => c.ui.actions.updateLayout((l) => L.updateLeaf(l, l.focus, (t) => cycleTab(t, -count()))) },
-  { id: "tab.close", title: "Close tab (it keeps running)", short: "close tab", group: "Tabs", keys: ["space x"], when: (c) => !!tabsOf(c)?.active,
+  { id: "tab.close", title: "Close tab (archives its agent)", short: "close tab", group: "Tabs", keys: ["space x"], when: (c) => !!tabsOf(c)?.active && !pickerVisible(c),
     run: (c) => {
       const { hostId, workspaceId } = selection(c);
-      c.ui.actions.closeTab(tabsKey(hostId!, workspaceId!));
+      closeTab(c, hostId!, workspaceId!);
     } },
   { id: "tab.pick", title: "Open an agent or terminal here", short: "open here", group: "Tabs", keys: ["+", "space b o"], when: (c) => !!selection(c).workspace,
     run: (c) => {
@@ -554,9 +556,13 @@ export const COMMANDS: Command[] = [
     when: (c) => Object.values(selection(c).host?.agents ?? {}).some((a) => (a.pendingPermissions?.length ?? 0) > 0),
     run: (c) => c.ui.actions.openModal({ kind: "permissions" }) },
   { id: "agent.archive", title: "Archive agent…", group: "Agent", keys: ["space a A"], when: hasAgent, run: (c) => {
-    const { agent, agentId } = selection(c);
-    c.ui.actions.openModal({ kind: "confirm", title: "Archive agent?", body: `"${agent?.title || "Untitled agent"}" will be archived and its tab closed. You can still find it in Paseo Desktop.`, confirmLabel: "Archive", action: "agent.archive", payload: agentId });
+    const { hostId, agent, agentId } = selection(c);
+    c.ui.actions.openModal({ kind: "confirm", title: "Archive agent?", body: `"${agent?.title || "Untitled agent"}" will be archived and its tab closed. You can still find it in Paseo Desktop.`, confirmLabel: "Archive", action: "agent.archive", payload: { hostId, agentId } });
   } },
+  { id: "agent.cleanArchive", title: "Delete old archived agents…", short: "clean archive", group: "Agent", keys: ["space a D"],
+    when: (c) => !!selection(c).hostId && c.settings.getState().settings.archiveDays > 0,
+    detail: (c) => `after ${daysText(c.settings.getState().settings.archiveDays)}`,
+    run: (c) => attempt(c, () => askToCleanArchive(c, selection(c).hostId!)) },
   // In the sidebar X archives the workspace under the cursor (see Sidebar), so it must not
   // also mean "delete this agent" there.
   { id: "agent.delete", title: "Delete agent…", group: "Agent", keys: ["X"],

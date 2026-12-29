@@ -79,7 +79,8 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 - The files panel starts open. Close and open it with its arrow or `C`; each device remembers.
 - After `/clear` the conversation starts on an empty screen, here and after a restart. The daemon keeps the earlier messages: Settings, Appearance, Clear screen on /clear shows them again.
 - Drag a tab along the bar to put it somewhere else; hold it at `‹` or `›` to go past the tabs that do not fit. Each device keeps its own order.
-- Closing a tab only hides it on this device; the agent or terminal keeps running. To stop an agent's turn, press `^X`, type `/stop`, or click `■ stop` next to what it is doing.
+- Closing an agent's tab (`x`) archives the agent, as in Paseo, and asks first while it is working. A subagent's or terminal's tab is only hidden on this device, and what is in it keeps running. To stop an agent's turn, press `^X`, type `/stop`, or click `■ stop` next to what it is doing.
+- Archived agents are deleted for good after 7 days, whichever app archived them. Settings, Agents changes the number of days, or keeps them. vaseo does this while it is open, and on each host only after you have agreed once with `Space a D`. The files that Claude Code, pi and the others keep themselves may stay.
 - Change any key under Settings, Keyboard. It warns when a key is already taken.
 - Archiving a worktree never uses force, and asks again when there is uncommitted work.
 - Theme, keys, settings and the host list follow you through `~/.config/vaseo/sync.json` on one host. Passwords, tabs and splits stay on each device.

@@ -26,6 +26,10 @@ export interface Settings {
   expandActivity: boolean;
   /** /clear also empties the conversation on screen; the daemon keeps the messages. */
   clearScreen: boolean;
+  /** Archived agents are deleted for good after this many days; 0 keeps them. */
+  archiveDays: number;
+  /** Hosts (their server ids) where you agreed to that. Nothing is deleted on another one. */
+  archiveCleanup: string[];
   sidebar: SidebarSize;
   /** What the sidebar groups workspaces by. */
   groupBy: GroupBy;
@@ -45,6 +49,8 @@ export const TEXT_SIZES = { min: 9, max: 24 } as const;
 export const defaultTextSize = () => (TOUCH ? 15 : 14);
 export const clampTextSize = (n: number) => Math.min(TEXT_SIZES.max, Math.max(TEXT_SIZES.min, Math.round(n)));
 
+export const clampArchiveDays = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.min(3650, Math.max(0, Math.ceil(n))) : 0);
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: DEFAULT_THEME,
   transparent: false,
@@ -53,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showThoughts: false,
   expandActivity: false,
   clearScreen: true,
+  archiveDays: 7,
+  archiveCleanup: [],
   sidebar: "normal",
   groupBy: "project",
   panelSide: "right",
@@ -81,6 +89,9 @@ export function sanitizeSettings(raw: unknown): Settings {
     showThoughts: bool("showThoughts"),
     expandActivity: bool("expandActivity"),
     clearScreen: bool("clearScreen"),
+    // A value that cannot be read keeps everything: the other way round loses conversations.
+    archiveDays: r.archiveDays === undefined ? DEFAULT_SETTINGS.archiveDays : clampArchiveDays(r.archiveDays),
+    archiveCleanup: Array.isArray(r.archiveCleanup) ? r.archiveCleanup.filter((x) => typeof x === "string") : [],
     sidebar: r.sidebar === "narrow" || r.sidebar === "wide" ? r.sidebar : "normal",
     groupBy: GROUP_BY.find((g) => g === r.groupBy) ?? DEFAULT_SETTINGS.groupBy,
     panelSide: r.panelSide === "left" ? "left" : "right",

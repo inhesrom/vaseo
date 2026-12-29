@@ -19,7 +19,7 @@ export interface Entry {
 export type SyncDoc = Record<string, Entry>;
 
 /** Settings that make sense everywhere. The shell is a program on one machine, so it stays there. */
-const SHARED = ["theme", "transparent", "reduceMotion", "keyHints", "showThoughts", "expandActivity", "clearScreen", "sidebar", "groupBy", "panelSide", "agentDefaults", "keymap"] as const satisfies (keyof Settings)[];
+const SHARED = ["theme", "transparent", "reduceMotion", "keyHints", "showThoughts", "expandActivity", "clearScreen", "archiveDays", "archiveCleanup", "sidebar", "groupBy", "panelSide", "agentDefaults", "keymap"] as const satisfies (keyof Settings)[];
 const STATE_FILE = join(CONFIG_DIR, "sync-state.json");
 const EVERY_MS = 30_000;
 

@@ -1,6 +1,7 @@
 import type { CliRenderer } from "@opentui/core";
 import { createRoot } from "@opentui/react";
 import { AppRoot, createAppState } from "../app-root";
+import { startArchiveCleanup } from "../archive-cleanup";
 import { startSync } from "../sync";
 import { persistUiState } from "../stores/persist";
 import { TOUCH } from "../util/touch";
@@ -20,6 +21,7 @@ export async function start(renderer: CliRenderer, session: BrowserTerminalSessi
     addEventListener("pagehide", stop);
     state.runtimes.start();
     startSync(state);
+    startArchiveCleanup(state);
   }
   createRoot(renderer).render(<AppRoot state={state} onQuit={() => state.ui.actions.toast("Close the browser tab to quit", "info")} />);
   mountImageLayer(renderer, document.getElementById("term")!, session.term);

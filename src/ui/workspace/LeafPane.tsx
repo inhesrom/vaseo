@@ -13,6 +13,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { FileView } from "../explorer/FileView";
 import { runCommand } from "../../keyboard/dispatch";
 import { useActions } from "../use-actions";
+import { closeTab } from "./close-tab";
 import { AgentPicker } from "./AgentPicker";
 import { parseTab, updateLeaf, type Leaf } from "./layout-model";
 import { LeafContext } from "./leaf-context";
@@ -50,7 +51,8 @@ export function LeafPane(props: {
   pickerCursor: number;
 }) {
   const t = useTheme();
-  const { ui } = useApp();
+  const app = useApp();
+  const { ui } = app;
   const { layoutKey, leaf, host, workspaceId, width, height, focused } = props;
   const area = useUi((s) => s.focus);
   const pickerOpen = useUi((s) => s.pickerOpen);
@@ -106,7 +108,7 @@ export function LeafPane(props: {
           focused={focused && area !== "sidebar" && area !== "panel" && area !== "btw"}
           pickerOpen={picking}
           onSelect={show}
-          onClose={(id) => ui.actions.closeTab(layoutKey, id, leaf.id)}
+          onClose={(id) => closeTab(app, hostId, workspaceId, id, leaf.id)}
           onRename={(tab) => ui.actions.openModal({ kind: "renameTab", hostId, tab })}
           // One strip for several splits has no order of its own to change.
           onMove={props.strip ? undefined : (id, to) => ui.actions.updateLayout((l) => updateLeaf(l, leaf.id, (s) => moveTab(s, id, to)), layoutKey)}
