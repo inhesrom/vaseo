@@ -13,7 +13,7 @@ export interface LineCommand {
 }
 
 export const LINE_COMMANDS: LineCommand[] = [
-  { names: ["q", "quit", "close"], title: "Close this tab or split", run: "tab.close" },
+  { names: ["q", "quit", "close"], title: "Close this tab, and archive its agent", run: "tab.close" },
   { names: ["qa", "quitall"], title: "Quit vaseo", run: "app.quit" },
   { names: ["vs", "vsplit"], title: "Split side by side", run: "win.vsplit" },
   { names: ["sp", "split"], title: "Split one above the other", run: "win.split" },

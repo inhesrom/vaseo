@@ -105,12 +105,25 @@ async function work(file: DiffFile, mode: ChangesMode, from: FileSources): Promi
   return compare(before, after);
 }
 
-/** A refreshed list keeps the diffs worked out before, as long as the daemon counts the same changes. */
-export function keepWorkedOut(before: DiffFile[], now: DiffFile[]): DiffFile[] {
-  const known = new Map(before.filter((f) => f.workedOutAt).map((f) => [f.path, f]));
+/** Failures in a row after which an earlier diff is no longer shown. While an agent is writing, one or two mean nothing. */
+const MISSES = 3;
+
+/** A refreshed list keeps the diffs worked out before for the same comparison. One that has changed since stays until its successor is there. */
+export function keepWorkedOut(before: DiffFile[], now: DiffFile[], mode: ChangesMode): DiffFile[] {
+  const known = new Map(before.filter((f) => f.workedOut?.mode === mode).map((f) => [f.path, f]));
   if (!known.size) return now;
   return now.map((f) => {
     const old = f.status === "too_large" ? known.get(f.path) : undefined;
-    return old && old.additions === f.additions && old.deletions === f.deletions ? { ...f, status: old.status, hunks: old.hunks, workedOutAt: old.workedOutAt } : f;
+    if (!old) return f;
+    const same = old.additions === f.additions && old.deletions === f.deletions;
+    return { ...f, status: old.status, hunks: old.hunks, workedOut: same ? old.workedOut : { ...old.workedOut!, at: 0 } };
   });
+}
+
+/** The file with what was found, or without when nothing was. */
+export function withWorkedOut(f: DiffFile, mode: ChangesMode, hunks: DiffHunk[] | null, now: number): DiffFile {
+  if (hunks) return { ...f, status: undefined, hunks, workedOut: { at: now, mode, misses: 0 } };
+  const misses = (f.workedOut?.misses ?? 0) + 1;
+  if (f.status !== "too_large" && misses < MISSES) return { ...f, workedOut: { at: 0, mode, misses } };
+  return { ...f, status: "too_large", hunks: [], workedOut: { at: now, mode, misses } };
 }

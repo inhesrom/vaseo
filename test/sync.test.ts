@@ -34,8 +34,9 @@ test("a theme from elsewhere must be all colours", () => {
 });
 
 /** Runs one device in its own process, with its own config folder, against a file in `shared`. */
-async function device(shared: string, script: string): Promise<unknown> {
+async function device(shared: string, script: string, synced?: SyncDoc): Promise<unknown> {
   const dir = mkdtempSync(join(tmpdir(), "vaseo-dev-"));
+  if (synced) await Bun.write(join(dir, "sync-state.json"), writeDoc(synced));
   const code = `
     import { existsSync, readFileSync, writeFileSync } from "node:fs";
     import { createAppState } from "./src/app-root";
@@ -85,4 +86,14 @@ test("a second device picks up theme, keys and hosts, and never a password", asy
   await device(shared, `await online(); s.settings.actions.update({ theme: "dracula" }); await s.runtimes.removeHost(s.runtimes.hosts()[1].id); await settle(1700);`);
   const last = await device(shared, `await online(); return [s.settings.getState().settings.theme, s.runtimes.hosts().length];`);
   expect(last).toEqual(["dracula", 1]);
+}, 20_000);
+
+test("a device that is updated later does not undo a setting that is new to it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "vaseo-shared-"));
+  const shared = join(dir, "sync.json");
+  await device(shared, `await online(); s.settings.actions.update({ archiveDays: 0, archiveCleanup: ["srv"] }); await settle(1700);`);
+  // It has synced before, with a version that did not know these settings.
+  const got = await device(shared, `await online(); const x = s.settings.getState().settings; return [x.archiveDays, x.archiveCleanup];`, { theme: { v: "nord", at: 5 } });
+  expect(got).toEqual([0, ["srv"]]);
+  expect(parseDoc(await Bun.file(shared).text()).archiveDays?.v).toBe(0);
 }, 20_000);

@@ -14,9 +14,11 @@ export function closeTab(app: App, hostId: string, workspaceId: string, id?: str
   const { ui, store } = app;
   const key = tabsKey(hostId, workspaceId);
   const layout = layoutOf(ui.getState(), key);
-  const leaf = (leafId && L.findLeaf(layout, leafId)) || L.focusedLeaf(layout);
-  const target = id ?? leaf.tabs.active;
-  if (!target) return;
+  const asked = (leafId && L.findLeaf(layout, leafId)) || L.focusedLeaf(layout);
+  const target = id ?? asked.tabs.active;
+  // A narrow screen has one strip for all splits, so the tab can be in another one.
+  const leaf = [asked, ...L.leaves(layout.root)].find((x) => target && x.tabs.tabs.includes(target));
+  if (!target || !leaf) return;
   const { kind, ref } = L.parseTab(target);
   const agent = kind === "agent" ? store.getState().hosts[hostId]?.agents[ref] : undefined;
   const elsewhere = L.leaves(layout.root).some((x) => x.id !== leaf.id && x.tabs.tabs.includes(target));

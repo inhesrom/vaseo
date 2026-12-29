@@ -56,10 +56,10 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
   // The daemon leaves files out of a large comparison: work out the one under the cursor before it is opened.
   const under = files[cur];
   useEffect(() => {
-    if (!focused || under?.status !== "too_large" || under.workedOutAt) return;
+    if (!focused || under?.status !== "too_large" || under.workedOut) return;
     const wait = setTimeout(() => void rt?.loadFileDiff(workspaceId, under.path), 120);
     return () => clearTimeout(wait);
-  }, [focused, under?.path, under?.status, under?.workedOutAt]);
+  }, [focused, under?.path, under?.status, under?.workedOut]);
 
   const open = (path?: string) => {
     const target = path ?? live.current.files[Math.min(cursorRef.current, live.current.files.length - 1)]?.path;

@@ -11,8 +11,8 @@ import type { HostConfig } from "../config/hosts";
 import { log } from "../log";
 import type { SyncFile } from "../sync";
 import { changesKey, timelineKey, type HostTerminal, type SessionStore } from "../stores/session";
-import { fileHunks, keepWorkedOut, linesOf } from "./file-diff";
-import { effectiveMode, emptyChanges, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type DiffFile, type PrComment } from "./changes";
+import { fileHunks, keepWorkedOut, linesOf, withWorkedOut } from "./file-diff";
+import { effectiveMode, repoOfPr, toCheckoutInfo, toDiffFiles, toPrComments, toPrState, type ChangesMode, type DiffFile, type PrComment } from "./changes";
 import { MAX_VIEW_BYTES, toDirEntries, toFileContent, type FileContent } from "./files";
 import { withAccountNumbers, type UsageReport } from "./usage";
 import { usualProtocol, type Plan } from "../ui/new-workspace/model";
@@ -793,14 +793,12 @@ export class HostRuntime {
       a.updateChanges(key, (c) => ({ ...c, loading: false, error: "This workspace has no directory" }));
       return;
     }
-    const compared = () => effectiveMode(this.store.getState().changes[key] ?? emptyChanges());
-    const before = compared();
     if (opts.mode) a.updateChanges(key, (c) => ({ ...c, mode: opts.mode! }));
     a.updateChanges(key, (c) => ({ ...c, loading: true, cwd, ...(opts.pr ? { prLoading: true } : {}) }));
     const readDiff = async (mode: ChangesMode) => toDiffFiles((await this.api.daemon.getCheckoutDiff(cwd, { mode })) as never);
     const current = () => this.store.getState().changes[key]!;
     try {
-      const mode = compared();
+      const mode = effectiveMode(current());
       const [diff, pr, info] = await Promise.all([
         readDiff(mode),
         opts.pr ? this.api.daemon.checkoutPrStatus(cwd).then((p) => toPrState(p as never)).catch(() => null) : Promise.resolve(undefined),
@@ -810,7 +808,7 @@ export class HostRuntime {
         ...c,
         cwd,
         loading: false,
-        files: mode === before ? keepWorkedOut(c.files, diff.files) : diff.files,
+        files: keepWorkedOut(c.files, diff.files, mode),
         error: diff.error,
         diffTooLarge: diff.diffTooLarge,
         fetchedAt: Date.now(),
@@ -839,10 +837,11 @@ export class HostRuntime {
     const cwd = this.workspaceCwd(workspaceId);
     const state = this.store.getState().changes[key];
     const file = state?.files.find((f) => f.path === path);
-    if (!cwd || !state || !file || (file.status !== "too_large" && !file.workedOutAt)) return Promise.resolve();
-    if (file.workedOutAt && Date.now() - file.workedOutAt < maxAge) return Promise.resolve();
+    if (!cwd || !state || !file || (file.status !== "too_large" && !file.workedOut)) return Promise.resolve();
+    if (file.workedOut && Date.now() - file.workedOut.at < maxAge) return Promise.resolve();
     const mode = effectiveMode(state);
-    const id = `${key}:${mode}:${path}`;
+    // With the counts: once the file has changed, the answer to the last question does not help.
+    const id = `${key}:${mode}:${file.additions}:${file.deletions}:${path}`;
     const running = this.workingOut.get(id);
     if (running) return running;
     const work = this.workOutDiff(key, cwd, file, mode).finally(() => this.workingOut.delete(id));
@@ -884,9 +883,9 @@ export class HostRuntime {
     this.store.actions.updateChanges(key, (c) => (effectiveMode(c) !== mode ? c : {
       ...c,
       files: c.files.map((f) => {
-        // Another change may have arrived meanwhile; the next refresh asks again.
-        if (f.path !== file.path || f.additions !== file.additions || f.deletions !== file.deletions || (f.status !== "too_large" && !f.workedOutAt)) return f;
-        return { ...f, hunks: hunks ?? [], status: hunks ? undefined : "too_large", workedOutAt: Date.now() };
+        // It may have changed meanwhile; that is asked for on its own.
+        if (f.path !== file.path || f.additions !== file.additions || f.deletions !== file.deletions || (f.status !== "too_large" && !f.workedOut)) return f;
+        return withWorkedOut(f, mode, hunks, Date.now());
       }),
     }));
   }

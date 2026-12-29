@@ -5,6 +5,7 @@ import { cleanArchive, expiredAgents, startArchiveCleanup } from "../src/archive
 import { sanitizeSettings, type Settings } from "../src/config/settings";
 import type { HostRuntime } from "../src/paseo/host-runtime";
 import { layoutOf } from "../src/stores/ui";
+import { closeTab } from "../src/ui/workspace/close-tab";
 import * as L from "../src/ui/workspace/layout-model";
 
 const at = new Date().toISOString();
@@ -29,6 +30,7 @@ function setup(settings: Partial<Settings> = {}, history: object[] = []) {
   const runtime = {
     openTimeline: () => () => {}, loadChanges: async () => {}, listDir: async () => {},
     providers: async () => ({ entries: [] }), mentionFiles: async () => [],
+    readFile: async () => ({ kind: "text", text: "x", size: 1, truncated: false }),
     archive: async (id: string) => {
       await Bun.sleep(5);
       if (host.refuse) throw new Error(host.refuse);
@@ -85,6 +87,7 @@ test("a working agent is archived only after asking", async () => {
   expect(c.ui.getState().modal).toMatchObject({ kind: "confirm", action: "agent.archive" });
   await c.press("Esc");
   expect([c.archived, c.tabs().includes("b")]).toEqual([[], true]);
+  await Bun.sleep(120); // not a key held down
   await c.press("x", "Enter");
   expect([c.archived, c.tabs().includes("b")]).toEqual([["b"], false]);
 });
@@ -100,6 +103,25 @@ test("a subagent's tab, and one of two tabs of an agent, only close", async () =
   await c.press("x");
   expect(c.archived).toEqual([]);
   expect(L.leaves(layoutOf(c.ui.getState(), "h:w").root).some((x) => x.tabs.tabs.includes("a"))).toBe(true);
+});
+
+test("holding x closes one tab, not all of them", async () => {
+  const c = await mount();
+  c.store.actions.setAgents("h", ["1", "2", "3"].map((id) => agent(id)) as never);
+  await c.settle();
+  for (let i = 0; i < 5; i++) c.t.mockInput.pressKey("x");
+  await c.settle();
+  expect(c.archived).toHaveLength(1);
+});
+
+test("a tab is closed in the split it is in, whichever strip was clicked", async () => {
+  const c = await mount();
+  await c.activate("a");
+  c.ui.actions.updateLayout((l) => L.splitLeaf(l, "row", "file:x.ts"));
+  await c.settle();
+  closeTab(c.state, "h", "w", "a", layoutOf(c.ui.getState(), "h:w").focus);
+  await c.settle();
+  expect(c.archived).toEqual(["a"]);
 });
 
 test("the tab comes back when the host refuses", async () => {

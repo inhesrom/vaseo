@@ -3,9 +3,10 @@ import { testRender } from "@opentui/react/test-utils";
 import { demoState, HOST, seed, seedPanel } from "../scripts/demo-data";
 import { AppRoot } from "../src/app-root";
 import { cursorLine } from "../src/keyboard/cursor";
+import { commandContext } from "../src/keyboard/dispatch";
 import { focusedMotions } from "../src/keyboard/motions";
 import type { DiffFile, DiffHunk } from "../src/paseo/changes";
-import { agrees, compare, fileHunks, keepWorkedOut, linesOf, undo, type FileSources } from "../src/paseo/file-diff";
+import { agrees, compare, fileHunks, keepWorkedOut, linesOf, undo, withWorkedOut, type FileSources } from "../src/paseo/file-diff";
 import { itemsBetween, layoutRows } from "../src/ui/changes/rows";
 
 const file = (extra: Partial<DiffFile> = {}): DiffFile => ({ path: "a.ts", isNew: false, isDeleted: false, additions: 0, deletions: 0, status: "too_large", hunks: [], ...extra });
@@ -54,10 +55,21 @@ describe("working out a diff the daemon left out", () => {
     expect(agrees({ additions: 3, deletions: 2 }, compare(["a"], ["b", "c"])!)).toBe(true); // git paired lines differently
   });
 
-  test("a refresh keeps it while the counts stay the same", () => {
-    const done = file({ additions: 1, status: undefined, hunks: compare([], ["x"])!, workedOutAt: 5 });
-    expect(keepWorkedOut([done], [file({ additions: 1 })])[0]!.hunks).toBe(done.hunks);
-    expect(keepWorkedOut([done], [file({ additions: 2 })])[0]!.status).toBe("too_large");
+  test("a refresh keeps it, but not for another comparison", () => {
+    const done = withWorkedOut(file({ additions: 1 }), "base", compare([], ["x"]), 5);
+    expect(keepWorkedOut([done], [file({ additions: 1 })], "base")[0]).toEqual(done);
+    expect(keepWorkedOut([done], [file({ additions: 1 })], "all")[0]!.status).toBe("too_large");
+    const changed = keepWorkedOut([done], [file({ additions: 2 })], "base")[0]!;
+    expect([changed.hunks, changed.additions, changed.workedOut!.at]).toEqual([done.hunks, 2, 0]); // still shown, and due again
+  });
+
+  test("what is on screen outlasts a miss or two, not more", () => {
+    let f = withWorkedOut(file({ additions: 1 }), "base", compare([], ["x"]), 5);
+    const seen = [];
+    for (let i = 0; i < 3; i++) seen.push((f = withWorkedOut(f, "base", null, 9)).status);
+    expect(seen).toEqual([undefined, undefined, "too_large"]);
+    expect(f.hunks).toEqual([]);
+    expect(withWorkedOut(file(), "base", null, 9)).toMatchObject({ status: "too_large", workedOut: { at: 9 } });
   });
 });
 
@@ -138,11 +150,59 @@ test("a diff that was left out is asked for, and appears when it is there", asyn
   const c = await mount(file({ isNew: true, additions: 3 }), (p) => asked.push(p));
   expect(asked).toContain("a.ts");
   expect(c.frame()).not.toContain("too large");
-  c.store.actions.updateChanges(c.key, (s) => ({ ...s, files: [file({ isNew: true, additions: 3, status: undefined, hunks: compare([], ["one", "two", "three"])!, workedOutAt: Date.now() })] }));
+  c.store.actions.updateChanges(c.key, (s) => ({ ...s, files: [file({ isNew: true, additions: 3, status: undefined, hunks: compare([], ["one", "two", "three"])!, workedOut: { at: Date.now(), mode: "base", misses: 0 } })] }));
   await c.settle();
   expect(c.frame()).toContain("three");
-  c.store.actions.updateChanges(c.key, (s) => ({ ...s, files: [file({ additions: 3, workedOutAt: Date.now() })] }));
+  c.store.actions.updateChanges(c.key, (s) => ({ ...s, files: [file({ additions: 3, workedOut: { at: Date.now(), mode: "base", misses: 0 } })] }));
   await c.settle();
   expect(c.frame()).toContain("over 2 MB");
   expect(c.frame()).toContain("Open the file");
+});
+
+test("copying in Visual mode reads lines that were never on screen", async () => {
+  const c = await mount(big());
+  const copied: string[] = [];
+  commandContext()!.copy = (text) => void copied.push(text);
+  for (const k of ["1", "0", "0", "G", "V", "2", "0", "0", "j", "y"]) {
+    c.t.mockInput.pressKey(k.toLowerCase(), { shift: k !== k.toLowerCase() });
+    await c.settle();
+  }
+  for (let i = 0; i < 40 && !copied.length; i++) await c.settle();
+  expect(copied[0]!.split("\n")).toEqual(Array.from({ length: 201 }, (_, i) => `const row = ${i + 99}`));
+});
+
+test("a mouse selection keeps its first line while it scrolls the diff along", async () => {
+  const c = await mount(big());
+  const box = c.view().box!()!;
+  const { x, y, height } = box.viewport;
+  await c.t.mockMouse.pressDown(x + 8, y + 2);
+  await c.t.mockMouse.moveTo(x + 20, y + 5);
+  for (let top = 0; top <= height * 8; top += 5) {
+    box.scrollTo(top);
+    await c.t.renderOnce();
+  }
+  await c.t.mockMouse.moveTo(x + 20, y + 6);
+  await c.t.renderOnce();
+  const text = c.t.renderer.getSelection()!.getSelectedText();
+  await c.t.mockMouse.release(x + 20, y + 6);
+  expect(text).toContain("row = 2\n");
+  expect(text).toContain(`row = ${height * 4}\n`);
+});
+
+test("a diff that gets shorter while its end is on screen shows its new end, without React complaining", async () => {
+  const c = await mount(big());
+  const box = c.view().box!()!;
+  box.scrollTo(box.scrollHeight);
+  await c.settle();
+  const said: string[] = [];
+  const log = console.error;
+  console.error = (...a) => void said.push(String(a[0]));
+  try {
+    c.store.actions.updateChanges(c.key, (s) => ({ ...s, files: [file({ isNew: true, additions: 100, status: undefined, hunks: compare([], lines(100, "const row ="))! })] }));
+    await c.settle();
+    expect(c.frame()).toContain("const row = 100");
+  } finally {
+    console.error = log;
+  }
+  expect(said.filter((x) => x.includes("flushSync"))).toEqual([]);
 });

@@ -3,7 +3,7 @@
  */
 import { TOUCH } from "../../util/touch";
 import { TextAttributes, type ScrollBoxRenderable } from "@opentui/core";
-import { flushSync, useKeyboard } from "@opentui/react";
+import { flushSync, useKeyboard, useRenderer } from "@opentui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { viewShouldIgnore } from "../../keyboard/dispatch";
 import { changesKey } from "../../stores/session";
@@ -49,7 +49,7 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
     if (file?.path !== path) return;
     for (const d of [0, 1, -1]) {
       const near = files[(index + d + files.length) % files.length]!;
-      if (near.status !== "too_large" && !near.workedOutAt) continue;
+      if (near.status !== "too_large" && !near.workedOut) continue;
       void runtimes.get(hostId)?.loadFileDiff(workspaceId, near.path, d ? undefined : WORKED_OUT_MS);
     }
   }, [hostId, workspaceId, path, file]);
@@ -65,7 +65,7 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
     if (ui.getState().focus !== "main" || !mine()) return;
     if (scrollKeys(k, focusedMotions(ui.getState()), height)) return;
     if (!k.ctrl && !k.meta && !k.option && !k.shift) {
-      if (k.name === "o" && !action && file?.workedOutAt && openFile) return openFile();
+      if (k.name === "o" && !action && file?.workedOut && openFile) return openFile();
       if (k.name === "o" && action) return action.open({ ui, store, runtimes }, hostId, workspaceId);
       if (k.name === "r" && drawable) return preview({ ui }, path);
     }
@@ -87,20 +87,30 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
   // Long lines wrap, so places are counted in rows.
   const layout = useMemo(() => layoutRows(file?.hunks ?? [], codeW), [file, codeW]);
   // Only the rows near the screen are drawn: the screen it is on, one before it and at least one
-  // after it. The next ones are there before you reach them. `screen` changes once per screenful.
+  // after it, so the next ones are there before you reach them. Counted in screenfuls.
   const page = Math.max(1, height);
-  const [screen, setScreen] = useState(0);
+  const renderer = useRenderer();
+  const [[from, to], setDrawn] = useState<[number, number]>([0, 0]);
   useEffect(() => {
     const bar = scrollRef.current?.verticalScrollBar;
     if (!bar) return;
+    let drawn: [number, number] = [-1, -1];
+    const look = () => {
+      const at = Math.floor((scrollRef.current?.scrollTop ?? 0) / page);
+      // Selected text is read from what is drawn, so while the mouse selects nothing goes away.
+      const next: [number, number] = renderer.getSelection()?.isDragging ? [Math.min(drawn[0], at), Math.max(drawn[1], at)] : [at, at];
+      if (next[0] === drawn[0] && next[1] === drawn[1]) return;
+      drawn = next;
+      setDrawn(next);
+    };
     // In step with the scrolling, so that a jump never shows an empty screen first.
-    const moved = () => flushSync(() => setScreen(Math.floor((scrollRef.current?.scrollTop ?? 0) / page)));
-    setScreen(Math.floor((scrollRef.current?.scrollTop ?? 0) / page));
+    const moved = () => flushSync(look);
+    look();
     bar.on("change", moved);
     return () => void bar.off("change", moved);
   }, [page]);
-  const near = Math.min(screen, Math.floor(layout.total / page));
-  const [first, last] = itemsBetween(layout, (near - 1) * page, (near + 3) * page);
+  const end = Math.floor(layout.total / page);
+  const [first, last] = itemsBetween(layout, (Math.min(from, end) - 1) * page, (Math.min(to, end) + 3) * page);
   const view: Motions = {
     box: () => scrollRef.current,
     doc: path,
@@ -189,7 +199,7 @@ export function DiffView({ hostId, workspaceId, path, width, height }: { hostId:
           </box>
         ) : file.status === "binary" ? (
           <box flexShrink={0}><text fg={t.muted}>{"Binary file — no text diff"}</text></box>
-        ) : missing && !file.workedOutAt ? (
+        ) : missing && !file.workedOut ? (
           <box flexShrink={0}><text fg={t.muted}>{"Reading this file's changes…"}</text></box>
         ) : missing ? (
           <box flexShrink={0} flexDirection="column">

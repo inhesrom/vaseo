@@ -33,8 +33,14 @@ export interface DiffFile {
   deletions: number;
   /** "binary" and "too_large" have no hunks. The daemon says too_large when the whole comparison is; see file-diff.ts. */
   status?: "binary" | "ok" | "too_large";
-  /** epoch ms of trying to work out a diff the daemon left out; still too_large when that failed. */
-  workedOutAt?: number;
+  /** Set once vaseo tried to work out a diff the daemon left out; still too_large when it could not. */
+  workedOut?: {
+    /** epoch ms; 0 when the file has changed since, so that it is due again. */
+    at: number;
+    mode: ChangesMode;
+    /** Times in a row that it could not be done. */
+    misses: number;
+  };
   hunks: DiffHunk[];
 }
 
