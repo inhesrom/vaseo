@@ -199,7 +199,8 @@ export class HostRuntime {
 
   /** Connects again, with another password or address if `config` has one. */
   reconnect(config: HostConfig) {
-    const same = config.url === this.config.url && config.password === this.config.password;
+    const moved = config.url !== this.config.url;
+    const same = !moved && config.password === this.config.password;
     this.config = config;
     if (this.disposed) return;
     if (same && this.client) return this.redial();
@@ -211,6 +212,10 @@ export class HostRuntime {
     this.wired = false;
     this.lastStatus = "idle";
     this.lastSig = "";
+    if (moved) {
+      this.homeDir = null;
+      for (const cache of [this.imageCache, this.commandCache, this.mentionCache]) cache.clear();
+    }
     this.openClient();
     for (const [agentId, { refs }] of [...this.timelines]) this.listen(agentId, refs);
   }
@@ -299,7 +304,9 @@ export class HostRuntime {
   }
 
   private async refreshProjects() {
-    const res = await this.api.projects.list();
+    const { api } = this;
+    const res = await api.projects.list();
+    if (api !== this.client) return;
     this.store.actions.setProjects(this.id, res.projects);
   }
 
@@ -307,7 +314,9 @@ export class HostRuntime {
     const a = this.store.actions;
     const api = this.api;
 
+    // An answer that comes after the host got another address is about the wrong daemon.
     const agents = await api.agents.list({ subscribe: {} });
+    if (api !== this.client) return;
     a.setAgents(this.id, agents.entries.map((e) => e.agent));
     this.cleanups.push(
       agents.subscription.subscribe({
@@ -326,6 +335,7 @@ export class HostRuntime {
     );
 
     const workspaces = await api.workspaces.list({ subscribe: {} });
+    if (api !== this.client) return;
     a.setWorkspaces(this.id, workspaces.entries);
     this.cleanups.push(
       workspaces.subscription.subscribe({
@@ -369,6 +379,7 @@ export class HostRuntime {
     }
 
     await this.refreshProjects();
+    if (api !== this.client) return;
     const events = api.observeEvents(["project.update"]);
     this.cleanups.push(
       events.subscribe({

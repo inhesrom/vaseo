@@ -117,8 +117,9 @@ export function startSync({ settings, runtimes, store }: AppContextValue): () =>
       }
       const list = [...themes.values()];
       if (!same(list, customThemes)) settings.actions.setCustomThemes(list);
-      for (const [k, e] of Object.entries(doc)) {
-        if (!k.startsWith("host:")) continue;
+      // Removals last: a host with a new address is one gone and one added, and the last host cannot go.
+      const hosts = Object.entries(doc).filter(([k]) => k.startsWith("host:")).sort(([, a], [, b]) => Number(a.v === undefined) - Number(b.v === undefined));
+      for (const [k, e] of hosts) {
         const url = k.slice(5);
         if (!travels(url) || !/^wss?:\/\//.test(url)) continue;
         const have = runtimes.hosts().find((h) => h.url === url);
@@ -143,8 +144,9 @@ export function startSync({ settings, runtimes, store }: AppContextValue): () =>
     busy = true;
     try {
       for (let tries = 0; tries < 4; tries++) {
-        const mine = snapshot(known, current(), Date.now());
         const found = await file.read();
+        // After the wait, or a host changed meanwhile would come back.
+        const mine = snapshot(known, current(), Date.now());
         const theirs = found ? parseDoc(found.text) : {};
         const both = merge(theirs, mine);
         apply(both);

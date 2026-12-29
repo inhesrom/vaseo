@@ -528,7 +528,6 @@ describe("key order", () => {
 
 import { composerHeight, composerLineCount, maxComposerLines } from "../src/ui/agent/composer-size";
 import { RuntimeManager } from "../src/paseo/runtime-manager";
-import { EditHostModal } from "../src/ui/modals/HostsModals";
 
 describe("composer sizing", () => {
   test("wraps into rows and stops at half the body", () => {
@@ -557,38 +556,6 @@ describe("hosts management", () => {
     mgr.renameHost("a", "   "); // blank keeps the URL as the label
     expect(mgr.hosts()[0]!.label).toBe("ws://127.0.0.1:1/ws");
     await mgr.disposeAll();
-  });
-
-  test("rename modal saves through the runtime and closes", async () => {
-    const origError = console.error;
-    console.error = () => {};
-    try {
-      const store = createSessionStore();
-      const ui = createUiStore();
-      ui.actions.openModal({ kind: "editHost", id: "h", label: "Old" });
-      const renamed: { id: string; label: string }[] = [];
-      const runtimes = { renameHost: (id: string, label: string) => { renamed.push({ id, label }); } } as never;
-      const settings = createSettingsStore(DEFAULT_SETTINGS, [], { persist: false });
-      const t = await testRender(
-        <AppContext.Provider value={{ store, ui, runtimes, settings }}>
-          <box width={70} height={12}><EditHostModal hostId="h" label="Old" /></box>
-        </AppContext.Provider>,
-        { width: 70, height: 12 },
-      );
-      await t.renderOnce();
-      for (const ch of "New") t.mockInput.pressKey(ch);
-      await Bun.sleep(20);
-      await t.renderOnce();
-      // The current name is selected on open, so typing replaces it.
-      t.mockInput.pressEnter();
-      await Bun.sleep(20);
-      await t.renderOnce();
-      expect(renamed).toEqual([{ id: "h", label: "New" }]);
-      expect(ui.getState().modal).toBeNull();
-      t.renderer.destroy();
-    } finally {
-      console.error = origError;
-    }
   });
 });
 

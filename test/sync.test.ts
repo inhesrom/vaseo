@@ -88,6 +88,27 @@ test("a second device picks up theme, keys and hosts, and never a password", asy
   expect(last).toEqual(["dracula", 1]);
 }, 20_000);
 
+test("a host with a new address moves on the other devices, also when it is their only one", async () => {
+  const shared = join(mkdtempSync(join(tmpdir(), "vaseo-shared-")), "sync.json");
+  const edit = await device(shared, `
+    s.runtimes.addHost({ id: "box", label: "devbox", url: "wss://z-old.x.ts.net/ws" });
+    await online();
+    s.runtimes.editHost("box", { label: "devbox", url: "wss://a-new.x.ts.net/ws", password: "s3cret" });
+    await settle(1700);
+    return s.runtimes.hosts().map((h) => [h.id, h.url]);`);
+  expect(edit).toEqual([["local", "ws://127.0.0.1:9/ws"], ["box", "wss://a-new.x.ts.net/ws"]]);
+  expect(await Bun.file(shared).text()).not.toContain("s3cret");
+  for (const old of ["wss://z-old.x.ts.net/ws", "wss://0-old.x.ts.net/ws"]) {
+    const doc = parseDoc(await Bun.file(shared).text());
+    await Bun.write(shared, writeDoc({ ...doc, [`host:${old}`]: { at: Date.now() } }));
+    const got = await device(shared, `
+      s.runtimes.file = { defaultHostId: "local", hosts: [{ id: "local", label: "x", url: ${JSON.stringify(old)} }] };
+      await online();
+      return s.runtimes.hosts().map((h) => h.url);`, { [`host:${old}`]: { v: { label: "x" }, at: 1 } });
+    expect(got).toEqual(["wss://a-new.x.ts.net/ws"]);
+  }
+}, 20_000);
+
 test("a device that is updated later does not undo a setting that is new to it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "vaseo-shared-"));
   const shared = join(dir, "sync.json");

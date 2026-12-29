@@ -56,7 +56,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 | In the sidebar | `x` hides a workspace, `U` lists the hidden ones, `u` unhides one. `r` marks as read, `R` as unread. `c` renames. `m` has the rest, with the same keys |
 | `Space b r`, or right-click a tab | Rename an agent or terminal |
 | `Space u` | How much of each subscription is used, and when it resets |
-| `Space h h` | Edit hosts: add, rename, reconnect, remove, switch |
+| `Space h h` | Edit hosts: add, change address, name or password, reconnect, remove, switch |
 | `gt` `gT` `3gt` | Change tabs |
 | `N` or `Space n` / `A` | New workspace / add a folder |
 | `Space g d` / `Space g p` / `Space g w` | Changes / pull request / new worktree |
