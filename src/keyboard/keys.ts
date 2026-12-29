@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /** Key spec matching: "ctrl+k", "shift+tab", "?", "q", "G" (= shift+g), "ctrl+,", and sequences: "space w v", "g t". */
 export interface KeyLike {
   name: string;

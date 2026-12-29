@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Pure reducer that folds a fetched timeline page plus live `agent_stream`
  * events into a flat list of renderable entries.

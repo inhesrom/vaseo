@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { TOUCH } from "../util/touch";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { basename, dirname, join } from "node:path";

@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { BoxRenderable, TextRenderable, type CliRenderer, type MarkdownOptions, type SyntaxStyle } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
 import { useMemo } from "react";

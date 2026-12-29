@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Every app action is a named command. The palette, the help screen, key handling and
  * user keymaps (settings.keymap) all read this one registry — the Desktop app's

@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Syntax colours for the diff view. The daemon tokenizes each line (a style class per
  * token); this turns a class into a theme colour and wraps tokens to the row's width.

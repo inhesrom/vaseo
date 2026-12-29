@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * The made-up workspace the README screenshots and the demo recording draw: one checkout
  * app, four agents, a real-looking diff. Nothing here touches a daemon or private data.

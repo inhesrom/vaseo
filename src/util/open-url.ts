@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { openTab } from "#platform";
 
 /** Opens an http(s) URL in the user's browser; false if it isn't a web URL or can't launch. */

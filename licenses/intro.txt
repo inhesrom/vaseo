@@ -1,0 +1,30 @@
+THIRD-PARTY LICENSES
+
+vaseo itself is under the Apache License 2.0; see LICENSE and NOTICE. Its releases, and
+vendor/opentui-web in its source, also contain the software below, under that software's own
+licenses. This file is written by scripts/licenses.ts.
+
+Source code and relinking
+
+vaseo's source for each release is the matching tag at https://github.com/inhesrom/vaseo.
+
+FFmpeg 9.0.2 (LGPL-2.1-or-later) is linked, unmodified, into the OpenTUI native library that the
+vaseo program carries. Source: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz. OpenTUI's source and
+its FFmpeg build script are at https://github.com/anomalyco/opentui (tag v0.9.19,
+packages/native/scripts/build-ffmpeg.ts). To use a changed FFmpeg: rebuild that library, put it in
+place of the one in node_modules/@opentui/core-<platform>, and run `bun run build` in vaseo's source.
+The browser build of OpenTUI in vendor/opentui-web is built without FFmpeg.
+
+JavaScriptCore and WebKit (LGPL-2) and TinyCC (LGPL-2.1) are linked into Bun 1.4.2, the runtime that
+the vaseo program carries. Source: https://github.com/oven-sh/bun (tag bun-v1.4.2),
+https://github.com/oven-sh/WebKit and https://github.com/TinyCC/tinycc. To use a changed version:
+rebuild Bun as its license text below describes, and run `bun run build` in vaseo's source with it.
+
+You may modify these libraries for your own use, and reverse engineer vaseo to debug such changes.
+
+elkjs (EPL-2.0) is included unmodified, inside beautiful-mermaid. Source:
+https://github.com/kieler/elkjs. It comes without warranty from its contributors, who accept no
+liability for damages. Any terms in vaseo's license that differ from EPL-2.0 are offered by vaseo's
+authors alone.
+
+This software is based in part on the work of the Independent JPEG Group.

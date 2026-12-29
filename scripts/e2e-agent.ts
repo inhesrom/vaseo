@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Real end-to-end check against the local daemon: create an agent (cheap model) in a scratch
  * directory, wait for its reply, send a follow-up, then archive it. Exercises the same

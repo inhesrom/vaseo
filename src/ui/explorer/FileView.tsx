@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * One file's contents, as a tab. Plain text with a
  * line-number gutter, or Markdown and HTML as the document they describe; large files are cut at a size cap, binary files say so.

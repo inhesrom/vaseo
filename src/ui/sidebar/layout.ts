@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import type { SidebarRow } from "./model";
 import { TOUCH } from "../../util/touch";
 

@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Slash commands typed into the composer ("/fork"). Kept pure apart from the action
  * bodies, so the matching rules (partial names, ambiguity, arguments) are unit-tested.

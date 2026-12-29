@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { loadHosts, saveHosts, type HostConfig, type HostsFile } from "../config/hosts";
 import type { SessionStore } from "../stores/session";
 import type { SyncFile } from "../sync";

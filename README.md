@@ -109,4 +109,6 @@ To release, set `version` in `package.json`, commit, and push a matching tag (`v
 
 ## Credits
 
-vaseo started as a copy of [patteo](https://github.com/achintya-7/patteo) by Achintya (Apache-2.0). The browser renderer builds on work in [BLamy/opentui](https://github.com/BLamy/opentui) (MIT). See [`NOTICE`](NOTICE).
+vaseo started as a copy of [patteo](https://github.com/achintya-7/patteo) by Achintya (Apache-2.0). The browser renderer builds on work in [BLamy/opentui](https://github.com/BLamy/opentui) (MIT).
+
+vaseo is an independent project, not affiliated with or endorsed by Paseo or patteo. It is under the [Apache License 2.0](LICENSE); see [`NOTICE`](NOTICE), and [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt) for the software it includes. After changing a dependency, update that file with `bun run licenses`.

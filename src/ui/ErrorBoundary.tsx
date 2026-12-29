@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { Component, type ReactNode } from "react";
 import { log } from "../log";
 import { catppuccinMocha } from "../theme/theme";

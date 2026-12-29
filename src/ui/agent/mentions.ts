@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * `@path` mentions in the composer: which token the cursor is in, which files match it, and
  * the text after picking one. Pure, so the matching rules are unit-tested.

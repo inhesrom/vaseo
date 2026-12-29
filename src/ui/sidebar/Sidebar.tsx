@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { useKeyboard } from "@opentui/react";
 import { listMove } from "../../keyboard/motions";
 import { runCommand, viewShouldIgnore } from "../../keyboard/dispatch";

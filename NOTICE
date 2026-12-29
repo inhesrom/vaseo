@@ -2,8 +2,13 @@ vaseo
 Copyright 2026 Ian Hersom
 
 vaseo is derived from patteo (https://github.com/achintya-7/patteo), Apache License 2.0. It has been
-renamed and changed; the original notice follows. The browser build of OpenTUI in vendor/opentui-web
-includes changes from https://github.com/BLamy/opentui (MIT).
+renamed and changed; the original notice follows. Files changed from patteo say so in their first lines,
+except README.md, package.json and bun.lock, which are changed too. The browser build of OpenTUI in
+vendor/opentui-web includes changes from https://github.com/BLamy/opentui (MIT).
+
+vaseo is an independent project. It is not affiliated with or endorsed by Paseo or patteo.
+
+Other software included in vaseo, with its licenses: THIRD_PARTY_LICENSES.txt.
 
 ---
 

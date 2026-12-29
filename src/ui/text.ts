@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Truncates to `width` terminal cells with an ellipsis (ASCII/BMP approximation).
  * Newlines/tabs become spaces; runs of spaces are kept so indentation survives.

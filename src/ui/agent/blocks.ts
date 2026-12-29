@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Groups timeline entries into what the reader scans: the user's message, the agent's
  * answer, and runs of activity (thoughts, tools, todos) between them. Finished activity

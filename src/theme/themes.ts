@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Built-in themes as semantic tokens. Palettes follow each theme's published colors.
  * Components only use tokens (see Theme), so a theme is just this mapping.

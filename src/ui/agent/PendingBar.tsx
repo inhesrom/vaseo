@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * One line above the composer when the open agent is waiting on you: a question to answer
  * or a permission to review. The modal is one key (p) away; this makes sure you can see

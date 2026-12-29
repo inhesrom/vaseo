@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Pure per-workspace tab model (agent tabs), after the Desktop app's
  * workspace-tabs model: tabs belong to a workspace, with an active tab and MRU order.

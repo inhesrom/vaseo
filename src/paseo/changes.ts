@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Working-tree changes and pull-request state for a workspace, mapped from the daemon's
  * checkout payloads into the shape the TUI renders. Mapping is pure so it is testable.

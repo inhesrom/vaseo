@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { KeyEvent } from "@opentui/core";
 import { useRenderer } from "@opentui/react";
 import { grepFiles, type CommandCtx } from "./keyboard/commands";

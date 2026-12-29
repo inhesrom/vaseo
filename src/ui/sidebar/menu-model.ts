@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /** What the sidebar's context menu offers for a row, as pure data. */
 import type { PaseoAgent, PaseoProject, PaseoWorkspace } from "@getpaseo/client";
 import type { AgentTarget, SidebarMenuTarget } from "../../stores/ui";

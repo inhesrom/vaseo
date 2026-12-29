@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /** Sidebar actions that touch the daemon or the local list, shared by the keys and the context menu. */
 import type { RuntimeManager } from "../../paseo/runtime-manager";
 import type { SessionStore } from "../../stores/session";

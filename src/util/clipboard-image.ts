@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Reading an image off the clipboard, for "paste a screenshot into the message". The
  * clipboard has no portable API, so this asks the platform's own tools and keeps the first

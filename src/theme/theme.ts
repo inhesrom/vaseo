@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { createContext, useContext } from "react";
 
 /** Semantic color tokens. Components never use raw colors. */

@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * One HostRuntime per configured daemon. This (and the rest of src/paseo/) is the
  * only code that talks to @getpaseo/client, so protocol churn stays contained.

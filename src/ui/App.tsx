@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import { cleanArchive } from "../archive-cleanup";

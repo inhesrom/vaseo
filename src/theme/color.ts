@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /** Blends two `#rgb` / `#rrggbb` colours; `amount` is how much of `a` (0..1). Undefined if either isn't hex. */
 export function mixHex(a: string, b: string, amount: number): string | undefined {
   const pa = parseHex(a);

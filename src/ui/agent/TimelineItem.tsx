@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Timeline rows, styled after opencode's session view: the user's message on a raised
  * block with a colored ┃ bar, the agent's answer as plain markdown, and its activity

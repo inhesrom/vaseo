@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Central key routing. App installs the context; every view calls viewShouldIgnore()
  * first, so a key is handled by exactly one owner:

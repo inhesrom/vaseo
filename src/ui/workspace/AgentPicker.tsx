@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import type { PaseoAgent } from "@getpaseo/client";
 import type { HostState, HostTerminal } from "../../stores/session";
 import { useTheme } from "../../theme/theme";

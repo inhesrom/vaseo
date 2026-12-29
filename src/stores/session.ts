@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { createStore } from "zustand/vanilla";
 import type { PaseoAgent, PaseoProject, PaseoWorkspace } from "@getpaseo/client";
 import type { HostConfig } from "../config/hosts";

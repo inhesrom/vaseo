@@ -1,4 +1,5 @@
 #!/bin/sh
+# Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 # vaseo installer for macOS and Linux. Run with --help for usage.
 set -eu
 
@@ -46,7 +47,7 @@ BIN="$PREFIX/bin/vaseo"
 SHARE="$PREFIX/share/vaseo"
 
 if [ "$UNINSTALL" = 1 ]; then
-  rm -rf "$BIN" "$SHARE/web" "$SHARE/LICENSE" "$SHARE/NOTICE"
+  rm -rf "$BIN" "$SHARE/web" "$SHARE/LICENSE" "$SHARE/NOTICE" "$SHARE/THIRD_PARTY_LICENSES.txt"
   rmdir "$SHARE" 2>/dev/null || true
   say "Removed vaseo from $PREFIX. Settings stay in ~/.config/vaseo."
   exit 0

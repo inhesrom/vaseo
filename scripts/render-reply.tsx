@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Renders an agent's most recent assistant reply through the app's Markdown component and prints the full frame.
  * Usage: bun scripts/render-reply.tsx [width] [match-text]

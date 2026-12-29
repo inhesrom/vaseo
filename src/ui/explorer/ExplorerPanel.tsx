@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * The right-hand workspace panel, after Paseo Desktop: Files | Changes | PR tabs over
  * one daemon-backed view of the checkout. Owns tab switching and the data polling the

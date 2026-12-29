@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * An agent's questions as one form: every question and its options are listed together, so you
  * can see the whole thing before answering. Picking an option on a single-choice question moves

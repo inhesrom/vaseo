@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { expect, test } from "bun:test";
 import { testRender } from "@opentui/react/test-utils";
 import { createAppState, AppRoot } from "../src/app-root";

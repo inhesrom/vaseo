@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * PR tab: the pull request for this branch — title, state, checks, review and merge
  * status — or, when there is none, the branch facts and the action to create one.

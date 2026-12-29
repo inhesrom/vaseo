@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Pure sidebar model: session state → flat list of rows (group headers and workspace rows).
  * Workspaces of every host share one list, grouped by project, by status, or not at all.

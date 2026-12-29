@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { describe, expect, test } from "bun:test";
 import { activateTab, closeTab, cycleTab, emptyTabs, moveTab, openTab, previousTab, pruneTabs, selectTabIndex } from "../src/ui/workspace/tabs-model";
 

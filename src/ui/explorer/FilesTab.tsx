@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Files tab: the workspace's directory tree (folders first, lazily listed through the
  * daemon), with git change markers. Enter opens a file in the main pane.

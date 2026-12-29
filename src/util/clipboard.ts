@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * The system clipboard, for selecting text and for pasting when a terminal forwards ⌘V
  * instead of pasting itself. Native tools first (they work in Terminal.app, which ignores

@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { createStore } from "zustand/vanilla";
 import * as L from "../ui/workspace/layout-model";
 import * as T from "../ui/workspace/tabs-model";

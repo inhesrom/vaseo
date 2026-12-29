@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Builds the release archives: one per platform, each with the standalone binary and the web client,
  * plus checksums.txt. Bun cross-compiles, so any machine can build them all.
@@ -42,7 +43,7 @@ if (import.meta.main) {
     const defines = target.startsWith("linux") ? ["--define", 'process.env.OPENTUI_LIBC="glibc"'] : [];
     await $`bun build --compile --minify --target=bun-${target} ${defines} ./src/index.tsx --outfile ${join(dir, "bin/vaseo")}`.quiet();
     cpSync("dist/web", join(share, "web"), { recursive: true });
-    for (const f of ["LICENSE", "NOTICE"]) cpSync(f, join(share, f));
+    for (const f of ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"]) cpSync(f, join(share, f));
 
     const name = archiveName(target);
     await $`tar -czf ${join(out, name)} -C ${dir} bin share`.env({ ...process.env, COPYFILE_DISABLE: "1" }).quiet();

@@ -1,3 +1,4 @@
+# Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 name: Release
 
 # Push a tag that matches package.json's version (v0.1.0) to publish a release.
@@ -51,6 +52,7 @@ jobs:
       - name: Unpack, check the version, load the web client
         run: |
           mkdir app && tar -xzf "release/vaseo-${{ matrix.target }}.tar.gz" -C app
+          for f in LICENSE NOTICE THIRD_PARTY_LICENSES.txt; do test -s "app/share/vaseo/$f"; done
           test "$(./app/bin/vaseo --version)" = "vaseo ${GITHUB_REF_NAME#v}"
           ./app/bin/vaseo web --port 8099 &
           curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o page.html http://127.0.0.1:8099/

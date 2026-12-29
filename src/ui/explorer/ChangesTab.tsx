@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Changes tab: the files that differ — by default the branch against its base (what the
  * PR contains), switchable to uncommitted or all. Enter opens one file's diff.

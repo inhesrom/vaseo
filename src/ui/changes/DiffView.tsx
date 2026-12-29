@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * One file's diff, as a tab. Esc closes it and returns to the panel it came from.
  */

@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /**
  * Prompt history, as in a shell: Up in an empty box recalls what you sent before, Up/Down
  * walk it, and walking past the newest entry gives back what you had been typing. Each agent has

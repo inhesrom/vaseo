@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { describe, expect, test } from "bun:test";
 import { claimHerdrRightClicks, herdrEnv, herdrRightClickArgs, startHerdrReporter, summarizeAgents, type HerdrIo } from "../src/integrations/herdr";
 import { createSessionStore } from "../src/stores/session";

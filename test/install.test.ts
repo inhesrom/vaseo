@@ -21,6 +21,7 @@ beforeAll(async () => {
   writeFileSync(join(stage, "bin/vaseo"), '#!/bin/sh\necho "vaseo 9.9.9"\n');
   chmodSync(join(stage, "bin/vaseo"), 0o755);
   writeFileSync(join(stage, "share/vaseo/web/index.html"), "<p>new</p>");
+  for (const f of ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES.txt"]) writeFileSync(join(stage, "share/vaseo", f), f);
   await $`tar -czf ${join(dir, asset)} -C ${stage} bin share`.quiet();
   archive = readFileSync(join(dir, asset));
   const files: Record<string, () => string | Uint8Array<ArrayBuffer>> = {

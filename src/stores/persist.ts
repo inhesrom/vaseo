@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "#platform";
 import { dirname, join } from "node:path";
 import { CONFIG_DIR } from "../config/paths";
