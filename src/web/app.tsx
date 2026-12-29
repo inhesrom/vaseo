@@ -8,7 +8,7 @@ import { TOUCH } from "../util/touch";
 import { mountImageLayer } from "./image-layer";
 import { mountCopySheet } from "./copy-sheet";
 import { mountSignIn } from "./sign-in";
-import { mountThemeCss } from "./theme-css";
+import { mountThemeCss, type ThemedTerminal } from "./theme-css";
 import type { BrowserTerminalSession } from "./terminal-host";
 import { mountTextSize, type SizedTerminal } from "./text-size";
 import { mountTouch } from "./touch";
@@ -31,7 +31,7 @@ export async function start(renderer: CliRenderer, session: BrowserTerminalSessi
     const emit = host.emitData.bind(host);
     host.emitData = mountTouch(state, session.term, emit, () => session.host.fit());
   }
-  mountThemeCss(state);
+  mountThemeCss(state, session.term as unknown as ThemedTerminal);
   mountCopySheet(state);
   mountSignIn(state, () => session.term.focus());
   // For the browser checks in scripts/check-web.mjs.

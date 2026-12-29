@@ -3,6 +3,7 @@
  * WebAssembly build is installed here before the app (./app) is loaded.
  */
 import { createBrowserRenderer, type BrowserTerminalHost } from "@opentui/core/browser";
+import { drawFast, type DrawnTerminal } from "./fast-draw";
 import { createBrowserTerminalSession } from "./terminal-host";
 
 const touch = matchMedia("(pointer: coarse)").matches || new URLSearchParams(location.search).has("touch");
@@ -20,13 +21,14 @@ async function run() {
   const session = await createBrowserTerminalSession({
     surface: document.getElementById("term")!,
     themeMode: "dark",
-    theme: { background: "#1e1e2e", foreground: "#cdd6f4" },
+    theme: { background: "#1e1e2e", foreground: "#cdd6f4" }, // until ./theme-css knows the setting
     fontFamily: '"JetBrains Mono", "SF Mono", Menlo, Consolas, monospace',
     fontSize: touch ? 15 : 14, // the setting is applied by ./text-size
     scrollback: 0,
     autoFocus: !touch,
     ghosttyWasmUrl: `${base}ghostty-vt.wasm`,
   });
+  drawFast(session.term as unknown as DrawnTerminal);
   const renderer = await createBrowserRenderer(session.host as unknown as BrowserTerminalHost, {
     wasm: `${base}opentui.wasm`,
     useMouse: true,

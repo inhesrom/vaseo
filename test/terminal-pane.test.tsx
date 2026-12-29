@@ -3,6 +3,8 @@ import { testRender } from "@opentui/react/test-utils";
 import { createAppState, AppRoot } from "../src/app-root";
 import { sanitizeSettings } from "../src/config/settings";
 import type { HostRuntime } from "../src/paseo/host-runtime";
+import { findTheme } from "../src/theme/themes";
+import { splitLeaf } from "../src/ui/workspace/layout-model";
 
 const agent = (id: string, minutes: number, extra: object = {}) => ({ id, workspaceId: "w", title: `Agent ${id}`, status: "idle", provider: "claude", createdAt: new Date(minutes * 60_000).toISOString(), updatedAt: new Date(minutes * 60_000).toISOString(), ...extra });
 function setup() {
@@ -100,6 +102,42 @@ test("F2 starts a terminal, keys go to it, and Ctrl+\\ Ctrl+N or F2 gives the ke
     t.mockInput.pressKey("F2");
     await settle();
     expect([tabs()!.active, focus(), log.created.length]).toEqual(["term:new", "terminal", 1]);
+  } finally {
+    t.renderer.destroy();
+  }
+});
+
+test("a terminal has the colours of the theme, and follows it", async () => {
+  const { state } = setup();
+  state.store.actions.setTerminals("h", [{ id: "t", workspaceId: "w", name: "Terminal" }]);
+  const short = { ...findTheme("nord"), name: "short", bg: "#123", dim: "#112233", text: "#abcdefff" };
+  state.settings.actions.setCustomThemes([short]);
+  const t = await testRender(<AppRoot state={state} />, { width: 100, height: 20 });
+  const cell = async () => {
+    await Bun.sleep(25);
+    await t.renderOnce();
+    await Bun.sleep(25);
+    await t.renderOnce();
+    const span = t.captureSpans().lines.flatMap((l) => l.spans).find((s) => s.text.includes("screen of t"))!;
+    return [span.fg, span.bg].map((c) => `#${c.toInts().slice(0, 3).map((n) => n.toString(16).padStart(2, "0")).join("")}`);
+  };
+  try {
+    state.ui.actions.showTab("h:w", "term:t");
+    for (const name of ["catppuccin-mocha", "github-light"]) {
+      state.settings.actions.update({ theme: name });
+      const theme = findTheme(name);
+      expect(await cell()).toEqual([theme.text, theme.bg]);
+    }
+    state.settings.actions.update({ theme: "short" });
+    expect(await cell()).toEqual(["#abcdef", "#112233"]);
+    // In a split without the focus it is dimmed with the rest.
+    state.settings.actions.update({ theme: "nord" });
+    state.ui.actions.updateLayout((l) => splitLeaf(l, "row", null), "h:w");
+    expect(await cell()).toEqual([findTheme("nord").text, findTheme("nord").dim]);
+    // Nothing is painted where the terminal vaseo runs in should show through.
+    state.settings.actions.update({ theme: "nord", transparent: true });
+    await cell();
+    expect(t.captureSpans().lines.flatMap((l) => l.spans).find((s) => s.text.includes("screen of t"))!.bg.intent).toBe("default");
   } finally {
     t.renderer.destroy();
   }

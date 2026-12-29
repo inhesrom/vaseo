@@ -3,7 +3,8 @@ import { extend } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
 import type { HostRuntime } from "../../paseo/host-runtime";
 import { useApp, useUi } from "../../stores/context";
-import { useTheme } from "../../theme/theme";
+import { solidHex } from "../../theme/color";
+import { TRANSPARENT, useTheme } from "../../theme/theme";
 import { useFocusLeaf, useLeafFocused } from "./leaf-context";
 
 declare module "@opentui/react" {
@@ -14,7 +15,7 @@ declare module "@opentui/react" {
 extend({ "workspace-terminal": EmbeddedTerminalRenderable });
 
 /** One terminal on the daemon. Paseo and other clients can have the same one open. */
-export function TerminalPane({ hostId, terminalId, width, height }: { hostId: string; terminalId: string; width: number; height: number }) {
+export function TerminalPane({ hostId, terminalId, width, height, background }: { hostId: string; terminalId: string; width: number; height: number; background: string }) {
   const { ui, runtimes } = useApp();
   const t = useTheme();
   const mine = useLeafFocused();
@@ -28,6 +29,15 @@ export function TerminalPane({ hostId, terminalId, width, height }: { hostId: st
   const rows = Math.max(1, height);
   const size = useRef({ cols, rows });
   size.current = { cols, rows };
+
+  // What a program leaves uncoloured looks like the pane around it. A background that is set is always
+  // painted, so a see-through one is not set.
+  const clear = background === TRANSPARENT;
+  const defaultBackground = clear ? undefined : solidHex(background);
+  const defaultForeground = solidHex(t.text);
+  useEffect(() => {
+    view.current?.setDefaultColors({ defaultBackground, defaultForeground });
+  }, [defaultBackground, defaultForeground]);
 
   useEffect(() => {
     const runtime = runtimes.get(hostId);
@@ -80,14 +90,14 @@ export function TerminalPane({ hostId, terminalId, width, height }: { hostId: st
       focusLeaf();
       ui.actions.setFocus("terminal");
     }}>
-      <workspace-terminal ref={view} width={cols} height={rows}
+      <workspace-terminal ref={view} width={cols} height={rows} transparentBackground={clear}
         onTerminalResize={(c, r) => shell.current?.resize(c, r)}
         onData={(data, source) => {
           if (source === "response" && replaying.current) return;
           shell.current?.write(new TextDecoder().decode(data));
         }} />
       {status ? (
-        <box position="absolute" left={0} top={0} width={cols} height={rows} backgroundColor={t.bg}>
+        <box position="absolute" left={0} top={0} width={cols} height={rows} backgroundColor={background}>
           <text fg={t.muted} wrapMode="word">{status}</text>
         </box>
       ) : null}
