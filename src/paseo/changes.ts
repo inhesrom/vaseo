@@ -31,8 +31,10 @@ export interface DiffFile {
   isDeleted: boolean;
   additions: number;
   deletions: number;
-  /** "binary" and "too_large" have no hunks. */
+  /** "binary" and "too_large" have no hunks. The daemon says too_large when the whole comparison is; see file-diff.ts. */
   status?: "binary" | "ok" | "too_large";
+  /** epoch ms of trying to work out a diff the daemon left out; still too_large when that failed. */
+  workedOutAt?: number;
   hunks: DiffHunk[];
 }
 

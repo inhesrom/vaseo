@@ -10,6 +10,7 @@
         "@opentui/core": "0.9.19",
         "@opentui/react": "0.9.19",
         "beautiful-mermaid": "1.1.3",
+        "diff": "9.0.0",
         "ghostty-web": "0.4.0",
         "node-html-markdown": "1.3.0",
         "react": "^19.3.1",

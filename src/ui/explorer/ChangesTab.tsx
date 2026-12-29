@@ -53,6 +53,14 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
   live.current = { files, mode };
   const rt = runtimes.get(hostId);
 
+  // The daemon leaves files out of a large comparison: work out the one under the cursor before it is opened.
+  const under = files[cur];
+  useEffect(() => {
+    if (!focused || under?.status !== "too_large" || under.workedOutAt) return;
+    const wait = setTimeout(() => void rt?.loadFileDiff(workspaceId, under.path), 120);
+    return () => clearTimeout(wait);
+  }, [focused, under?.path, under?.status, under?.workedOutAt]);
+
   const open = (path?: string) => {
     const target = path ?? live.current.files[Math.min(cursorRef.current, live.current.files.length - 1)]?.path;
     if (!target) return;
@@ -98,7 +106,7 @@ export function ChangesTab({ hostId, workspaceId, width, height }: { hostId: str
         ) : state.loading && files.length === 0 ? (
           <Skeleton rows={5} width={inner} widths={[0.8, 0.55, 0.7, 0.4, 0.62]} />
         ) : files.length === 0 ? (
-          <text fg={t.muted}>{mode === "base" ? "Nothing differs from the base" : "No changes"}</text>
+          <text fg={t.muted} wrapMode="word">{state.diffTooLarge ? "Too many changes for Paseo to list" : mode === "base" ? "Nothing differs from the base" : "No changes"}</text>
         ) : (
           shown.map((f, n) => {
             const i = first + n;

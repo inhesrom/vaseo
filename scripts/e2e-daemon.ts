@@ -118,6 +118,48 @@ const changes = a.store.getState().changes[`h:${ws}`]!;
 check("changes show up with their counts", changes.files.map((f) => [f.path, f.additions, f.deletions]), [["cart.ts", 1, 1]]);
 git(repo, "checkout", "cart.ts");
 
+// ── A comparison over the daemon's 2 MB ──
+{
+  const big = join(repo, "..", "big");
+  mkdirSync(big);
+  const text = (name: string, n = 60) => Array.from({ length: n }, (_, i) => `const ${name}_${i} = ${i};\n`).join("");
+  const put = (name: string, content: string) => writeFileSync(join(big, name), content);
+  const commit = (message: string) => (git(big, "add", "-A"), git(big, "commit", "-m", message));
+  git(big, "init", "-b", "main");
+  for (const f of ["z-once.ts", "z-twice.ts", "z-gone.ts", "z-dirty.ts"]) put(f, text("old"));
+  commit("first");
+  git(big, "checkout", "-b", "feature");
+  // Large ones until it is nearly full, then small ones until nothing fits.
+  for (let i = 0; i < 45; i++) put(`a-filler-${i}.ts`, text(`filler_${i}`, 2_000));
+  for (let i = 0; i < 250; i++) put(`b-filler-${i}.ts`, text(`small_${i}`, 12));
+  put("z-new.ts", text("fresh", 503));
+  put("z-once.ts", text("old").replace("old_30 = 30", "old_30 = 'once'"));
+  put("z-twice.ts", `// top\n${text("old")}`);
+  put("z-dirty.ts", text("old").replace("old_9 = 9", "old_9 = 'committed'"));
+  git(big, "rm", "-q", "z-gone.ts");
+  commit("second");
+  put("z-twice.ts", `// top\n${text("old").replace("old_50 = 50", "old_50 = 'twice'")}// end\n`);
+  commit("third");
+  put("z-dirty.ts", `// not committed\n${text("old").replace("old_9 = 9", "old_9 = 'committed'")}`);
+  const id = (await a.rt().openFolder(big)).id;
+  await until("workspace", () => a.host().workspaces[id]);
+  for (const mode of ["base", "all"] as const) {
+    await a.rt().loadChanges(id, { mode });
+    const files = () => a.store.getState().changes[`h:${id}`]!.files;
+    const left = files().filter((f) => f.status === "too_large").map((f) => f.path).filter((f) => f.startsWith("z-"));
+    check(`${mode}: the daemon leaves out files that are small themselves`, left, ["z-dirty.ts", "z-gone.ts", "z-new.ts", "z-once.ts", "z-twice.ts"]);
+    const began = performance.now();
+    await Promise.all(left.map((path) => a.rt().loadFileDiff(id, path)));
+    console.log(`     ${left.length} left out (${left.join(" ")}), worked out in ${Math.round(performance.now() - began)} ms`);
+    const against = mode === "base" ? ["main", "HEAD"] : ["main"];
+    for (const path of left) {
+      const wanted = git(big, "diff", ...against, "--", path).split("\n").filter((l) => /^[ +-]/.test(l) && !/^(---|\+\+\+) /.test(l));
+      const got = files().find((f) => f.path === path)!.hunks.flatMap((h) => h.lines.filter((l) => l.type !== "header").map((l) => `${l.type === "add" ? "+" : l.type === "remove" ? "-" : " "}${l.content}`));
+      check(`${mode}: ${path} is what git says`, got.length > 0 && got.join("\n").trimEnd() === wanted.join("\n").trimEnd());
+    }
+  }
+}
+
 // ── Worktrees ──
 const project = a.host().workspaces[ws]!.projectId!;
 const from = await a.rt().branches(repo);
