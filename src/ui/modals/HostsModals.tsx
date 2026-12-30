@@ -2,7 +2,8 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useState, type ReactNode } from "react";
-import { normalizeHostInput } from "../../config/hosts";
+import { localDaemon } from "#platform";
+import { detectLocalDaemonUrl, isLocalHostUrl, normalizeHostInput } from "../../config/hosts";
 import { useApp, useSession } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
 import { Field } from "../soft";
@@ -31,6 +32,15 @@ export function HostsModal() {
       marker: { glyph: "●", color: c === "connected" ? t.success : c === "connecting" ? t.warning : t.error },
     };
   });
+  // Without Paseo here there can be no workspaces on this machine, and nothing else would say why.
+  const here = order.filter((id) => isLocalHostUrl(hosts[id]!.config.url));
+  const offer = !!localDaemon && !here.some((id) => hosts[id]!.connection.status === "connected");
+  const setUpHere = () => {
+    const known = here.find((id) => id === "local") ?? here[0];
+    if (!known) runtimes.addHost({ id: "local", label: "local", url: detectLocalDaemonUrl() });
+    ui.actions.openModal({ kind: "localSetup", hostId: known ?? "local", back: { kind: "hosts" } });
+  };
+  if (offer) items.push({ id: "__setup", label: "Set up Paseo on this machine…", detail: "Installs and starts it, so workspaces can be made here", marker: { glyph: "+", color: t.accent } });
   items.push({ id: "__add", label: "Add a host…", marker: { glyph: "+", color: t.accent } });
   return (
     <Overlay title="Hosts" width={74} height={Math.min(24, 7 + items.length * 2)} footer="⏎ switch · a add · e edit · r reconnect · d remove · esc">
@@ -46,16 +56,17 @@ export function HostsModal() {
             ui.actions.openModal({ kind: "addHost" });
             return true;
           }
-          if (k.name === "e" && it && it.id !== "__add") {
+          const own = !it || it.id.startsWith("__");
+          if (k.name === "e" && !own) {
             ui.actions.openModal({ kind: "editHost", id: it.id });
             return true;
           }
-          if (k.name === "r" && it && it.id !== "__add") {
+          if (k.name === "r" && !own) {
             void runtimes.reconnectHost(it.id);
             ui.actions.toast(`Reconnecting ${it.label}…`);
             return true;
           }
-          if (k.name === "d" && it && it.id !== "__add") {
+          if (k.name === "d" && !own) {
             if (order.length <= 1) {
               ui.actions.toast("Keep at least one host", "error");
               return true;
@@ -66,6 +77,7 @@ export function HostsModal() {
           return false;
         }}
         onSelect={(it) => {
+          if (it.id === "__setup") return setUpHere();
           if (it.id === "__add") return ui.actions.openModal({ kind: "addHost" });
           store.actions.setActiveHost(it.id);
           runtimes.setDefaultHost(it.id);
