@@ -1,3 +1,4 @@
+// Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 /** What the app (and the global key handler) can ask the open composer to do. */
 export const composerHandle = {
   hasText: () => false,

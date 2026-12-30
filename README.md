@@ -112,3 +112,23 @@ To release, set `version` in `package.json`, commit, and push a matching tag (`v
 vaseo started as a copy of [patteo](https://github.com/achintya-7/patteo) by Achintya (Apache-2.0). The browser renderer builds on work in [BLamy/opentui](https://github.com/BLamy/opentui) (MIT).
 
 vaseo is an independent project, not affiliated with or endorsed by Paseo or patteo. It is under the [Apache License 2.0](LICENSE); see [`NOTICE`](NOTICE), and [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt) for the software it includes. After changing a dependency, update that file with `bun run licenses`.
+
+### Files that came from patteo
+
+Files changed from patteo start with a "Modified from patteo" line. Keep it while any of patteo's code is left in the file, however much has changed: a heavily edited file is still based on the original, and Apache-2.0 has no percentage after which it stops being so.
+
+Remove the line only when the file has been rewritten and nothing of the original is left. To check:
+
+1. List the lines the file still shares with the original (`5740b56` is the last patteo commit vaseo started from). If the file has moved, use its old path in the first half:
+
+   ```sh
+   git show 5740b56:src/ui/text.ts | grep -Fx -f - src/ui/text.ts | grep '[[:alnum:]]'
+   ```
+
+   Imports and one-line idioms that anyone would write the same way do not matter. Anything else does.
+2. If nothing that matters is left, read the two side by side. Renamed variables, reordered code or a line-by-line translation still count as patteo's, and the command does not see them. If in doubt, keep the line.
+3. Remove the line in a commit of its own that says the file was rewritten.
+
+When you move patteo's code into a new file, add the line there too. Leave credits to Paseo in place under the same rule, and keep patteo's part of `NOTICE` for as long as any of its code is in vaseo.
+
+A file with nothing of patteo's or anyone else's in it belongs to vaseo's authors. It needs no header, and is under vaseo's Apache-2.0 license like the rest.

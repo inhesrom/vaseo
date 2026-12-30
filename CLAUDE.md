@@ -104,3 +104,9 @@ bun --hot ./index.ts
 ```
 
 For more information, read the Bun API docs in `node_modules/bun-types/docs/**.mdx`.
+
+## Licensing
+
+- Keep the "Modified from patteo" line at the top of a file, even after large edits. Remove it only by the steps in README.md, "Files that came from patteo", and only when asked.
+- When you move code out of a file with that line into a new file, add the line to the new file.
+- After changing a dependency, run `bun run licenses` and commit THIRD_PARTY_LICENSES.txt.
