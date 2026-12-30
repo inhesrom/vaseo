@@ -13,22 +13,28 @@ export interface ThisMachine {
   saved: HostConfig | null;
 }
 
+const USUAL_PORT = "6767";
 const port = (url: string) => new URL(url).port;
+/** Two ways to write one address: localhost and 127.0.0.1. */
+export const sameAddress = (a: string, b: string) => a === b || (isLocalHostUrl(a) && isLocalHostUrl(b) && port(a) === port(b));
 
 /**
  * Null in a browser, which runs on no host. A local address with another port is most likely a tunnel to
- * another machine, unless vaseo made the host for this one.
+ * another machine. The host vaseo made for this one is known by its id, while it has the usual address:
+ * the daemon may listen elsewhere by now.
  */
 export function thisMachine(hosts: HostConfig[]): ThisMachine | null {
   if (!paseoSetup) return null;
   const url = detectLocalDaemonUrl(paseoSetup.paseoHome());
-  const local = hosts.filter((h) => isLocalHostUrl(h.url));
-  const saved = hosts.find((h) => h.url === url) ?? local.find((h) => port(h.url) === port(url)) ?? local.find((h) => /^(local|this-machine(-\d+)?)$/.test(h.id)) ?? null;
+  const made = (h: HostConfig) => /^(local|this-machine(-\d+)?)$/.test(h.id) && isLocalHostUrl(h.url) && port(h.url) === USUAL_PORT;
+  const saved = hosts.find((h) => h.url === url) ?? hosts.find((h) => sameAddress(h.url, url)) ?? hosts.find(made) ?? null;
   if (saved) return { id: saved.id, label: saved.label, url, saved };
   // Never "local": the host with that id keeps the synced settings, and this must not take that over.
   let id = "this-machine";
   for (let n = 2; hosts.some((h) => h.id === id); n++) id = `this-machine-${n}`;
-  return { id, label: hosts.some((h) => h.label === "local") ? "this machine" : "local", url, saved: null };
+  // An address that works from other devices is synced to them, and "local" would be wrong there.
+  const label = !isLocalHostUrl(url) ? paseoSetup.machineName() : hosts.some((h) => h.label === "local") ? "this machine" : "local";
+  return { id, label, url, saved: null };
 }
 
 export const savedHosts = ({ hosts, hostOrder }: ReturnType<AppContextValue["store"]["getState"]>): HostConfig[] => hostOrder.flatMap((id) => hosts[id]?.config ?? []);

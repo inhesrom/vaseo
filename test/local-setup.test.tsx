@@ -191,6 +191,34 @@ test("the daemon's own word on where it listens counts, not the usual port", asy
   expect(c.store.getState().hosts.local!.config.url).toBe("ws://127.0.0.1:7001/ws");
 });
 
+test("an address on the same port but another network is taken over too", async () => {
+  machine({ paseo: `/bin/mkdir -p $DIR/home/.paseo; echo '{"listen":"100.64.0.5:6767"}' > $DIR/home/.paseo/paseo.pid` });
+  const c = await mount([ryzen, local]);
+  c.ui.actions.openModal({ kind: "localSetup", hostId: "local" });
+  await c.until(() => c.frame().includes("Start Paseo"));
+  await c.press("Enter");
+  await c.until(() => c.modal() === undefined);
+  expect(c.store.getState().hosts.local!.config.url).toBe("ws://100.64.0.5:6767/ws");
+});
+
+test("setup that finds a host saved already goes on with that one, also in an open form", async () => {
+  machine({ paseo: `/bin/sleep 0.4; /bin/mkdir -p $DIR/home/.paseo; echo '{"listen":"100.64.0.5:6767"}' > $DIR/home/.paseo/paseo.pid` });
+  const c = await mount([ryzen, { id: "mine", label: "mine", url: "ws://100.64.0.5:6767/ws" }]);
+  c.store.actions.setConnection("mine", { status: "disconnected", error: "timeout" });
+  c.ui.actions.setFocus("sidebar");
+  await c.press("A", "up");
+  expect(c.frame()).toMatch(/Host +local/);
+  await c.press("Enter");
+  await c.until(() => c.frame().includes("Start Paseo"));
+  await c.press("Enter", "Esc");
+  expect(c.modal()).toBe("newWorkspace");
+  await c.until(() => c.store.getState().hosts.mine!.connection.status === "connected");
+  await c.settle();
+  expect(c.frame()).toMatch(/Host +mine/);
+  expect(c.frame()).toContain("⏎ add");
+  expect(c.store.getState().hostOrder).toEqual(["ryzen", "mine"]);
+});
+
 test("which host is this machine", () => {
   const m = machine({});
   const host = (id: string, url: string) => ({ id, label: id, url });
@@ -200,12 +228,19 @@ test("which host is this machine", () => {
   // A tunnel to another machine.
   expect(which(host("tunnel", "ws://127.0.0.1:7000/ws"))).toBeNull();
   expect(which(host("tunnel", "ws://127.0.0.1:7000/ws"), local)).toBe("local");
+  // The default host, made into a tunnel.
+  expect(which({ ...local, url: "ws://127.0.0.1:7000/ws" })).toBeNull();
   const pid = (listen: string) => {
     mkdirSync(join(m.dir, "home/.paseo"), { recursive: true });
     writeFileSync(join(m.dir, "home/.paseo/paseo.pid"), JSON.stringify({ listen }));
   };
   pid("100.64.0.5:6767");
   expect(which(ryzen, host("mine", "ws://100.64.0.5:6767/ws"))).toBe("mine");
+  // Only reachable from outside: other devices get this host too, so it is not called "local" there.
+  expect(which(host("tunnel", "ws://127.0.0.1:6767/ws"))).toBeNull();
+  expect(which(local)).toBe("local");
+  expect(thisMachine([ryzen])!.label).toBe(m.daemon.machineName());
+  expect(m.daemon.machineName()).not.toBe("local");
   pid("0.0.0.0:7002");
   expect(runningDaemonUrl(join(m.dir, "home/.paseo"))).toBe("ws://127.0.0.1:7002/ws");
   expect(which(host("tunnel", "ws://127.0.0.1:7002/ws"))).toBe("tunnel");

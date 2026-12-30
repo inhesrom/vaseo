@@ -3,7 +3,7 @@
  * as root, and nothing here decides to do it: the dialog shows the commands and asks first.
  */
 import { accessSync, constants, existsSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 
 export interface SetupStep {
@@ -20,6 +20,8 @@ export interface SetupPlan {
 export interface PaseoSetup {
   /** Paseo's own folder, which says where its daemon listens. */
   paseoHome(): string;
+  /** What this machine is called, for devices that see it from elsewhere. */
+  machineName(): string;
   look(): Promise<SetupPlan>;
   /** Runs one step and returns its exit code; output comes in lines, without colours. */
   run(step: SetupStep, onLine: (line: string) => void): Promise<number>;
@@ -107,7 +109,7 @@ export function paseoSetupAt(path: () => string, home: () => string, paseoHome =
     return code;
   }
 
-  return { paseoHome, look, run };
+  return { paseoHome, machineName: () => hostname().split(".")[0] || "this machine", look, run };
 }
 
 export const setupHere: PaseoSetup = paseoSetupAt(usualPlaces, homedir, () => process.env.PASEO_HOME || join(homedir(), ".paseo"));

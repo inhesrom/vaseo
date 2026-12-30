@@ -68,8 +68,9 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const message = useRef<TextareaRenderable>(null);
 
   const choices = useMemo(() => projectChoices(loadedHosts(session)), [session.hosts, session.hostOrder]);
-  // Read once: it looks at a file, and the dialog is new after a host was set up.
-  const [here] = useState(() => thisMachine(savedHosts(store.getState())));
+  // It looks at a file, so not on every draw: only when a host was changed, or came or went.
+  const hostsKey = JSON.stringify(session.hostOrder.map((id) => [id, session.hosts[id]?.config.url, session.hosts[id]?.connection.status]));
+  const here = useMemo(() => thisMachine(savedHosts(store.getState())), [hostsKey]);
   const hostList = [
     ...session.hostOrder.flatMap((hostId) => {
       const h = session.hosts[hostId];

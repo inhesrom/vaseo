@@ -2,7 +2,7 @@
 import { paseoSetup } from "#platform";
 import type { SetupStep } from "../../platform/paseo-setup";
 import type { AppContextValue } from "../../stores/context";
-import { savedHosts, thisMachine } from "./this-machine";
+import { sameAddress, savedHosts, thisMachine } from "./this-machine";
 
 /** The work, kept outside the dialog so it goes on when that is closed. */
 export interface SetupJob {
@@ -68,8 +68,10 @@ export async function setUp(ctx: Ctx, hostId: string, steps: SetupStep[], connec
   if (id !== hostId && draft?.form.hostId === hostId) ui.actions.updateNewWorkspace({ form: { ...draft.form, hostId: id } });
   const connection = () => store.getState().hosts[id]?.connection;
   if (!here.saved) runtimes.addHost({ id, label: here.label, url: here.url });
-  else if (new URL(here.saved.url).port !== new URL(here.url).port) runtimes.editHost(id, { ...here.saved, url: here.url });
-  else if (connection()?.status !== "connected") runtimes.reconnectHost(id);
+  else if (connection()?.status !== "connected") {
+    if (sameAddress(here.saved.url, here.url)) runtimes.reconnectHost(id);
+    else runtimes.editHost(id, { ...here.saved, url: here.url });
+  }
   const end = Date.now() + connectMs;
   for (;;) {
     const c = connection();
