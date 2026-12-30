@@ -2,6 +2,7 @@
  * The New workspace form, as data: which projects and hosts there are, which rows apply, and what
  * creating it takes. Nothing here draws or talks to a daemon.
  */
+import type { HostNeed } from "../local-setup/this-machine";
 import type { AgentChoice } from "../modals/thinking";
 import { NO_PROJECT, projectGroups, type ProjectRef, type SidebarHost } from "../sidebar/model";
 
@@ -121,7 +122,7 @@ export interface HostChoice {
   note: string;
 }
 
-/** Every host, and why one cannot be chosen. */
+/** Every host, and why nothing can be made on it as things are. It can still be chosen, to see what it needs. */
 export function hostChoices(hosts: { hostId: string; label: string; connected: boolean; canClone: boolean }[], source: Source | null, choices: ProjectChoice[]): HostChoice[] {
   return hosts.map(({ hostId, label, connected, canClone }) => {
     const { place, clone, choice } = situation({ source, hostId }, choices);
@@ -132,6 +133,15 @@ export function hostChoices(hosts: { hostId: string; label: string; connected: b
     if (!canClone) return no("its Paseo is too old to clone");
     return { hostId, label, ok: true, note: "will be cloned here" };
   });
+}
+
+/** Why a host that was chosen cannot be used, and what to do about it. */
+export function hostProblem(host: HostChoice & { connected: boolean; trying: boolean; error?: string; need: HostNeed }): string | null {
+  if (host.ok) return null;
+  if (host.connected) return `${host.label} cannot be used: ${host.note}.`;
+  if (host.trying) return `${host.label} is still connecting.`;
+  if (host.need === "password") return `${host.label} wants its Paseo password.`;
+  return `${host.label} is not connected${host.error ? ` (${host.error})` : ""}. ${host.need === "setUp" ? "Workspaces on this machine need Paseo running here, which vaseo can set up for you." : "Its address and password are under Space h h."}`;
 }
 
 /** The folder most of a host's projects are in. */

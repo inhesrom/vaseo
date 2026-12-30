@@ -475,6 +475,82 @@ test("a folder is never added on another host than the one it was picked on", as
   expect(c.made().map(([host]) => host)).not.toContain("ryzen");
 });
 
+test("Up and Down in Add a folder change the host, keeping what was typed", async () => {
+  const c = await mount();
+  await c.press("A", "~/alpha");
+  expect(c.frame()).toMatch(/Host +Mac Mini/);
+  await c.press("down");
+  expect(c.frame()).toMatch(/Host +mini-ryzen/);
+  expect(c.frame()).toContain("~/alpha");
+  await c.press("Enter");
+  expect(c.made()).toEqual([["ryzen", "openFolder", "/home/me/alpha", false]]);
+  expect(c.store.getState().activeHostId).toBe("ryzen");
+});
+
+test("changing the host in Add a folder and going back leaves the form on its host", async () => {
+  const c = await mount();
+  c.ui.actions.setCursor("mac:ws:m1");
+  await c.press("N", "Enter");
+  await c.press("Add a folder", "Enter", "down");
+  expect(c.frame()).toMatch(/Host +mini-ryzen/);
+  await c.press("Esc");
+  expect(c.row("host")).toBe("Host Mac Mini");
+});
+
+test("an answer from the host before does not add the folder", async () => {
+  let answer = () => {};
+  const c = await mount({ runtime: { listDirs: () => new Promise<string[]>((r) => { answer = () => r([]); }) } });
+  await c.press("A", "/srv/x", "Enter", "down");
+  answer();
+  await c.settle();
+  expect(c.made()).toEqual([]);
+});
+
+/** This machine's own host, whose Paseo does not run. */
+const addLocal = (c: Awaited<ReturnType<typeof mount>>) => {
+  c.store.actions.addHost({ id: "local", label: "local", url: "ws://127.0.0.1:6767/ws" });
+  c.store.actions.setConnection("local", { status: "disconnected", error: "connection refused" });
+};
+
+test("a host that is not connected can be chosen, and says what it needs", async () => {
+  const c = await mount();
+  addLocal(c);
+  c.ui.actions.setCursor("mac:ws:m1");
+  await c.press("N");
+  await c.to("host");
+  await c.press("left");
+  expect(c.row("host")).toBe("Host local not connected");
+  expect(c.frame()).toContain("local is not connected (connection refused)");
+  expect(c.frame()).toContain("which vaseo can set up for you");
+  expect(c.frame()).toContain("Set up Paseo…");
+  // Once it is up, the same form goes on.
+  c.store.actions.setConnection("local", { status: "connected" });
+  await c.settle();
+  expect(c.row("host")).toBe("Host local app will be cloned here");
+  expect(c.frame()).not.toContain("Set up Paseo…");
+  await c.press("^s");
+  expect(c.made().map(([host, what]) => [host, what])).toEqual([["local", "clone"], ["local", "createWorkspace"], ["local", "createAgent"]]);
+});
+
+test("the list of hosts lets one be chosen that is not connected", async () => {
+  const c = await mount();
+  addLocal(c);
+  c.ui.actions.setCursor("mac:ws:m1");
+  await c.press("N");
+  await c.to("host");
+  await c.press("Enter", "local", "Enter");
+  expect(c.row("host")).toBe("Host local not connected");
+});
+
+test("Add a folder offers a host that is not connected, and adds nothing there", async () => {
+  const c = await mount();
+  addLocal(c);
+  await c.press("A", "/srv/x", "up");
+  expect(c.frame()).toMatch(/Host +local/);
+  expect(c.frame()).toContain("⏎ set up Paseo");
+  expect(c.made()).toEqual([]);
+});
+
 test("Space g w keeps to a new worktree when the project is still to be chosen", async () => {
   const c = await mount();
   c.ui.actions.rememberWorkspace({ workIn: { [key("app")]: "directory" } });

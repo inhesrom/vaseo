@@ -1,6 +1,6 @@
 // Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
 import { useKeyboard } from "@opentui/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HostRuntime } from "../../paseo/host-runtime";
 import { useTheme } from "../../theme/theme";
 import { completeFolder } from "../modals/folder-complete";
@@ -17,12 +17,18 @@ export function normalizeFolderPath(input: string, home: string): { path: string
 }
 
 /** A path on the chosen host, with Tab completion from that host. */
-export function FolderPicker({ runtime, initial, mustExist, hint, onPick, onCancel }: {
+export function FolderPicker({ runtime, initial, mustExist, hint, host, onHost, onNeed, onPick, onCancel }: {
   runtime: Pick<HostRuntime, "home" | "listDirs"> | undefined;
   initial: string;
   /** A folder that is missing is only made after asking. */
   mustExist: boolean;
   hint: string;
+  /** Shown when there are several hosts to choose from. */
+  host?: string;
+  /** Goes to the next or previous host with what was typed. Mount again (by key) for the new one. */
+  onHost?: (d: 1 | -1, typed: string) => void;
+  /** What Enter does instead, while the host needs something first. */
+  onNeed?: () => void;
   onPick: (path: string, create: boolean, full: boolean) => void;
   onCancel: () => void;
 }) {
@@ -35,6 +41,14 @@ export function FolderPicker({ runtime, initial, mustExist, hint, onPick, onCanc
   const live = useRef(path);
   live.current = path;
   const busy = useRef(false);
+  /** An answer that comes after leaving, or from the host before this one, must not choose anything. */
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   /** Folder listings, so Tab is instant after the first look. */
   const listings = useRef(new Map<string, string[]>());
 
@@ -72,9 +86,11 @@ export function FolderPicker({ runtime, initial, mustExist, hint, onPick, onCanc
   });
   const pick = (full: boolean) => attempt(async () => {
     const parsed = normalizeFolderPath(live.current, await runtime!.home());
+    if (gone.current) return;
     if ("error" in parsed) return setNote({ text: parsed.error, error: true });
     if (!mustExist || asked.current === parsed.path) return onPick(parsed.path, asked.current === parsed.path, full);
     const exists = await runtime!.listDirs(parsed.path).then(() => true, () => false);
+    if (gone.current) return;
     if (exists) return onPick(parsed.path, false, full);
     asked.current = parsed.path;
     setNote({ text: `${parsed.path} does not exist yet. ⏎ again creates it.` });
@@ -86,15 +102,29 @@ export function FolderPicker({ runtime, initial, mustExist, hint, onPick, onCanc
       k.preventDefault();
       return void complete();
     }
-    if (k.name === "return" || k.name === "enter") return void pick(false);
+    if (onHost && (k.name === "up" || k.name === "down")) {
+      k.preventDefault();
+      return onHost(k.name === "up" ? -1 : 1, live.current);
+    }
+    if (k.name === "return" || k.name === "enter") {
+      k.preventDefault();
+      return onNeed ? onNeed() : void pick(false);
+    }
     if (k.ctrl && k.name === "o") {
       k.preventDefault();
-      return void pick(true);
+      return onNeed ? onNeed() : void pick(true);
     }
   });
 
   return (
     <box flexDirection="column">
+      {host ? (
+        <box id="folder-host" height={1} marginBottom={1} flexShrink={0} flexDirection="row" onMouseDown={(e) => { if (e.button === 0) onHost?.(1, live.current); }}>
+          <text fg={t.muted} wrapMode="none">{"Host  "}</text>
+          <text fg={t.text} wrapMode="none">{host}</text>
+          {onHost ? <text fg={t.subtle} wrapMode="none">{"  ↑↓ change"}</text> : null}
+        </box>
+      ) : null}
       <Field active>
         <input
           focused

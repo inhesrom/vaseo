@@ -11,10 +11,11 @@ import { Overlay, overlayInner } from "../modals/Overlay";
 import { SelectList, type ListItem } from "../modals/SelectList";
 import { WorkingLine } from "../motion/Motion";
 import { BAR } from "../soft";
+import { hostNeed, savedHosts, thisMachine } from "../local-setup/this-machine";
 import { padEnd, truncate } from "../text";
 import { FolderPicker } from "./FolderPicker";
 import {
-  asRepository, branchName, hostChoices, makePlan, projectChoices, repoLabel, rowsFor, situation, takenBy, usualFolder, workInChoices,
+  asRepository, branchName, hostChoices, hostProblem, makePlan, projectChoices, repoLabel, rowsFor, situation, takenBy, usualFolder, workInChoices,
   type Form, type OpenWith, type RowId, type Source, type Worktree, type WorkIn,
 } from "./model";
 import { loadedHosts } from "./open";
@@ -57,7 +58,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const memory = useUi((s) => s.workspaceMemory);
   const draft = useUi((s) => s.newWorkspace);
   const defaults = useSettings((s) => s.settings.agentDefaults);
-  const [picker, setPicker] = useState<{ kind: Picker; query?: string } | null>(pick ? { kind: pick } : null);
+  const [picker, setPicker] = useState<{ kind: Picker; query?: string; /** Where the folder is, until it is chosen. */ hostId?: string } | null>(pick ? { kind: pick } : null);
   const [row, setRow] = useState<RowId>("project");
   const [refs, setRefs] = useState<Refs | null>(null);
   const [worktrees, setWorktrees] = useState<{ key: string; list: Worktree[] }>({ key: "", list: [] });
@@ -67,10 +68,35 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const message = useRef<TextareaRenderable>(null);
 
   const choices = useMemo(() => projectChoices(loadedHosts(session)), [session.hosts, session.hostOrder]);
-  const hostList = session.hostOrder.flatMap((hostId) => {
-    const h = session.hosts[hostId];
-    return h ? [{ hostId, label: h.config.label, connected: h.connection.status === "connected", canClone: runtimes.get(hostId)?.canClone?.() ?? false }] : [];
-  });
+  // It looks at a file, so not on every draw: only when a host was changed, or came or went.
+  const hostsKey = JSON.stringify(session.hostOrder.map((id) => [id, session.hosts[id]?.config.url, session.hosts[id]?.connection.status]));
+  const here = useMemo(() => thisMachine(savedHosts(store.getState())), [hostsKey]);
+  const hostList = [
+    ...session.hostOrder.flatMap((hostId) => {
+      const h = session.hosts[hostId];
+      if (!h) return [];
+      const { status } = h.connection;
+      return [{
+        hostId, label: h.config.label, connected: status === "connected", trying: status === "idle" || status === "connecting", canClone: runtimes.get(hostId)?.canClone?.() ?? false,
+        error: h.connection.status === "disconnected" ? h.connection.error : undefined, need: hostNeed(h, here),
+      }];
+    }),
+    // This machine can always be chosen, also when it was never added as a host.
+    ...(here && !here.saved && !session.hosts[here.id] ? [{ hostId: here.id, label: here.label, connected: false, trying: false, canClone: false, error: undefined, need: "setUp" as const }] : []),
+  ];
+
+  /** What keeps the chosen host from being used. */
+  const problemWith = (form: Form, hosts: typeof hostList) => {
+    const host = hosts.find((h) => h.hostId === form.hostId);
+    const choice = hostChoices(hosts, form.source, choices).find((h) => h.hostId === form.hostId);
+    return host && choice ? hostProblem({ ...host, ...choice }) : null;
+  };
+  const needOf = (id: string | null, hosts: typeof hostList) => hosts.find((h) => h.hostId === id)?.need ?? null;
+  /** Opens what the host needs first. The form is kept meanwhile. */
+  const meet = (hostId: string, need: "setUp" | "password") => {
+    const back = { kind: "newWorkspace" as const, ...(ui.getState().newWorkspace?.form.source ? {} : { pick: "folder" as const, quick }) };
+    ui.actions.openModal(need === "setUp" ? { kind: "localSetup", hostId, back } : { kind: "password", hostId, refused: /incorrect/i.test(live.current.hostList.find((h) => h.hostId === hostId)?.error ?? ""), back });
+  };
 
   /** Everything that follows from what is chosen; also read live by the key handler. */
   const read = (form: Form) => {
@@ -230,7 +256,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
         return next ? chooseSource({ kind: "project", key: next }) : undefined;
       }
       case "host": {
-        const next = step(hostChoices(live.current.hostList, v.form.source, choices).filter((h) => h.ok).map((h) => h.hostId), v.form.hostId ?? "");
+        const next = step(hostChoices(live.current.hostList, v.form.source, choices).map((h) => h.hostId), v.form.hostId ?? "");
         return next ? chooseHost(next) : undefined;
       }
       case "workIn": return set({ workIn: step(v.works, v.workIn)!, ...(v.own.length === 1 ? { existing: v.own[0]!.path } : {}) });
@@ -247,6 +273,10 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     const d = ui.getState().newWorkspace;
     const v = now();
     if (!d || !v || d.step) return;
+    const need = needOf(v.form.hostId, live.current.hostList);
+    if (v.form.source && need) return meet(v.form.hostId!, need);
+    // It says so already, under the form.
+    if (v.form.source && problemWith(v.form, live.current.hostList)) return go("host");
     const agent = v.provider ? { provider: v.modelId ? `${v.provider.provider}/${v.modelId}` : v.provider.provider, ...(v.mode ? { modeId: v.mode.id } : {}), ...(v.thinking?.id ? { thinkingOptionId: v.thinking.id } : {}) } : null;
     const plan = makePlan({ ...v.form, into: v.into }, v.s, v.workIn, agent, !!v.taken);
     if ("error" in plan) {
@@ -318,7 +348,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
 
   if (!draft || !at) return null;
   const { form, s } = at;
-  const hostLabel = session.hosts[form.hostId ?? ""]?.config.label ?? "";
+  const hostLabel = hostList.find((h) => h.hostId === form.hostId)?.label ?? "";
   const boxW = 78;
   const inner = overlayInner(boxW, width);
   const dot = (on: boolean) => ({ glyph: on ? "●" : "○", color: on ? t.accent : t.subtle });
@@ -339,17 +369,30 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
       <SelectList key={kind} items={items} width={inner} height={Math.min(20, height - 4) - 2} initialId={more.selected ?? undefined} initialQuery={picker.query} placeholder={more.placeholder ?? "Type to filter"}
         onQuery={more.onQuery} empty={more.empty} onCancel={back} onSelect={(it) => onSelect(it.id)} />
     );
-    const several = session.hostOrder.length > 1;
+    const several = hostList.length > 1;
+    // The form keeps its host until a folder is chosen, so Esc changes nothing.
+    const folderHost = (kind === "folder" && picker.hostId) || (form.hostId ?? "");
+    const folderHosts = hostList.map((h) => h.hostId);
+    const folderProblem = kind === "folder" ? problemWith({ ...form, source: { kind: "folder", path: "", create: false }, hostId: folderHost }, hostList) : null;
+    const folderNeed = kind === "folder" ? needOf(folderHost, hostList) : null;
+    const otherHost = (d: 1 | -1, typed: string) => setPicker({ kind, query: typed, hostId: folderHosts[(folderHosts.indexOf(folderHost) + d + folderHosts.length) % folderHosts.length] });
     const body =
       kind === "folder" || kind === "into" ? (
-        <FolderPicker key={kind} runtime={runtimes.get(form.hostId ?? "")} initial={kind === "into" ? at.into : picker.query ?? ""} mustExist={kind === "folder"}
-          hint={kind === "into" ? "The repository gets a folder of its own in here." : quick ? "The folder becomes a workspace. ^O also starts an agent or a terminal there." : "The folder becomes a project on this host."}
+        <FolderPicker key={`${kind}:${folderHost}`} runtime={folderProblem ? undefined : runtimes.get(folderHost)} initial={kind === "into" ? at.into : picker.query ?? ""} mustExist={kind === "folder"}
+          hint={folderProblem ?? (kind === "into" ? "The repository gets a folder of its own in here." : quick ? "The folder becomes a workspace. ^O also starts an agent or a terminal there." : "The folder becomes a project on this host.")}
+          host={kind === "folder" && several ? hostList.find((h) => h.hostId === folderHost)?.label : undefined}
+          onHost={kind === "folder" && several ? otherHost : undefined}
+          onNeed={folderNeed ? () => {
+            if (folderHost !== form.hostId) chooseHost(folderHost);
+            meet(folderHost, folderNeed);
+          } : undefined}
           onCancel={back}
           onPick={(path, create, full) => {
             if (kind === "into") {
               set({ into: path });
               return done("into");
             }
+            if (folderHost !== form.hostId) chooseHost(folderHost);
             chooseSource({ kind: "folder", path, create });
             if (full) set({ open: "agent" });
             done(full || !quick ? "open" : "project");
@@ -370,7 +413,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
         chooseSource({ kind: "project", key: id.slice(1) });
         done("workIn");
       }, { selected: s.choice ? `=${s.choice.key}` : null })
-      : kind === "host" ? list(hostChoices(hostList, form.source, choices).map((h) => ({ id: h.hostId, label: h.label, hint: h.note, disabled: !h.ok, marker: dot(h.hostId === form.hostId) })), (id) => {
+      : kind === "host" ? list(hostChoices(hostList, form.source, choices).map((h) => ({ id: h.hostId, label: h.label, hint: h.note, marker: dot(h.hostId === form.hostId) })), (id) => {
         chooseHost(id);
         done("host");
       }, { selected: form.hostId })
@@ -405,8 +448,8 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
         done("thinking");
       }, { selected: at.thinking?.id ?? "" });
     return (
-      <Overlay title={`${TITLES[kind]}${["folder", "repo", "into"].includes(kind) && several ? ` · ${hostLabel}` : ""}`} width={boxW} height={kind === "folder" || kind === "into" ? 15 : 20}
-        footer={kind === "folder" || kind === "into" ? `tab complete · ⏎ ${quick && kind === "folder" ? "add" : "choose"}${kind === "folder" && quick ? " · ^O more choices" : ""} · esc back` : "↑↓ move · ⏎ choose · esc back"}>
+      <Overlay title={`${TITLES[kind]}${["repo", "into"].includes(kind) && several ? ` · ${hostLabel}` : ""}`} width={boxW} height={kind === "folder" && several ? 17 : kind === "folder" || kind === "into" ? 15 : 20}
+        footer={folderNeed ? `${several ? "↑↓ host · " : ""}⏎ ${folderNeed === "setUp" ? "set up Paseo" : "enter password"} · esc back` : kind === "folder" || kind === "into" ? `tab complete · ⏎ ${quick && kind === "folder" ? "add" : "choose"}${kind === "folder" && quick ? " · ^O more choices" : ""} · esc back` : "↑↓ move · ⏎ choose · esc back"}>
         {body}
       </Overlay>
     );
@@ -436,12 +479,14 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const hasMessage = at.rows.includes("message");
   // Message (label and at least three lines), then the button with a line above it.
   // What went wrong comes from git or the daemon, and can be long.
-  const errorLines = draft.error ? Math.min(4, Math.ceil(draft.error.length / Math.max(1, inner - 6)) + (draft.error.match(/\n/g)?.length ?? 0)) : 0;
+  const trouble = draft.error ?? (draft.step === null ? problemWith(form, hostList) : null);
+  const errorLines = trouble ? Math.min(4, Math.ceil(trouble.length / Math.max(1, inner - 6)) + (trouble.match(/\n/g)?.length ?? 0)) : 0;
   const below = (hasMessage ? 5 : 0) + 2 + errorLines;
   const room = Math.max(3, Math.floor((height - (TOUCH ? 2 : 4) - below) / line));
   const top = Math.max(0, Math.min(rows.length - room, Math.max(0, rows.indexOf(focus === "message" || focus === "create" ? rows.at(-1)! : focus) - room + 1)));
   const wanted = Math.min(rows.length, room) * line + below + (hasMessage ? 2 : 0) + 2;
   const working = draft.step !== null;
+  const need = needOf(form.hostId, hostList);
   const drawRow = (id: RowId) => {
     const on = focus === id && !working;
     const v = values[id];
@@ -476,7 +521,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const willBe = focus === "name" && form.name && branchName(form.name) !== form.name ? `will be ${branchName(form.name) || "named for you"}` : "";
   const hint = LISTS[focus] ? "⏎ or type to search" : focus === "message" ? "⏎ creates it · ⇧⏎ new line" : focus === "create" ? "" : "⏎ creates it";
   return (
-    <Overlay title="New workspace" width={boxW} height={wanted} onClose={leave} footer={working ? "esc hides this; the work goes on" : `↑↓ rows · ←→ change · ${hint ? `${hint} · ` : ""}^S create`}>
+    <Overlay title="New workspace" width={boxW} height={wanted} onClose={leave} footer={working ? "esc hides this; the work goes on" : `↑↓ rows · ←→ change · ${hint ? `${hint} · ` : ""}^S ${need === "setUp" ? "set up Paseo" : need ? "enter password" : "create"}`}>
       {rows.slice(top, top + room).map(drawRow)}
       {hasMessage ? (
         <>
@@ -499,12 +544,12 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
           </box>
         </>
       ) : null}
-      {draft.error ? <box id="row-error" height={errorLines} flexShrink={0} overflow="hidden"><text fg={t.error} wrapMode="word">{draft.error}</text></box> : null}
+      {trouble ? <box id="row-error" height={errorLines} flexShrink={0} overflow="hidden"><text fg={t.error} wrapMode="word">{trouble}</text></box> : null}
       <box height={2} flexShrink={0} paddingTop={1} flexDirection="row">
         {working ? <WorkingLine label={draft.step!} /> : (
           <>
             <box id="row-create" backgroundColor={focus === "create" ? t.accent : t.element} paddingLeft={1} paddingRight={1} height={1} flexShrink={0} onMouseDown={(e) => { if (e.button === 0) start(); }}>
-              <text fg={focus === "create" ? t.overlay : t.text} attributes={TextAttributes.BOLD}>{"Create"}</text>
+              <text fg={focus === "create" ? t.overlay : t.text} attributes={TextAttributes.BOLD}>{need === "setUp" ? "Set up Paseo…" : need ? "Enter password…" : "Create"}</text>
             </box>
             {willBe ? <text fg={t.subtle} wrapMode="none">{`  ${truncate(willBe, inner - 12)}`}</text> : (
               <box id="row-import" height={1} flexShrink={0} paddingLeft={2} onMouseDown={(e) => { if (e.button === 0) importInstead(); }}>

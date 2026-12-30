@@ -5,6 +5,7 @@ import * as T from "../ui/workspace/tabs-model";
 import { recordPrompt, type Histories } from "../ui/agent/history";
 import type { Draft } from "../ui/new-workspace/run";
 import { emptyMemory, type WorkspaceMemory } from "../ui/new-workspace/model";
+import type { SetupJob } from "../ui/local-setup/run";
 import type { ClipboardImage } from "../util/clipboard-image";
 
 /** Where a new agent should run: a workspace that may not be selected (or even loaded) yet. */
@@ -46,6 +47,8 @@ export type Modal =
   | { kind: "groupBy" }
   | { kind: "addHost" }
   | { kind: "editHost"; id: string }
+  /** Installs and starts Paseo on the machine vaseo runs on, whose host may not be saved yet. `back` is what opened it. */
+  | { kind: "localSetup"; hostId: string; back?: Modal }
   | { kind: "archiveWorkspace" }
   | { kind: "removeProject" }
   | { kind: "settings"; section?: string; row?: string }
@@ -58,7 +61,7 @@ export type Modal =
   | { kind: "prompt"; prompt: ":" | "/" | "grep" }
   /** What it holds is in `newWorkspace`, so work can go on with the dialog closed. */
   | { kind: "newWorkspace"; pick?: "project" | "folder"; /** Choosing the folder is all there is to do. */ quick?: boolean }
-  | { kind: "password"; hostId: string; refused: boolean }
+  | { kind: "password"; hostId: string; refused: boolean; back?: Modal }
   | { kind: "text"; text: string }
   | { kind: "model" }
   | { kind: "mode" }
@@ -96,6 +99,8 @@ export interface UiState {
   modal: Modal | null;
   /** The New workspace form, also while it works with the dialog closed. */
   newWorkspace: Draft | null;
+  /** Paseo being set up on this machine, or why that failed. */
+  localSetup: SetupJob | null;
   workspaceMemory: WorkspaceMemory;
   toasts: Toast[];
   /** Keys typed so far of a count or sequence, as they are written in key settings. */
@@ -223,6 +228,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
     pickerOpen: false,
     modal: null,
     newWorkspace: null,
+    localSetup: null,
     workspaceMemory: emptyMemory(),
     toasts: [],
     pendingKeys: [],
@@ -355,6 +361,7 @@ export function createUiStore(initial: Partial<PersistedUi> = {}) {
       }),
     openModal: (modal: Modal) => set({ modal }),
     closeModal: () => set({ modal: null }),
+    setLocalSetup: (localSetup: SetupJob | null) => set({ localSetup }),
     setNewWorkspace: (newWorkspace: Draft | null) => set({ newWorkspace }),
     updateNewWorkspace: (change: Partial<Draft>) => set((s) => (s.newWorkspace ? { newWorkspace: { ...s.newWorkspace, ...change } } : s)),
     rememberWorkspace: (change: Partial<WorkspaceMemory>) =>

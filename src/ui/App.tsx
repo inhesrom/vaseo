@@ -17,6 +17,7 @@ import { AddHostModal, EditHostModal, HostsModal } from "./modals/HostsModals";
 import { NewAgentModal } from "./modals/NewAgentModal";
 import { ImportSessionModal } from "./import-session/ImportSessionModal";
 import { JumpModal } from "./modals/JumpModal";
+import { LocalSetupModal } from "./local-setup/LocalSetupModal";
 import { NewWorkspaceModal } from "./new-workspace/NewWorkspaceModal";
 import { IS_WEB } from "#platform";
 import { PasswordModal } from "./modals/PasswordModal";
@@ -272,6 +273,8 @@ function ModalLayer() {
       return <AddHostModal />;
     case "editHost":
       return <EditHostModal hostId={modal.id} />;
+    case "localSetup":
+      return <LocalSetupModal hostId={modal.hostId} back={modal.back} />;
     case "archiveWorkspace":
       return <ArchiveWorkspaceModal />;
     case "removeProject":
@@ -295,7 +298,7 @@ function ModalLayer() {
     case "prompt":
       return <PromptModal prompt={modal.prompt} />;
     case "password":
-      return <PasswordModal hostId={modal.hostId} refused={modal.refused} />;
+      return <PasswordModal hostId={modal.hostId} refused={modal.refused} back={modal.back} />;
     case "text":
       return null; // the page shows it, as text you can select (src/web/copy-sheet.ts)
     case "newWorkspace":

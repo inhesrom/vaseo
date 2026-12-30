@@ -2,6 +2,7 @@
 import { existsSync as exists, mkdtempSync, writeFileSync as write } from "node:fs";
 import { homedir as osHome, tmpdir } from "node:os";
 import { join } from "node:path";
+import { setupHere, type PaseoSetup } from "./paseo-setup";
 export { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 
 export const IS_WEB = false;
@@ -23,6 +24,8 @@ export const readImage: (() => Promise<Uint8Array | null>) | null = null;
 export const openTab: ((url: string) => boolean) | null = null;
 /** Where the daemon is when nothing says otherwise; null means "look for a local one". */
 export const pageDaemon: (() => { url: string; label: string } | null) = () => null;
+/** Installs and starts Paseo on this machine. A page in a browser cannot. */
+export const paseoSetup: PaseoSetup | null = setupHere;
 /** Opens an HTML page in the browser: the file when it is on this machine, else a copy of it. */
 export const showPage = async (file: string | null, read: () => Promise<Uint8Array>): Promise<boolean> => {
   // A daemon at a local address can still be another machine, through a tunnel.
