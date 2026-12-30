@@ -49,7 +49,7 @@ export const readImage = async () => {
   }
   return null;
 };
-export const localDaemon = null;
+export const paseoSetup = null;
 export const openTab = (url: string) => !!window.open(url, "_blank", "noopener") || true;
 /** `vaseo web` puts the page and the daemon on one address: "/" and "/ws". */
 export const pageDaemon = () => ({

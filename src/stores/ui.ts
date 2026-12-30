@@ -47,7 +47,7 @@ export type Modal =
   | { kind: "groupBy" }
   | { kind: "addHost" }
   | { kind: "editHost"; id: string }
-  /** Installs and starts Paseo on the machine vaseo runs on; `back` is what opened it. */
+  /** Installs and starts Paseo on the machine vaseo runs on, whose host may not be saved yet. `back` is what opened it. */
   | { kind: "localSetup"; hostId: string; back?: Modal }
   | { kind: "archiveWorkspace" }
   | { kind: "removeProject" }
@@ -61,7 +61,7 @@ export type Modal =
   | { kind: "prompt"; prompt: ":" | "/" | "grep" }
   /** What it holds is in `newWorkspace`, so work can go on with the dialog closed. */
   | { kind: "newWorkspace"; pick?: "project" | "folder"; /** Choosing the folder is all there is to do. */ quick?: boolean }
-  | { kind: "password"; hostId: string; refused: boolean }
+  | { kind: "password"; hostId: string; refused: boolean; back?: Modal }
   | { kind: "text"; text: string }
   | { kind: "model" }
   | { kind: "mode" }

@@ -11,7 +11,7 @@ import { Overlay, overlayInner } from "../modals/Overlay";
 import { SelectList, type ListItem } from "../modals/SelectList";
 import { WorkingLine } from "../motion/Motion";
 import { BAR } from "../soft";
-import { canSetUp } from "../local-setup/run";
+import { hostNeed, savedHosts, thisMachine } from "../local-setup/this-machine";
 import { padEnd, truncate } from "../text";
 import { FolderPicker } from "./FolderPicker";
 import {
@@ -68,24 +68,34 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const message = useRef<TextareaRenderable>(null);
 
   const choices = useMemo(() => projectChoices(loadedHosts(session)), [session.hosts, session.hostOrder]);
-  const hostList = session.hostOrder.flatMap((hostId) => {
-    const h = session.hosts[hostId];
-    return h ? [{ hostId, label: h.config.label, url: h.config.url, connected: h.connection.status === "connected", error: h.connection.status === "disconnected" ? h.connection.error : undefined, canClone: runtimes.get(hostId)?.canClone?.() ?? false }] : [];
-  });
+  // Read once: it looks at a file, and the dialog is new after a host was set up.
+  const [here] = useState(() => thisMachine(savedHosts(store.getState())));
+  const hostList = [
+    ...session.hostOrder.flatMap((hostId) => {
+      const h = session.hosts[hostId];
+      if (!h) return [];
+      const { status } = h.connection;
+      return [{
+        hostId, label: h.config.label, connected: status === "connected", trying: status === "idle" || status === "connecting", canClone: runtimes.get(hostId)?.canClone?.() ?? false,
+        error: h.connection.status === "disconnected" ? h.connection.error : undefined, need: hostNeed(h, here),
+      }];
+    }),
+    // This machine can always be chosen, also when it was never added as a host.
+    ...(here && !here.saved && !session.hosts[here.id] ? [{ hostId: here.id, label: here.label, connected: false, trying: false, canClone: false, error: undefined, need: "setUp" as const }] : []),
+  ];
 
   /** What keeps the chosen host from being used. */
   const problemWith = (form: Form, hosts: typeof hostList) => {
     const host = hosts.find((h) => h.hostId === form.hostId);
     const choice = hostChoices(hosts, form.source, choices).find((h) => h.hostId === form.hostId);
-    return host && choice ? hostProblem({ ...host, ...choice }, canSetUp(host)) : null;
+    return host && choice ? hostProblem({ ...host, ...choice }) : null;
   };
-  /** The chosen host is this machine, and Paseo has to be started or installed first. */
-  const needsSetUp = (id: string | null, hosts: typeof hostList) => {
-    const host = hosts.find((h) => h.hostId === id);
-    return !!host && !host.connected && canSetUp(host);
+  const needOf = (id: string | null, hosts: typeof hostList) => hosts.find((h) => h.hostId === id)?.need ?? null;
+  /** Opens what the host needs first. The form is kept meanwhile. */
+  const meet = (hostId: string, need: "setUp" | "password") => {
+    const back = { kind: "newWorkspace" as const, ...(ui.getState().newWorkspace?.form.source ? {} : { pick: "folder" as const, quick }) };
+    ui.actions.openModal(need === "setUp" ? { kind: "localSetup", hostId, back } : { kind: "password", hostId, refused: /incorrect/i.test(live.current.hostList.find((h) => h.hostId === hostId)?.error ?? ""), back });
   };
-  /** The form is kept meanwhile. */
-  const setUpHost = (id: string) => ui.actions.openModal({ kind: "localSetup", hostId: id, back: { kind: "newWorkspace", ...(ui.getState().newWorkspace?.form.source ? {} : { pick: "folder", quick }) } });
 
   /** Everything that follows from what is chosen; also read live by the key handler. */
   const read = (form: Form) => {
@@ -262,7 +272,8 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
     const d = ui.getState().newWorkspace;
     const v = now();
     if (!d || !v || d.step) return;
-    if (v.form.source && needsSetUp(v.form.hostId, live.current.hostList)) return setUpHost(v.form.hostId!);
+    const need = needOf(v.form.hostId, live.current.hostList);
+    if (v.form.source && need) return meet(v.form.hostId!, need);
     // It says so already, under the form.
     if (v.form.source && problemWith(v.form, live.current.hostList)) return go("host");
     const agent = v.provider ? { provider: v.modelId ? `${v.provider.provider}/${v.modelId}` : v.provider.provider, ...(v.mode ? { modeId: v.mode.id } : {}), ...(v.thinking?.id ? { thinkingOptionId: v.thinking.id } : {}) } : null;
@@ -336,7 +347,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
 
   if (!draft || !at) return null;
   const { form, s } = at;
-  const hostLabel = session.hosts[form.hostId ?? ""]?.config.label ?? "";
+  const hostLabel = hostList.find((h) => h.hostId === form.hostId)?.label ?? "";
   const boxW = 78;
   const inner = overlayInner(boxW, width);
   const dot = (on: boolean) => ({ glyph: on ? "●" : "○", color: on ? t.accent : t.subtle });
@@ -357,21 +368,22 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
       <SelectList key={kind} items={items} width={inner} height={Math.min(20, height - 4) - 2} initialId={more.selected ?? undefined} initialQuery={picker.query} placeholder={more.placeholder ?? "Type to filter"}
         onQuery={more.onQuery} empty={more.empty} onCancel={back} onSelect={(it) => onSelect(it.id)} />
     );
-    const several = session.hostOrder.length > 1;
+    const several = hostList.length > 1;
     // The form keeps its host until a folder is chosen, so Esc changes nothing.
     const folderHost = (kind === "folder" && picker.hostId) || (form.hostId ?? "");
     const folderHosts = hostList.map((h) => h.hostId);
-    const folderProblem = kind === "folder" && several ? problemWith({ ...form, source: { kind: "folder", path: "", create: false }, hostId: folderHost }, hostList) : null;
+    const folderProblem = kind === "folder" ? problemWith({ ...form, source: { kind: "folder", path: "", create: false }, hostId: folderHost }, hostList) : null;
+    const folderNeed = kind === "folder" ? needOf(folderHost, hostList) : null;
     const otherHost = (d: 1 | -1, typed: string) => setPicker({ kind, query: typed, hostId: folderHosts[(folderHosts.indexOf(folderHost) + d + folderHosts.length) % folderHosts.length] });
     const body =
       kind === "folder" || kind === "into" ? (
         <FolderPicker key={`${kind}:${folderHost}`} runtime={folderProblem ? undefined : runtimes.get(folderHost)} initial={kind === "into" ? at.into : picker.query ?? ""} mustExist={kind === "folder"}
           hint={folderProblem ?? (kind === "into" ? "The repository gets a folder of its own in here." : quick ? "The folder becomes a workspace. ^O also starts an agent or a terminal there." : "The folder becomes a project on this host.")}
-          host={kind === "folder" && several ? session.hosts[folderHost]?.config.label : undefined}
-          onHost={kind === "folder" && folderHosts.length > 1 ? otherHost : undefined}
-          onSetUp={kind === "folder" && needsSetUp(folderHost, hostList) ? () => {
+          host={kind === "folder" && several ? hostList.find((h) => h.hostId === folderHost)?.label : undefined}
+          onHost={kind === "folder" && several ? otherHost : undefined}
+          onNeed={folderNeed ? () => {
             if (folderHost !== form.hostId) chooseHost(folderHost);
-            setUpHost(folderHost);
+            meet(folderHost, folderNeed);
           } : undefined}
           onCancel={back}
           onPick={(path, create, full) => {
@@ -436,7 +448,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
       }, { selected: at.thinking?.id ?? "" });
     return (
       <Overlay title={`${TITLES[kind]}${["repo", "into"].includes(kind) && several ? ` · ${hostLabel}` : ""}`} width={boxW} height={kind === "folder" && several ? 17 : kind === "folder" || kind === "into" ? 15 : 20}
-        footer={kind === "folder" && needsSetUp(folderHost, hostList) ? "↑↓ host · ⏎ set up Paseo · esc back" : kind === "folder" || kind === "into" ? `tab complete · ⏎ ${quick && kind === "folder" ? "add" : "choose"}${kind === "folder" && quick ? " · ^O more choices" : ""} · esc back` : "↑↓ move · ⏎ choose · esc back"}>
+        footer={folderNeed ? `${several ? "↑↓ host · " : ""}⏎ ${folderNeed === "setUp" ? "set up Paseo" : "enter password"} · esc back` : kind === "folder" || kind === "into" ? `tab complete · ⏎ ${quick && kind === "folder" ? "add" : "choose"}${kind === "folder" && quick ? " · ^O more choices" : ""} · esc back` : "↑↓ move · ⏎ choose · esc back"}>
         {body}
       </Overlay>
     );
@@ -473,7 +485,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const top = Math.max(0, Math.min(rows.length - room, Math.max(0, rows.indexOf(focus === "message" || focus === "create" ? rows.at(-1)! : focus) - room + 1)));
   const wanted = Math.min(rows.length, room) * line + below + (hasMessage ? 2 : 0) + 2;
   const working = draft.step !== null;
-  const setUpFirst = needsSetUp(form.hostId, hostList);
+  const need = needOf(form.hostId, hostList);
   const drawRow = (id: RowId) => {
     const on = focus === id && !working;
     const v = values[id];
@@ -508,7 +520,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
   const willBe = focus === "name" && form.name && branchName(form.name) !== form.name ? `will be ${branchName(form.name) || "named for you"}` : "";
   const hint = LISTS[focus] ? "⏎ or type to search" : focus === "message" ? "⏎ creates it · ⇧⏎ new line" : focus === "create" ? "" : "⏎ creates it";
   return (
-    <Overlay title="New workspace" width={boxW} height={wanted} onClose={leave} footer={working ? "esc hides this; the work goes on" : `↑↓ rows · ←→ change · ${hint ? `${hint} · ` : ""}^S ${setUpFirst ? "set up Paseo" : "create"}`}>
+    <Overlay title="New workspace" width={boxW} height={wanted} onClose={leave} footer={working ? "esc hides this; the work goes on" : `↑↓ rows · ←→ change · ${hint ? `${hint} · ` : ""}^S ${need === "setUp" ? "set up Paseo" : need ? "enter password" : "create"}`}>
       {rows.slice(top, top + room).map(drawRow)}
       {hasMessage ? (
         <>
@@ -536,7 +548,7 @@ export function NewWorkspaceModal({ pick, quick }: { pick?: "project" | "folder"
         {working ? <WorkingLine label={draft.step!} /> : (
           <>
             <box id="row-create" backgroundColor={focus === "create" ? t.accent : t.element} paddingLeft={1} paddingRight={1} height={1} flexShrink={0} onMouseDown={(e) => { if (e.button === 0) start(); }}>
-              <text fg={focus === "create" ? t.overlay : t.text} attributes={TextAttributes.BOLD}>{setUpFirst ? "Set up Paseo…" : "Create"}</text>
+              <text fg={focus === "create" ? t.overlay : t.text} attributes={TextAttributes.BOLD}>{need === "setUp" ? "Set up Paseo…" : need ? "Enter password…" : "Create"}</text>
             </box>
             {willBe ? <text fg={t.subtle} wrapMode="none">{`  ${truncate(willBe, inner - 12)}`}</text> : (
               <box id="row-import" height={1} flexShrink={0} paddingLeft={2} onMouseDown={(e) => { if (e.button === 0) importInstead(); }}>

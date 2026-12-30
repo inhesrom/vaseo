@@ -4,13 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testRender } from "@opentui/react/test-utils";
 import { AppRoot, createAppState } from "../src/app-root";
-import { localDaemonAt, paseoHere } from "../src/platform/local-daemon";
+import { paseoSetupAt, setupHere } from "../src/platform/paseo-setup";
+import { isLocalHostUrl, runningDaemonUrl } from "../src/config/hosts";
 import { commandText, setUp } from "../src/ui/local-setup/run";
+import { thisMachine } from "../src/ui/local-setup/this-machine";
 
-const real = { ...paseoHere };
+const real = { ...setupHere };
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
-  Object.assign(paseoHere, real);
+  Object.assign(setupHere, real);
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
@@ -35,8 +37,8 @@ function machine(programs: Record<string, string>, opts: { rootOwned?: boolean }
       return [];
     }
   };
-  const daemon = localDaemonAt(() => join(dir, "bin"), () => join(dir, "home"));
-  Object.assign(paseoHere, daemon);
+  const daemon = paseoSetupAt(() => join(dir, "bin"), () => join(dir, "home"));
+  Object.assign(setupHere, daemon);
   return { dir, log, daemon, program };
 }
 const node = "echo v24.1.0";
@@ -81,10 +83,22 @@ async function mount(hosts: { id: string; label: string; url: string }[]) {
   const { store, ui, runtimes } = state;
   const redialled: string[] = [];
   let answers = true;
-  runtimes.addHost = (h) => store.actions.addHost(h);
-  runtimes.reconnectHost = (id) => {
+  const dial = (id: string) => {
     redialled.push(id);
     store.actions.setConnection(id, answers ? { status: "connected" } : { status: "disconnected", error: "Incorrect password" });
+  };
+  runtimes.addHost = (h) => {
+    store.actions.addHost(h);
+    dial(h.id);
+  };
+  runtimes.editHost = (id, change) => {
+    store.actions.setHostConfig(id, { ...store.getState().hosts[id]!.config, ...change });
+    dial(id);
+  };
+  runtimes.reconnectHost = dial;
+  runtimes.setPassword = (id) => {
+    answers = true;
+    dial(id);
   };
   runtimes.get = () => undefined;
   for (const h of hosts) {
@@ -107,7 +121,8 @@ async function mount(hosts: { id: string; label: string; url: string }[]) {
     for (const k of keys) {
       if (k === "Enter") t.mockInput.pressEnter();
       else if (k === "Esc") { t.mockInput.pressEscape(); await Bun.sleep(60); }
-      else if (k === "up" || k === "down") t.mockInput.pressArrow(k);
+      else if (["up", "down", "right"].includes(k)) t.mockInput.pressArrow(k as "up");
+      else if (k === "^s") t.mockInput.pressKey("s", { ctrl: true });
       else await t.mockInput.typeText(k);
       await settle();
     }
@@ -137,16 +152,64 @@ test("the Hosts screen installs and starts Paseo here, but only after a yes", as
   expect(c.frame()).not.toContain("Set up Paseo on this machine…");
 });
 
-test("without a host for this machine it is added first; Esc runs nothing", async () => {
+test("without a host for this machine one is saved only once Paseo runs; Esc changes nothing", async () => {
   const m = machine({ paseo });
   const c = await mount([ryzen]);
   c.ui.actions.openModal({ kind: "hosts" });
   await c.settle();
   await c.press("down", "Enter");
   await c.until(() => c.frame().includes("Start Paseo"));
-  expect(c.store.getState().hostOrder).toEqual(["ryzen", "local"]);
   await c.press("Esc");
-  expect([c.modal(), m.log()]).toEqual(["hosts", []]);
+  expect([c.modal(), m.log(), c.store.getState().hostOrder]).toEqual(["hosts", [], ["ryzen"]]);
+  await c.press("down", "Enter");
+  await c.until(() => c.frame().includes("Start Paseo"));
+  await c.press("Enter");
+  await c.until(() => c.modal() === "hosts" && c.store.getState().hostOrder.length === 2);
+  // Not with the id "local", which would take over the synced settings.
+  expect(c.store.getState().hosts["this-machine"]!.config).toEqual({ id: "this-machine", label: "local", url: "ws://127.0.0.1:6767/ws" });
+});
+
+test("a host that is called local but is elsewhere now is left alone", async () => {
+  machine({ paseo });
+  const moved = { ...local, url: "ws://10.0.0.9:6767/ws", password: "s3cret" };
+  const c = await mount([moved]);
+  c.ui.actions.openModal({ kind: "localSetup", hostId: "this-machine" });
+  await c.until(() => c.frame().includes("Start Paseo"));
+  await c.press("Enter");
+  await c.until(() => c.store.getState().hostOrder.length === 2);
+  expect(c.store.getState().hosts.local!.config).toEqual(moved);
+  expect(c.store.getState().hosts["this-machine"]!.config.label).toBe("this machine");
+});
+
+test("the daemon's own word on where it listens counts, not the usual port", async () => {
+  machine({ paseo: `/bin/mkdir -p $DIR/home/.paseo; echo '{"listen":"127.0.0.1:7001"}' > $DIR/home/.paseo/paseo.pid` });
+  const c = await mount([ryzen, local]);
+  c.ui.actions.openModal({ kind: "localSetup", hostId: "local" });
+  await c.until(() => c.frame().includes("Start Paseo"));
+  await c.press("Enter");
+  await c.until(() => c.modal() === undefined);
+  expect(c.store.getState().hosts.local!.config.url).toBe("ws://127.0.0.1:7001/ws");
+});
+
+test("which host is this machine", () => {
+  const m = machine({});
+  const host = (id: string, url: string) => ({ id, label: id, url });
+  const which = (...hosts: ReturnType<typeof host>[]) => thisMachine(hosts)!.saved?.id ?? null;
+  expect(which(ryzen)).toBeNull();
+  expect(which(host("box", "ws://localhost:6767/ws"))).toBe("box");
+  // A tunnel to another machine.
+  expect(which(host("tunnel", "ws://127.0.0.1:7000/ws"))).toBeNull();
+  expect(which(host("tunnel", "ws://127.0.0.1:7000/ws"), local)).toBe("local");
+  const pid = (listen: string) => {
+    mkdirSync(join(m.dir, "home/.paseo"), { recursive: true });
+    writeFileSync(join(m.dir, "home/.paseo/paseo.pid"), JSON.stringify({ listen }));
+  };
+  pid("100.64.0.5:6767");
+  expect(which(ryzen, host("mine", "ws://100.64.0.5:6767/ws"))).toBe("mine");
+  pid("0.0.0.0:7002");
+  expect(runningDaemonUrl(join(m.dir, "home/.paseo"))).toBe("ws://127.0.0.1:7002/ws");
+  expect(which(host("tunnel", "ws://127.0.0.1:7002/ws"))).toBe("tunnel");
+  expect(isLocalHostUrl("ws://0.0.0.0:6767/ws")).toBe(true);
 });
 
 test("a failure says why, and looking again offers what is left to do", async () => {
@@ -164,15 +227,46 @@ test("a failure says why, and looking again offers what is left to do", async ()
   await c.until(() => c.frame().includes("Start Paseo"));
 });
 
-test("a daemon that wants a password says so", async () => {
+test("a daemon that wants a password asks for it, and goes back", async () => {
   machine({ paseo });
   const c = await mount([ryzen, local]);
   c.refuse();
-  c.ui.actions.openModal({ kind: "localSetup", hostId: "local" });
+  c.ui.actions.openModal({ kind: "localSetup", hostId: "local", back: { kind: "hosts" } });
   await c.until(() => c.frame().includes("Start Paseo"));
   await c.press("Enter");
-  await c.until(() => !!c.ui.getState().localSetup?.error);
-  expect(c.ui.getState().localSetup!.error).toContain("wants a password");
+  await c.until(() => c.modal() === "password");
+  await c.press("pw", "Enter");
+  expect([c.modal(), c.store.getState().hosts.local!.connection.status]).toEqual(["hosts", "connected"]);
+});
+
+test("a host that runs but refuses the password, or is still being tried, is not offered to be set up", async () => {
+  machine({ paseo });
+  const c = await mount([ryzen, local]);
+  c.store.actions.setConnection("local", { status: "disconnected", error: "Password required" });
+  c.ui.actions.openModal({ kind: "hosts" });
+  await c.settle();
+  expect(c.frame()).not.toContain("Set up Paseo on this machine");
+  c.store.actions.setConnection("local", { status: "connecting", attempt: 1 });
+  await c.settle();
+  expect(c.frame()).not.toContain("Set up Paseo on this machine");
+  c.store.actions.setConnection("local", { status: "disconnected", error: "Password required" });
+  c.ui.actions.closeModal();
+  c.ui.actions.setFocus("sidebar");
+  await c.settle();
+  await c.press("A", "down");
+  expect(c.frame()).toContain("local wants its Paseo password");
+  await c.press("Enter");
+  expect(c.modal()).toBe("password");
+  await c.press("Esc");
+  expect(c.modal()).toBe("newWorkspace");
+});
+
+test("output that comes after a step ended does not bring it back", async () => {
+  const m = machine({ paseo: "echo ready; (/bin/sleep 0.9; echo late) &" });
+  const lines: string[] = [];
+  await m.daemon.run((await m.daemon.look()).steps[0]!, (l) => lines.push(l));
+  await Bun.sleep(700);
+  expect(lines).toEqual(["ready"]);
 });
 
 test("closing the dialog lets the work go on, and it is not started twice", async () => {
@@ -202,4 +296,29 @@ test("New workspace leads there from a folder on this machine, and back", async 
   await c.settle();
   expect(c.frame()).toMatch(/Host +local/);
   expect(c.frame()).toContain("⏎ add");
+});
+
+test("with only a remote host saved, New workspace still offers this machine", async () => {
+  machine({ paseo });
+  const c = await mount([ryzen]);
+  c.store.actions.setProjects("ryzen", [{ projectId: "dev", projectKey: "remote:github.com/me/dev-config", projectDisplayName: "dev-config", projectRootPath: "/home/me/dev-config", projectKind: "git" }] as never);
+  c.store.actions.setWorkspaces("ryzen", [{ id: "w", projectId: "dev", title: "w", workspaceDirectory: "/home/me/dev-config" }] as never);
+  c.ui.actions.selectWorkspace("ryzen", "w");
+  c.ui.actions.setFocus("sidebar");
+  await c.press("N", "down");
+  expect(c.frame()).toMatch(/Host +‹ mini-ryzen/);
+  await c.press("right");
+  expect(c.frame()).toMatch(/Host +‹ local/);
+  expect(c.frame()).toContain("Set up Paseo…");
+  expect(c.store.getState().hostOrder).toEqual(["ryzen"]);
+  c.ui.actions.updateNewWorkspace({ form: { ...c.ui.getState().newWorkspace!.form, message: "keep me" } });
+  await c.settle();
+  await c.press("^s");
+  await c.until(() => c.frame().includes("Start Paseo"));
+  await c.press("Enter");
+  await c.until(() => c.modal() === "newWorkspace");
+  await c.settle();
+  expect(c.frame()).toMatch(/Host +‹ local/);
+  expect(c.frame()).toContain("keep me");
+  expect(c.frame()).not.toContain("Set up Paseo…");
 });

@@ -17,7 +17,7 @@ export function normalizeFolderPath(input: string, home: string): { path: string
 }
 
 /** A path on the chosen host, with Tab completion from that host. */
-export function FolderPicker({ runtime, initial, mustExist, hint, host, onHost, onSetUp, onPick, onCancel }: {
+export function FolderPicker({ runtime, initial, mustExist, hint, host, onHost, onNeed, onPick, onCancel }: {
   runtime: Pick<HostRuntime, "home" | "listDirs"> | undefined;
   initial: string;
   /** A folder that is missing is only made after asking. */
@@ -27,8 +27,8 @@ export function FolderPicker({ runtime, initial, mustExist, hint, host, onHost, 
   host?: string;
   /** Goes to the next or previous host with what was typed. Mount again (by key) for the new one. */
   onHost?: (d: 1 | -1, typed: string) => void;
-  /** What Enter does instead, while the host has to be set up first. */
-  onSetUp?: () => void;
+  /** What Enter does instead, while the host needs something first. */
+  onNeed?: () => void;
   onPick: (path: string, create: boolean, full: boolean) => void;
   onCancel: () => void;
 }) {
@@ -108,11 +108,11 @@ export function FolderPicker({ runtime, initial, mustExist, hint, host, onHost, 
     }
     if (k.name === "return" || k.name === "enter") {
       k.preventDefault();
-      return onSetUp ? onSetUp() : void pick(false);
+      return onNeed ? onNeed() : void pick(false);
     }
     if (k.ctrl && k.name === "o") {
       k.preventDefault();
-      return void pick(true);
+      return onNeed ? onNeed() : void pick(true);
     }
   });
 

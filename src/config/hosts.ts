@@ -25,22 +25,23 @@ export interface HostsFile {
 export function isLocalHostUrl(url: string): boolean {
   try {
     const h = new URL(url).hostname;
-    return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
+    return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]" || h === "0.0.0.0";
   } catch {
     return false;
   }
 }
 
-/** Reads the local daemon's listen address from ~/.paseo/paseo.pid, falling back to 127.0.0.1:6767. */
-export function detectLocalDaemonUrl(home = PASEO_HOME): string {
+/** Where the daemon of this machine listens, from ~/.paseo/paseo.pid; null when it does not say. */
+export function runningDaemonUrl(home = PASEO_HOME): string | null {
   try {
     const pid = JSON.parse(readFileSync(join(home, "paseo.pid"), "utf8")) as { listen?: string };
-    if (typeof pid.listen === "string" && /^[\w.-]+:\d+$/.test(pid.listen)) return `ws://${pid.listen}/ws`;
+    if (typeof pid.listen === "string" && /^[\w.-]+:\d+$/.test(pid.listen)) return `ws://${pid.listen.replace(/^0\.0\.0\.0:/, "127.0.0.1:")}/ws`;
   } catch {
-    // no pid file / not JSON: use default
+    // no pid file / not JSON
   }
-  return "ws://127.0.0.1:6767/ws";
+  return null;
 }
+export const detectLocalDaemonUrl = (home = PASEO_HOME): string => runningDaemonUrl(home) ?? "ws://127.0.0.1:6767/ws";
 
 /**
  * Turns user input into a WebSocket URL.

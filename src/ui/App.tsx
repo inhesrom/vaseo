@@ -298,7 +298,7 @@ function ModalLayer() {
     case "prompt":
       return <PromptModal prompt={modal.prompt} />;
     case "password":
-      return <PasswordModal hostId={modal.hostId} refused={modal.refused} />;
+      return <PasswordModal hostId={modal.hostId} refused={modal.refused} back={modal.back} />;
     case "text":
       return null; // the page shows it, as text you can select (src/web/copy-sheet.ts)
     case "newWorkspace":

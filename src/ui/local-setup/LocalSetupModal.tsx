@@ -1,8 +1,8 @@
-import { localDaemon } from "#platform";
+import { paseoSetup } from "#platform";
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useEffect, useRef, useState } from "react";
-import type { SetupPlan } from "../../platform/local-daemon";
+import type { SetupPlan } from "../../platform/paseo-setup";
 import { useApp, useSession, useUi } from "../../stores/context";
 import type { Modal } from "../../stores/ui";
 import { useTheme } from "../../theme/theme";
@@ -31,7 +31,7 @@ export function LocalSetupModal({ hostId, back }: { hostId: string; back?: Modal
   const look = () => {
     setPlan(null);
     live.current = null;
-    void localDaemon?.look().then((p) => open.current && setPlan(p), (err: unknown) => open.current && setPlan({ installed: false, steps: [], missing: String(err) }));
+    void paseoSetup?.look().then((p) => open.current && setPlan(p), (err: unknown) => open.current && setPlan({ installed: false, steps: [], missing: String(err) }));
   };
   useEffect(() => {
     open.current = true;
@@ -92,7 +92,7 @@ export function LocalSetupModal({ hostId, back }: { hostId: string; back?: Modal
             </>
           ) : (
             <>
-              <text fg={t.text} wrapMode="word">{plan.installed ? "Paseo is installed here, but vaseo cannot reach it. This starts it:" : "Workspaces on this machine need Paseo, which is not installed here. This installs and starts it:"}</text>
+              <text fg={t.text} wrapMode="word">{plan.installed ? "Paseo is installed here, but vaseo is not connected to it. This starts it if it does not run yet, and connects:" : "Workspaces on this machine need Paseo, which is not installed here. This installs and starts it:"}</text>
               <box flexDirection="column" marginTop={1} marginBottom={1}>
                 {plan.steps.map((s) => <text key={s.label} fg={t.accent} wrapMode="word">{`  ${commandText(s)}`}</text>)}
               </box>

@@ -2,10 +2,10 @@
 import { TextAttributes } from "@opentui/core";
 import { useKeyboard, useTerminalDimensions } from "@opentui/react";
 import { useState, type ReactNode } from "react";
-import { localDaemon } from "#platform";
-import { detectLocalDaemonUrl, isLocalHostUrl, normalizeHostInput } from "../../config/hosts";
+import { normalizeHostInput } from "../../config/hosts";
 import { useApp, useSession } from "../../stores/context";
 import { useTheme } from "../../theme/theme";
+import { hostNeed, savedHosts, thisMachine } from "../local-setup/this-machine";
 import { Field } from "../soft";
 import { Overlay, overlayInner } from "./Overlay";
 import { SelectList, type ListItem } from "./SelectList";
@@ -33,13 +33,8 @@ export function HostsModal() {
     };
   });
   // Without Paseo here there can be no workspaces on this machine, and nothing else would say why.
-  const here = order.filter((id) => isLocalHostUrl(hosts[id]!.config.url));
-  const offer = !!localDaemon && !here.some((id) => hosts[id]!.connection.status === "connected");
-  const setUpHere = () => {
-    const known = here.find((id) => id === "local") ?? here[0];
-    if (!known) runtimes.addHost({ id: "local", label: "local", url: detectLocalDaemonUrl() });
-    ui.actions.openModal({ kind: "localSetup", hostId: known ?? "local", back: { kind: "hosts" } });
-  };
+  const here = thisMachine(savedHosts(store.getState()));
+  const offer = !!here && (!here.saved || hostNeed(hosts[here.id]!, here) === "setUp");
   if (offer) items.push({ id: "__setup", label: "Set up Paseo on this machine…", detail: "Installs and starts it, so workspaces can be made here", marker: { glyph: "+", color: t.accent } });
   items.push({ id: "__add", label: "Add a host…", marker: { glyph: "+", color: t.accent } });
   return (
@@ -77,7 +72,7 @@ export function HostsModal() {
           return false;
         }}
         onSelect={(it) => {
-          if (it.id === "__setup") return setUpHere();
+          if (it.id === "__setup") return ui.actions.openModal({ kind: "localSetup", hostId: here!.id, back: { kind: "hosts" } });
           if (it.id === "__add") return ui.actions.openModal({ kind: "addHost" });
           store.actions.setActiveHost(it.id);
           runtimes.setDefaultHost(it.id);

@@ -17,7 +17,9 @@ export interface SetupPlan {
   /** What has to be there first, when vaseo cannot do it. */
   missing?: string;
 }
-export interface LocalDaemon {
+export interface PaseoSetup {
+  /** Paseo's own folder, which says where its daemon listens. */
+  paseoHome(): string;
   look(): Promise<SetupPlan>;
   /** Runs one step and returns its exit code; output comes in lines, without colours. */
   run(step: SetupStep, onLine: (line: string) => void): Promise<number>;
@@ -43,7 +45,7 @@ function writable(dir: string): boolean {
 }
 
 /** `path` is where programs are looked for, and `home` where things go when the system's folders are root's. */
-export function localDaemonAt(path: () => string, home: () => string): LocalDaemon {
+export function paseoSetupAt(path: () => string, home: () => string, paseoHome = () => join(home(), ".paseo")): PaseoSetup {
   const find = (name: string) => Bun.which(name, { PATH: path() });
   const environment = () => ({ ...process.env, PATH: path() });
 
@@ -82,24 +84,30 @@ export function localDaemonAt(path: () => string, home: () => string): LocalDaem
 
   async function run(step: SetupStep, onLine: (line: string) => void): Promise<number> {
     const p = Bun.spawn(step.argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", cwd: home(), env: environment() });
+    let over = false;
+    const line = (text: string) => {
+      if (!over) onLine(Bun.stripANSI(text));
+    };
     const read = async (stream: ReadableStream<Uint8Array>) => {
       const text = new TextDecoder();
       let rest = "";
       for await (const part of stream) {
         const lines = (rest + text.decode(part, { stream: true })).split(/\r?\n|\r/);
         rest = lines.pop()!;
-        for (const line of lines) onLine(Bun.stripANSI(line));
+        lines.forEach(line);
       }
-      if (rest) onLine(Bun.stripANSI(rest));
+      if (rest) line(rest);
     };
     const output = Promise.all([read(p.stdout), read(p.stderr)]);
     const code = await p.exited;
-    // What it started may keep the output open; then there is no end to wait for.
+    // What it started may keep the output open; then there is no end to wait for. It is still read, unseen:
+    // a daemon whose output nobody takes could stop.
     await Promise.race([output, Bun.sleep(500)]);
+    over = true;
     return code;
   }
 
-  return { look, run };
+  return { paseoHome, look, run };
 }
 
-export const paseoHere: LocalDaemon = localDaemonAt(usualPlaces, homedir);
+export const setupHere: PaseoSetup = paseoSetupAt(usualPlaces, homedir, () => process.env.PASEO_HOME || join(homedir(), ".paseo"));
