@@ -36,7 +36,7 @@ Use `@getpaseo/client` 0.22.4. Before connecting, ask the user to approve any `d
 - Proposed step 4 setup, needing approval: one `tailscale serve` HTTPS port on the Mac mini, with `/` going to the proof page and `/ws` to the daemon. Page and daemon then share an address already in `daemon.hostnames`, so the daemon's settings should not need to change. Confirm that `tailscale serve` keeps the `Host` header.
 - The user has Zen (Firefox-based) and Safari on this Mac, not Chrome. Test those.
 
-**2026-12-25: step 4 address is up, with the user's approval.** `https://mac-mini.tailce0ee2.ts.net:8444` is tailnet only: `/` is the demo, `/live/` signs in to the daemon, `/ws` goes to the daemon. No daemon settings changed. The daemon accepted the page's origin and refused an unrelated one, so `tailscale serve` keeps the `Host` header.
+**2026-12-25: step 4 address is up, with the user's approval.** `https://mac.example.ts.net:8444` is tailnet only: `/` is the demo, `/live/` signs in to the daemon, `/ws` goes to the daemon. No daemon settings changed. The daemon accepted the page's origin and refused an unrelated one, so `tailscale serve` keeps the `Host` header.
 
 Remove it after testing: `tailscale serve --https=8444 off`.
 

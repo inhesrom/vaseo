@@ -1,20 +1,18 @@
 # vaseo
 
-A vim-style client for [Paseo](https://paseo.sh) that looks and works the same in a terminal and in a web browser. Private, and early.
+A vim-style client for [Paseo](https://paseo.sh) that looks and works the same in a terminal and in a web browser. It is early.
 
 It runs on the Paseo daemon you already have, so sessions are shared with the Paseo apps.
 
 ## Install it
 
-For macOS and Linux (glibc), x64 and arm64. The repository is private, so `curl` needs a GitHub token that can read it; `gh auth token` prints one.
+For macOS and Linux (glibc), x64 and arm64.
 
 ```sh
-export GH_TOKEN="$(gh auth token)"
-curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
-  https://api.github.com/repos/inhesrom/vaseo/contents/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/inhesrom/vaseo/main/install.sh | sh
 ```
 
-This puts `vaseo` in `~/.local/bin` and the web client in `~/.local/share/vaseo`. To upgrade, run `vaseo update` (it finds the token the same way) and restart vaseo; versions before that command upgrade by running the installer again. Add `-s -- --version 0.1.0` after `sh` to pick a version, or `-s -- --help` for the rest.
+This puts `vaseo` in `~/.local/bin` and the web client in `~/.local/share/vaseo`. To upgrade, run `vaseo update` and restart vaseo; versions before that command upgrade by running the installer again. Add `-s -- --version 0.1.0` after `sh` to pick a version, or `-s -- --help` for the rest.
 
 ## Run it from source
 
