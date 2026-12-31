@@ -1107,15 +1107,21 @@ export class HostRuntime {
             provider: `${onto.provider}/${onto.model}`,
             ...(agent.currentModeId && onto.modes.some((m) => m.id === agent.currentModeId) ? { modeId: agent.currentModeId } : {}),
           }
-        : {
-            // The high-level create takes "provider/model" in one field.
-            provider: agent.model ? `${agent.provider}/${agent.model}` : agent.provider,
-            ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}),
-            ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}),
-            ...(agent.options ? { options: agent.options } : {}),
-          },
+        : sameSetup(agent),
       attachments: [payload.attachment],
     });
+    return handle.id;
+  }
+
+  /** A new agent beside this one, set up the same but knowing nothing of its conversation. */
+  async startFresh(agentId: string): Promise<string> {
+    const agent = this.store.getState().hosts[this.id]?.agents[agentId];
+    if (!agent) throw new Error("Agent not found");
+    if (!agent.workspaceId) throw new Error("This agent has no workspace to start another one in");
+    const handle = await this.createAgent({ workspaceId: agent.workspaceId, config: sameSetup(agent) });
+    // Its tab would be taken for a dead one until the daemon's own update comes.
+    const fresh = handle.current();
+    if (fresh && !this.store.getState().hosts[this.id]?.agents[fresh.id]) this.store.actions.upsertAgent(this.id, fresh);
     return handle.id;
   }
 
@@ -1134,12 +1140,7 @@ export class HostRuntime {
     const payload = await this.api.daemon.buildAgentForkContext(agentId);
     if (!payload.attachment) throw new Error("The daemon returned no conversation to fork");
     const handle = await this.api.workspaces.ref(agent.workspaceId).agents.create({
-      config: {
-        provider: agent.model ? `${agent.provider}/${agent.model}` : agent.provider,
-        ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}),
-        ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}),
-        ...(agent.options ? { options: agent.options } : {}),
-      },
+      config: sameSetup(agent),
       attachments: [payload.attachment],
       prompt: question,
     });
@@ -1193,6 +1194,17 @@ export function isVersionSkewed(version: string | null): boolean {
   const [major, minor] = parts(version);
   const [oldMajor, oldMinor] = parts(OLDEST_DAEMON);
   return major < oldMajor || (major === oldMajor && minor < oldMinor);
+}
+
+/** What another agent is created with to be like this one. */
+function sameSetup(agent: Pick<PaseoAgent, "provider" | "model" | "currentModeId" | "thinkingOptionId" | "options">) {
+  return {
+    // The high-level create takes "provider/model" in one field.
+    provider: agent.model ? `${agent.provider}/${agent.model}` : agent.provider,
+    ...(agent.currentModeId ? { modeId: agent.currentModeId } : {}),
+    ...(agent.thinkingOptionId ? { thinkingOptionId: agent.thinkingOptionId } : {}),
+    ...(agent.options ? { options: agent.options } : {}),
+  };
 }
 
 function errorText(err: unknown): string {

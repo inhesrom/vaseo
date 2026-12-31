@@ -76,7 +76,7 @@ Keys follow Neovim. The line above the status bar shows what the keys do in the 
 - Read marks and names are the daemon's, so the Paseo apps show them too. Hiding is only on this device.
 - Code blocks have a copy button in their top right corner. It copies the code as written, not as wrapped on screen.
 - The files panel starts open. Close and open it with its arrow or `C`; each device remembers.
-- After `/clear` the conversation starts on an empty screen, here and after a restart. The daemon keeps the earlier messages: Settings, Appearance, Clear screen on /clear shows them again.
+- `/clear` starts over. Claude clears its own context: the conversation starts on an empty screen, here and after a restart, and Settings, Appearance, Clear screen on /clear shows the earlier messages again. Codex, pi and other agents without a `/clear` of their own are archived, as in Paseo, and a new agent with the same model and mode takes their tab; vaseo asks first while one is working.
 - Drag a tab along the bar to put it somewhere else; hold it at `‹` or `›` to go past the tabs that do not fit. Each device keeps its own order.
 - Closing an agent's tab (`x`) archives the agent, as in Paseo, and asks first while it is working. A subagent's or terminal's tab is only hidden on this device, and what is in it keeps running. To stop an agent's turn, press `^X`, type `/stop`, or click `■ stop` next to what it is doing.
 - Archived agents are deleted for good after 7 days, whichever app archived them. Settings, Agents changes the number of days, or keeps them. vaseo does this while it is open, and on each host only after you have agreed once with `Space a D`. The session files that Claude Code and the others keep themselves stay.
