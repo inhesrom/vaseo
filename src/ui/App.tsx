@@ -35,7 +35,7 @@ import { HintBar, HINT_MIN_ROWS } from "./HintBar";
 import { StatusBar } from "./StatusBar";
 import { Toaster } from "./Toaster";
 import { useSelectedWorkspace } from "./workspace/use-workspace";
-import { archiveAgent } from "./workspace/close-tab";
+import { archiveAgent, startFresh } from "./workspace/close-tab";
 import { closeTab } from "./workspace/tabs-model";
 import { WorkspacePane } from "./workspace/WorkspacePane";
 import { BtwPane } from "./btw/BtwPane";
@@ -332,6 +332,9 @@ function useConfirmAction() {
       if (modal.action === "agent.archive") {
         const { hostId, agentId } = modal.payload as { hostId: string; agentId: string };
         await archiveAgent({ ui, store, runtimes }, hostId, agentId);
+      } else if (modal.action === "agent.clear") {
+        const { hostId, agentId } = modal.payload as { hostId: string; agentId: string };
+        await startFresh({ ui, store, runtimes }, hostId, agentId);
       } else if (modal.action === "archive.clean") {
         await cleanArchive({ ui, store, runtimes, settings }, modal.payload as string);
       } else if (modal.action === "agent.delete") {

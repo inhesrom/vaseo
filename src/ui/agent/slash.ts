@@ -8,7 +8,9 @@ import { tabsKey, type UiStore } from "../../stores/ui";
 import type { SessionStore } from "../../stores/session";
 import { confirmDeleteAgent, selection } from "../../keyboard/commands";
 import { sendSideChat, sideChatKey } from "../btw/side-chat";
+import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
 import { canStop } from "../status";
+import { clearAgent } from "../workspace/close-tab";
 import * as T from "../workspace/tabs-model";
 import { longestCommonPrefix } from "../../util/text";
 
@@ -24,6 +26,8 @@ export interface SlashCommand {
   title: string;
   hint?: string;
   when?: (ctx: SlashCtx) => boolean;
+  /** Only for agents that have no command of this name themselves. */
+  fallback?: true;
   /** `args` is the text after the command name, trimmed; undefined when there is none. */
   run: (ctx: SlashCtx, args?: string) => void | Promise<void>;
 }
@@ -54,6 +58,21 @@ export const SLASH_COMMANDS: SlashCommand[] = [
       if (!hostId || !agentId) return;
       await c.runtimes.get(hostId)!.cancel(agentId);
       c.ui.actions.toast("Stopped");
+    },
+  },
+  {
+    // Claude clears its own context. Codex, pi and OpenCode leave this to the client.
+    name: "clear",
+    title: "Start over with a new agent",
+    hint: "same model and mode; this one is archived",
+    fallback: true,
+    when: (c) => {
+      const { agent } = active(c);
+      return !!agent && !getParentAgentIdFromLabels(agent.labels);
+    },
+    run: (c) => {
+      const { hostId, agentId } = active(c);
+      if (hostId && agentId) return clearAgent(c, hostId, agentId);
     },
   },
   {
@@ -112,12 +131,14 @@ export interface AgentSlash {
 }
 export type SlashItem = SlashCommand | AgentSlash;
 
-/** vaseo's commands and the agent's. Where both have a name, vaseo's wins: /model opens its picker. */
+/** vaseo's commands and the agent's. Where both have a name, vaseo's wins: /model opens its picker. A fallback gives way. */
 export function withAgentCommands(own: SlashCommand[], agent: readonly { name: string; description: string; argumentHint: string }[]): SlashItem[] {
-  const taken = new Set(own.map((c) => c.name));
+  const theirs = new Set(agent.map((c) => c.name.toLowerCase()));
+  const ours = own.filter((c) => !c.fallback || !theirs.has(c.name));
+  const taken = new Set(ours.map((c) => c.name));
   const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
   return [
-    ...own,
+    ...ours,
     ...agent.filter((c) => c.name && !taken.has(c.name.toLowerCase())).map((c): AgentSlash => ({
       name: c.name,
       title: oneLine(c.description),

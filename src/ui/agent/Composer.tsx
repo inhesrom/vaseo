@@ -178,7 +178,7 @@ export function Composer({ hostId, agentId, width, maxLines = COMPOSER_MAX_LINES
       const own = visibleSlash({ ui, store, runtimes });
       const name = text.slice(1).split(/\s/)[0]!.toLowerCase();
       let known = agentCommands;
-      if (!known && !own.some((c) => c.name === name)) {
+      if (!known && !own.some((c) => c.name === name && !c.fallback)) {
         setSending(true);
         known = await loadCommands();
         setSending(false);
