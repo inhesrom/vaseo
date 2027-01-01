@@ -12,13 +12,32 @@ import { listMove } from "../../keyboard/motions";
 import { useApp, useSession, useUi } from "../../stores/context";
 import { changesKey } from "../../stores/session";
 import { useTheme, type Theme } from "../../theme/theme";
+import { Links } from "../links";
 import { truncate } from "../text";
-import { prLines, type Tone } from "./pr-model";
+import { prLines, type PrLine, type Tone } from "./pr-model";
 
 const EMPTY_CHANGES = emptyChanges();
 
 export const toneColor = (tone: Tone, t: Theme) =>
   tone === "ok" ? t.success : tone === "warn" ? t.warning : tone === "err" ? t.error : tone === "accent" ? t.accent : tone === "info" ? t.info : tone === "muted" ? t.subtle : t.text;
+
+/** One line of the pull request; a click on its link opens the browser. */
+export function PrLineRow({ line }: { line: PrLine }) {
+  const t = useTheme();
+  return (
+    <Links height={1} flexShrink={0}>
+      <text wrapMode="none">
+        {line.length === 0 ? " " : line.map((s, n) => {
+          const fg = toneColor(s.tone, t);
+          const bold = s.bold ? TextAttributes.BOLD : TextAttributes.NONE;
+          return s.href
+            ? <a key={n} href={s.href} fg={fg} attributes={bold | TextAttributes.UNDERLINE}>{s.text}</a>
+            : <span key={n} fg={fg} attributes={bold}>{s.text}</span>;
+        })}
+      </text>
+    </Links>
+  );
+}
 
 export function PrTab({ hostId, workspaceId, width, height, openUrl }: { hostId: string; workspaceId: string; width: number; height: number; openUrl: (url: string) => boolean }) {
   const t = useTheme();
@@ -64,13 +83,7 @@ export function PrTab({ hostId, workspaceId, width, height, openUrl }: { hostId:
     <box flexDirection="column" height={height} flexShrink={0}>
       <box flexDirection="column" flexGrow={1} overflow="hidden">
         {lines.slice(top, top + view).map((line, i) => (
-          <box key={top + i} height={1} flexShrink={0}>
-            <text wrapMode="none">
-              {line.length === 0 ? " " : line.map((s, n) => (
-                <span key={n} fg={toneColor(s.tone, t)} attributes={s.bold ? TextAttributes.BOLD : TextAttributes.NONE}>{s.text}</span>
-              ))}
-            </text>
-          </box>
+          <PrLineRow key={top + i} line={line} />
         ))}
       </box>
       <box height={1} flexShrink={0}>
