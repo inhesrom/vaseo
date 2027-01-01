@@ -1,5 +1,6 @@
 // Modified from patteo (https://github.com/achintya-7/patteo) by Ian Hersom, 2026. See NOTICE.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { TextAttributes } from "@opentui/core";
 import { testRender } from "@opentui/react/test-utils";
 import { CHANGES_MODES, effectiveMode, emptyChanges, toCheckoutInfo, toPrState, type ChangesState } from "../src/paseo/changes";
 import { emptyFiles, sortEntries, toDirEntries, toFileContent, type DirEntry } from "../src/paseo/files";
@@ -222,7 +223,7 @@ describe("PR tab model", () => {
     expect(text({ ...base, checkout: { ...base.checkout!, isGit: false } })[0]).toBe("Not a git repository");
   });
 
-  test("a PR shows state, title, failing checks first, review, merge and the URL", () => {
+  test("a PR shows state, title, failing checks first, review and merge, and links its number", () => {
     const pr = toPrState({
       status: {
         url: "https://forge/pr/7", state: "OPEN", number: 7, title: "Fix the checkout flow for guests", baseRefName: "main", headRefName: "feat/x",
@@ -231,7 +232,8 @@ describe("PR tab model", () => {
       },
     });
     const lines = text({ ...base, pr }, 30);
-    expect(lines[0]).toBe("#7  open");
+    expect(lines[0]).toBe("#7 ↗  open");
+    expect(prLines({ ...base, pr }, 30)[0]![0]).toMatchObject({ text: "#7 ↗", href: "https://forge/pr/7" });
     expect(lines.slice(1, 3)).toEqual(["Fix the checkout flow for", "guests"]);
     expect(lines).toContain("feat/x  →  main");
     expect(lines.indexOf(" ✗ lint  1m")).toBeLessThan(lines.indexOf(" ◌ e2e"));
@@ -239,7 +241,7 @@ describe("PR tab model", () => {
     expect(lines).toContain("Checks  ✓ 1  ✗ 1  ◌ 1  ");
     expect(lines).toContain("Review   changes requested");
     expect(lines).toContain("Merge    has conflicts");
-    expect(lines.at(-1)).toBe("https://forge/pr/7");
+    expect(lines.at(-1)).toBe("Merge    has conflicts");
   });
 
   test("the default comparison follows the PR, and the labels carry counts", () => {
@@ -487,6 +489,32 @@ describe("explorer panel", () => {
       expect((none.ui.getState().modal as { body: string }).body).toContain("feat/x");
     } finally {
       b.done();
+    }
+  });
+
+  test("PR: its number is underlined and a click on it, not beside it, opens the browser", async () => {
+    const opened: string[] = [];
+    const spawn = spyOn(Bun, "spawn").mockImplementation(((cmd: string[]) => void opened.push(cmd.at(-1)!)) as never);
+    const url = "https://github.com/a-long-owner-name/a-long-repository-name/pull/7";
+    const h = harness({ pr: { url, state: "OPEN", number: 7, title: "Fix checkout", checks: [] } });
+    h.ui.actions.openPanel("pr");
+    const { t, settle, done } = await mount(h);
+    try {
+      const rows = t.captureCharFrame().split("\n");
+      const y = rows.findIndex((r) => r.includes("#7 ↗"));
+      const x = rows[y]!.indexOf("#7 ↗");
+      expect(rows.join("\n")).not.toContain("https://");
+      const link = t.captureSpans().lines[y]!.spans.find((s) => s.text.includes("#7 ↗"))!;
+      expect(link.attributes & TextAttributes.UNDERLINE).toBeTruthy();
+      await t.mockMouse.click(rows[y]!.indexOf("open"), y);
+      await settle();
+      expect(opened).toEqual([]);
+      await t.mockMouse.click(x + 1, y);
+      await settle();
+      expect(opened).toEqual([url]);
+    } finally {
+      done();
+      spawn.mockRestore();
     }
   });
 

@@ -15,7 +15,7 @@ import { Links } from "../links";
 import { openUrl } from "../../util/open-url";
 import { Markdown } from "../agent/Markdown";
 import { prLines } from "../explorer/pr-model";
-import { toneColor } from "../explorer/PrTab";
+import { PrLineRow } from "../explorer/PrTab";
 import { BAR } from "../soft";
 import { relativeTime } from "../time";
 import { useLeafIsFocused } from "./leaf-context";
@@ -63,13 +63,7 @@ export function PrView({ hostId, workspaceId, width, height }: { hostId: string;
   return (
     <scrollbox ref={scrollRef} width={width} height={height} scrollY contentOptions={{ flexDirection: "column", paddingRight: 1 }}>
       {prLines(state, wide).map((line, i) => (
-        <box key={i} height={1} flexShrink={0} onMouseDown={() => line.some((s) => s.text === url) && open()}>
-          <text wrapMode="none">
-            {line.length === 0 ? " " : line.map((s, n) => (
-              <span key={n} fg={toneColor(s.tone, t)} attributes={s.bold ? TextAttributes.BOLD : TextAttributes.NONE}>{s.text}</span>
-            ))}
-          </text>
-        </box>
+        <PrLineRow key={i} line={line} />
       ))}
       {state.pr ? (
         <box flexDirection="column" flexShrink={0} marginTop={1} width={wide}>

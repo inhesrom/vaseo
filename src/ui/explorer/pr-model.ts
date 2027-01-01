@@ -9,6 +9,8 @@ export interface Seg {
   text: string;
   tone: Tone;
   bold?: boolean;
+  /** Where a click on it goes; drawn underlined. */
+  href?: string;
 }
 /** One display line; an empty array is a blank line. */
 export type PrLine = Seg[];
@@ -97,7 +99,8 @@ export function prLines(c: ChangesState, width: number): PrLine[] {
   const pr = c.pr;
   const state = pr.isMerged || pr.state.toUpperCase() === "MERGED" ? "merged" : pr.state.toLowerCase();
   const stateTone: Tone = state === "merged" ? "accent" : state === "open" ? "ok" : "muted";
-  out.push([seg(pr.number ? `#${pr.number}` : "PR", "accent", true), seg("  "), seg(pr.isDraft ? "draft" : state, pr.isDraft ? "muted" : stateTone, true)]);
+  // The arrow marks it as leaving the app, as "open ↗" does elsewhere.
+  out.push([{ ...seg(`${pr.number ? `#${pr.number}` : "PR"} ↗`, "accent", true), href: pr.url }, seg("  "), seg(pr.isDraft ? "draft" : state, pr.isDraft ? "muted" : stateTone, true)]);
   if (pr.title) for (const l of wrapText(pr.title, w)) out.push([seg(l, "text", true)]);
   const head = pr.headRefName ?? info?.branch;
   const base = pr.baseRefName ?? info?.baseRef;
@@ -131,7 +134,5 @@ export function prLines(c: ChangesState, width: number): PrLine[] {
   out.push([seg("Review   ", "muted"), seg(review.text, review.tone)]);
   const merge = pr.mergeable === "MERGEABLE" ? { text: "no conflicts", tone: "ok" as Tone } : pr.mergeable === "CONFLICTING" ? { text: "has conflicts", tone: "err" as Tone } : { text: "unknown", tone: "muted" as Tone };
   out.push([seg("Merge    ", "muted"), seg(merge.text, merge.tone)]);
-  out.push([]);
-  for (const l of wrapText(pr.url, w)) out.push([seg(l, "info")]);
   return out;
 }
